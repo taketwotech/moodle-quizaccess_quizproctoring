@@ -1031,6 +1031,8 @@ function quizaccess_quizproctoring_plan_action_link($action) {
 function quizaccess_quizproctoring_plan_status_note($refreshlink, array $display = []) {
     if (quizaccess_quizproctoring_is_credit_plan($display)) {
         $notestring = 'creditbalanceupdatenote';
+    } else if (!empty($display['showSessionData'])) {
+        $notestring = 'sessionsremainingupdatenote';
     } else {
         $notestring = 'updatenote';
     }
@@ -1199,6 +1201,13 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
         if (!empty($activeplan)) {
             $parts[] = '<strong>' . get_string('activeplan', 'quizaccess_quizproctoring') . '</strong> ' .
                 s($activeplan);
+        }
+
+        if (!empty($display['showSessionData'])) {
+            $remaining = (int)($display['remainingSessions'] ?? 0);
+            $total = (int)($display['totalSessions'] ?? 0);
+            $parts[] = '<strong>' . get_string('sessionsremaining', 'quizaccess_quizproctoring') . '</strong> ' .
+                $remaining . '/' . $total;
         }
 
         $expirydate = quizaccess_quizproctoring_format_plan_expiry_date($display);
