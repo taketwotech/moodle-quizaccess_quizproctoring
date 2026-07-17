@@ -1,10 +1,15 @@
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video {
-    position: absolute;
+    position: fixed;
     bottom: 0;
     right: 0;
     z-index: 9999999;
     width: 240px;
     cursor: move;
+}
+
+#page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-drag-positioned {
+    bottom: auto;
+    right: auto;
 }
 .videos-container {
     display: flex;
@@ -664,6 +669,22 @@ label[for="id_consentcheckbox"] {
     left: 0;
     right: 0;
     bottom: 0;
+}
+
+#page-mod-quiz-attempt .student-iframe-container {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 9999;
+    width: 230px;
+    height: 173px;
+}
+
+#page-mod-quiz-attempt .student-iframe-container iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 3px;
 }
 
 /* stylelint-disable declaration-no-important */

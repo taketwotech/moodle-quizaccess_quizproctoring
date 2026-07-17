@@ -9,8 +9,51 @@ window.addEventListener('beforeunload', function(event) {
     event.stopImmediatePropagation();
     event.returnValue = '';
 });
+
+// Apply saved webcam position as early as possible (before AMD init finishes).
+(function() {
+    var left = null;
+    var top = null;
+    try {
+        var saved = localStorage.getItem('videoPosition');
+        if (saved) {
+            var parsed = JSON.parse(saved);
+            left = parsed.left;
+            top = parsed.top;
+        }
+    } catch (e) {
+        // Ignore.
+    }
+    if ((left === null || top === null) && typeof document !== 'undefined') {
+        var match = document.cookie.match(/(?:^|; )quizproctoring_videopos=([^;]*)/);
+        if (match) {
+            var parts = decodeURIComponent(match[1]).split(',');
+            left = parseInt(parts[0], 10);
+            top = parseInt(parts[1], 10);
+        }
+    }
+    if (left === null || top === null || isNaN(left) || isNaN(top)) {
+        return;
+    }
+    var styleEl = document.getElementById('quizproctoring-video-pos-style');
+    if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'quizproctoring-video-pos-style';
+        (document.head || document.documentElement).appendChild(styleEl);
+    }
+    styleEl.textContent = '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
+        '#page-mod-quiz-attempt .quizaccess_quizproctoring-video{' +
+        'position:fixed !important;' +
+        'left:' + left + 'px !important;' +
+        'top:' + top + 'px !important;' +
+        'bottom:auto !important;' +
+        'right:auto !important;}';
+})();
+
 define(['jquery', 'core/str', 'core/modal_factory', 'quizaccess_quizproctoring/eye_tracking', 'core/modal_events'],
 function($, str, ModalFactory, EyeTracking, ModalEvents) {
+    applyStoredVideoPositionStyle();
+
     $('.quizstartbuttondiv [type=submit]').prop("disabled", true);
     var Camera = function(cmid, mainimage = false, attemptid = null, quizid) {
         var docElement = $(document);
@@ -201,8 +244,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         }
                     }
                     if (cameraInstance.attemptid) {
-                        restoreVideoPosition(videoElement);
-                        makeDraggable(videoElement);
+                        bindVideoDrag(videoElement);
                     }
                     takePictureButton.prop('disabled', false);
                 }
@@ -660,6 +702,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             camera = new Camera(cmid, mainimage, attemptid, quizid);
             $('.quizstartbuttondiv [type=submit]').on('click', function() {
                 localStorage.removeItem('videoPosition');
+                document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
                 camera.startcamera();
             });
             // Take picture on button click
@@ -679,6 +722,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 enableQuizStartButton();
                 cleanupModalBackdrop();
                 localStorage.removeItem('videoPosition');
+                document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
             });
 
             $(document).on('click', '.filemanager', function(e) {
@@ -695,6 +739,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     enableQuizStartButton();
                     cleanupModalBackdrop();
                     localStorage.removeItem('videoPosition');
+                    document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
                 }
             });
 
@@ -713,6 +758,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     enableQuizStartButton();
                     cleanupModalBackdrop();
                     localStorage.removeItem('videoPosition');
+                    document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
                 }
             });
             if (securewindow === 'securewindow') {
@@ -794,12 +840,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 const iframe = $("<iframe>")
                     .attr({
                         'src': iframeUrl,
-                        'width': '100%',
-                        'height': '480',
                         'frameborder': '0',
                         'allow': 'camera; microphone',
-                        'style': 'position: absolute; bottom: 20px; right: 20px; z-index: 9999; ' +
-                                'width: 230px; height: 173px; border-radius: 3px; '
                     })
                     .on('load', function() {
                         iframe[0].contentWindow.postMessage({
@@ -809,14 +851,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     });
                 iframeContainer.append(iframe);
                 $('body').append(iframeContainer);
-                $('<video>').attr({
-                    'id': 'video',
-                    'class': 'quizaccess_quizproctoring-video',
-                    'width': '280',
-                    'height': '240',
-                    'autoplay': 'autoplay'
-                }).css('display', enablestudentvideo ? 'block' : 'none')
-                .appendTo('body');
+                appendAttemptVideo(enablestudentvideo);
 
                 $('<canvas>').attr({
                     id: 'canvas',
@@ -831,7 +866,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     // so we do not falsely show "camera or microphone is disabled".
                     if (ismobiledevice()) {
                         $('#video').css('display', 'none');
-                        $('.student-iframe-container').css({display: 'block'});
+                        $('.student-iframe-container').css({display: 'none'});
                     } else {
                         startOnlineProctoringWebcam(
                             cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio
@@ -1065,6 +1100,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     teacher, enablestudentvideo, enablerecordaudio, setinterval,
                     quizid);
             }
+            registerVideoPositionSave();
         }
     };
 
@@ -1111,16 +1147,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     if (verifyduringattempt) {
                         $('<canvas>').attr({id: 'canvas', width: '280',
                             height: '240', 'style': 'display: none;'}).appendTo('body');
-                        $('<video>').attr({
-                            'id': 'video',
-                            'class': 'quizaccess_quizproctoring-video',
-                            'width': '280',
-                            'height': '240',
-                            'autoplay': 'autoplay',
-                            'playsinline': 'true',
-                            'muted': 'true'
-                        }).css('display', enablestudentvideo ? 'block' : 'none')
-                          .appendTo('body');
+                        appendAttemptVideo(enablestudentvideo);
                         if (enablerecordaudio) {
                             // eslint-disable-next-line no-undef
                             useraudiorecord(stream);
@@ -1528,41 +1555,205 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
 /**
+ * Read saved webcam coordinates from localStorage or cookie.
+ *
+ * @return {{left: number, top: number}|null}
+ */
+function getStoredVideoPosition() {
+    let savedPosition = localStorage.getItem('videoPosition');
+    if (!savedPosition) {
+        const match = document.cookie.match(/(?:^|; )quizproctoring_videopos=([^;]*)/);
+        if (match) {
+            const parts = decodeURIComponent(match[1]).split(',');
+            const left = Number(parts[0]);
+            const top = Number(parts[1]);
+            if (!Number.isNaN(left) && !Number.isNaN(top)) {
+                return {left: left, top: top};
+            }
+        }
+        return null;
+    }
+    try {
+        const {left, top} = JSON.parse(savedPosition);
+        if (Number.isNaN(Number(left)) || Number.isNaN(Number(top))) {
+            return null;
+        }
+        return {left: Number(left), top: Number(top)};
+    } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * Inject CSS so the webcam keeps the dragged position across page loads.
+ *
+ * @param {number|null} left left offset
+ * @param {number|null} top top offset
+ * @return {void}
+ */
+function applyStoredVideoPositionStyle(left, top) {
+    let posLeft = left;
+    let posTop = top;
+    if (posLeft === undefined || posTop === undefined || posLeft === null || posTop === null) {
+        const stored = getStoredVideoPosition();
+        if (!stored) {
+            return;
+        }
+        posLeft = stored.left;
+        posTop = stored.top;
+    }
+    let styleEl = document.getElementById('quizproctoring-video-pos-style');
+    if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'quizproctoring-video-pos-style';
+        (document.head || document.documentElement).appendChild(styleEl);
+    }
+    styleEl.textContent = '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
+        '#page-mod-quiz-attempt .quizaccess_quizproctoring-video {' +
+        'position:fixed !important;' +
+        'left:' + posLeft + 'px !important;' +
+        'top:' + posTop + 'px !important;' +
+        'bottom:auto !important;' +
+        'right:auto !important;' +
+        '}';
+}
+
+/**
+ * Get the proctoring webcam element on the attempt page.
+ *
+ * @return {HTMLElement|null}
+ */
+function getAttemptVideoElement() {
+    return document.querySelector('video.quizaccess_quizproctoring-video');
+}
+
+/**
+ * Create the attempt webcam element and restore its saved position.
+ *
+ * @param {boolean} enablestudentvideo show video preview
+ * @return {HTMLElement|null}
+ */
+function appendAttemptVideo(enablestudentvideo) {
+    let videoEl = getAttemptVideoElement();
+    if (!videoEl) {
+        $('<video>').attr({
+            'id': 'video',
+            'class': 'quizaccess_quizproctoring-video',
+            'width': '280',
+            'height': '240',
+            'autoplay': 'autoplay',
+            'playsinline': 'true',
+            'muted': 'true'
+        }).css('display', enablestudentvideo ? 'block' : 'none')
+          .appendTo('body');
+        videoEl = getAttemptVideoElement();
+    }
+    bindVideoDrag(videoEl);
+    return videoEl;
+}
+
+/**
  * Apply a dragged/fixed position to the webcam element.
  * Clears bottom/right anchors so the element does not stretch across the page.
  *
- * @param {HTMLElement} element - The video element
- * @param {number} left - Left offset in pixels
- * @param {number} top - Top offset in pixels
+ * @param {HTMLElement} element video element
+ * @param {number} left left offset in pixels
+ * @param {number} top top offset in pixels
  * @return {void}
  */
 function applyDraggedVideoPosition(element, left, top) {
-    element.style.position = 'fixed';
-    element.style.left = `${left}px`;
-    element.style.top = `${top}px`;
-    element.style.bottom = 'auto';
-    element.style.right = 'auto';
+    applyStoredVideoPositionStyle(left, top);
+    if (!element) {
+        return;
+    }
+    element.style.setProperty('position', 'fixed', 'important');
+    element.style.setProperty('left', left + 'px', 'important');
+    element.style.setProperty('top', top + 'px', 'important');
+    element.style.setProperty('bottom', 'auto', 'important');
+    element.style.setProperty('right', 'auto', 'important');
     element.classList.add('video-drag-positioned');
 }
 
 /**
- * RestoreVideoPosition
+ * Restore saved webcam position from localStorage or cookie.
  *
- * @param {HTMLElement} element - The video element whose position should be restored.
+ * @param {HTMLElement} element video element
  * @return {void}
  */
 function restoreVideoPosition(element) {
-    const savedPosition = localStorage.getItem('videoPosition');
-    if (savedPosition) {
-        const {left, top} = JSON.parse(savedPosition);
-        applyDraggedVideoPosition(element, left, top);
+    const stored = getStoredVideoPosition();
+    if (!stored) {
+        return;
     }
+    applyDraggedVideoPosition(element, stored.left, stored.top);
+}
+
+/**
+ * Save the current dragged webcam position.
+ *
+ * @param {number} [left] left offset
+ * @param {number} [top] top offset
+ * @return {void}
+ */
+function persistVideoPosition(left, top) {
+    let posLeft = left;
+    let posTop = top;
+    if (posLeft === undefined || posTop === undefined) {
+        const element = getAttemptVideoElement();
+        if (!element) {
+            return;
+        }
+        posLeft = parseInt(element.style.left, 10);
+        posTop = parseInt(element.style.top, 10);
+    }
+    if (Number.isNaN(posLeft) || Number.isNaN(posTop)) {
+        return;
+    }
+    localStorage.setItem('videoPosition', JSON.stringify({left: posLeft, top: posTop}));
+    document.cookie = 'quizproctoring_videopos=' + encodeURIComponent(posLeft + ',' + posTop) +
+        '; path=/; SameSite=Lax';
+    applyStoredVideoPositionStyle(posLeft, posTop);
+}
+
+/**
+ * Save position when navigating between quiz pages.
+ *
+ * @return {void}
+ */
+function registerVideoPositionSave() {
+    const save = function() {
+        persistVideoPosition();
+    };
+    window.addEventListener('pagehide', save);
+    $(document).on('click', '#responseform input[type="submit"], #responseform button[type="submit"]', save);
+    const form = document.getElementById('responseform');
+    if (form) {
+        form.addEventListener('submit', save);
+    }
+}
+
+/**
+ * Restore position and bind drag handlers once.
+ *
+ * @param {HTMLElement} element video element
+ * @return {void}
+ */
+function bindVideoDrag(element) {
+    if (!element) {
+        return;
+    }
+    restoreVideoPosition(element);
+    if (element.dataset.quizproctoringDraggable === '1') {
+        return;
+    }
+    element.dataset.quizproctoringDraggable = '1';
+    makeDraggable(element);
 }
 
 /**
  * DraggableVideoPosition
  *
- * @param {HTMLElement} element - The video element
+ * @param {HTMLElement} element video element
  * @return {void}
  */
 function makeDraggable(element) {
@@ -1626,10 +1817,11 @@ function makeDraggable(element) {
         newLeft = Math.max(0, Math.min(newLeft, maxLeft));
         newTop = Math.max(0, Math.min(newTop, maxTop));
         applyDraggedVideoPosition(element, newLeft, newTop);
+        persistVideoPosition(newLeft, newTop);
     }
 
     /**
-     * DraggableVideoPosition
+     * End drag and persist position.
      *
      * @return {void}
      */
@@ -1637,10 +1829,7 @@ function makeDraggable(element) {
         if (isDragging) {
             isDragging = false;
             element.style.cursor = 'grab';
-            localStorage.setItem('videoPosition', JSON.stringify({
-                left: parseInt(element.style.left, 10),
-                top: parseInt(element.style.top, 10)
-            }));
+            persistVideoPosition();
         }
     }
 }
@@ -1839,8 +2028,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
             vElement.play();
             vElement.muted = true;
             vElement.setAttribute('playsinline', 'true');
-            restoreVideoPosition(vElement);
-            makeDraggable(vElement);
+            bindVideoDrag(vElement);
 
             const state = {
                 sentCameraDisabled: false,
@@ -1880,8 +2068,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
                         vElement.play();
                         vElement.muted = true;
                         vElement.setAttribute('playsinline', 'true');
-                        restoreVideoPosition(vElement);
-                        makeDraggable(vElement);
+                        bindVideoDrag(vElement);
                         const state = {
                             sentCameraDisabled: false,
                             lastDeviceWarningPopupAt: 0,
