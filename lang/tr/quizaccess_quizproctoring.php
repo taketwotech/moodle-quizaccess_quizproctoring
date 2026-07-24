@@ -240,7 +240,6 @@ $string['serviceoption'] = 'Yüz Eşleşme Servis Seçeneği';
 $string['serviceoption_desc'] = 'Yüzleri eşleştirmek için kullanılacak servis';
 $string['showprofileimage'] = 'Profil Resmi';
 $string['showprofileimagemsg'] = 'Profil resmi yüklenmemiş';
-$string['splitscreendetected'] = 'Bölünmüş ekran görünümü bu sınav sırasında izin verilmez. Lütfen tarayıcı pencerenizi tam ekran yapın. {$a}';
 $string['started'] = 'Başlangıç';
 $string['started_help'] = 'Test denemesinin başladığı tarih ve saat.';
 $string['sessionsremaining'] = 'Kalan Oturumlar:';

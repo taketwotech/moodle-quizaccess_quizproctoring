@@ -240,7 +240,6 @@ $string['serviceoption'] = 'Facematch Service Option';
 $string['serviceoption_desc'] = 'Service to match faces';
 $string['showprofileimage'] = 'Profile Image';
 $string['showprofileimagemsg'] = 'No profile picture uploaded';
-$string['splitscreendetected'] = 'Split-screen view is not allowed during this quiz. Please maximize your browser window. {$a}';
 $string['started'] = 'Started';
 $string['started_help'] = 'The date and time when the quiz attempt began.';
 $string['sessionsremaining'] = 'Sessions Remaining:';

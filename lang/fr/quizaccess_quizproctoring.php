@@ -240,7 +240,6 @@ $string['serviceoption'] = 'Option du service de reconnaissance faciale';
 $string['serviceoption_desc'] = 'Service pour comparer les visages';
 $string['showprofileimage'] = 'Image de profil';
 $string['showprofileimagemsg'] = 'Aucune photo de profil téléchargée';
-$string['splitscreendetected'] = 'L\'affichage en écran partagé n\'est pas autorisé pendant ce quiz. Veuillez maximiser votre fenêtre de navigateur. {$a}';
 $string['started'] = 'Commencé';
 $string['started_help'] = 'Date et heure de début de la tentative de quiz.';
 $string['sessionsremaining'] = 'Sessions restantes :';
