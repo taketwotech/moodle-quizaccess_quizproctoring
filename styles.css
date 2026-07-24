@@ -1,13 +1,23 @@
-#page-mod-quiz-attempt .quizaccess_quizproctoring-video {
+#page-mod-quiz-attempt .quizaccess_quizproctoring-video,
+body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     position: fixed;
     bottom: 0;
     right: 0;
     z-index: 9999999;
-    width: 240px;
+    /* stylelint-disable declaration-no-important */
+    width: 240px !important;
+    height: 180px !important;
+    max-width: 240px !important;
+    max-height: 180px !important;
+    /* stylelint-enable declaration-no-important */
+    object-fit: cover;
     cursor: move;
+    /* stylelint-disable-next-line declaration-no-important */
+    pointer-events: auto !important;
 }
 
-#page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-drag-positioned {
+#page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-drag-positioned,
+body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video.video-drag-positioned {
     bottom: auto;
     right: auto;
 }
@@ -680,11 +690,116 @@ label[for="id_consentcheckbox"] {
     height: 173px;
 }
 
+/* Parent shell may remain on quiz view.php while attempt runs in iframe.
+   ProctorLink student iframe stays hidden (teacher stream only). */
+body.proctorlink-attempt-shell .student-iframe-container {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 10050;
+    width: 230px;
+    height: 173px;
+}
+
+body.proctorlink-attempt-shell .student-iframe-container iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 3px;
+}
+
+body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    z-index: 9999999;
+    /* stylelint-disable declaration-no-important */
+    width: 240px !important;
+    height: 180px !important;
+    max-width: 240px !important;
+    max-height: 180px !important;
+    /* stylelint-enable declaration-no-important */
+    object-fit: cover;
+    cursor: move;
+    /* stylelint-disable-next-line declaration-no-important */
+    pointer-events: auto !important;
+}
+
 #page-mod-quiz-attempt .student-iframe-container iframe {
     width: 100%;
     height: 100%;
     border: none;
     border-radius: 3px;
+}
+
+/* Attempt-in-iframe shell: parent keeps ProctorLink alive across question nav. */
+body.proctorlink-attempt-shell #page,
+body.proctorlink-attempt-shell #page-header,
+body.proctorlink-attempt-shell #page-navbar,
+body.proctorlink-attempt-shell #nav-drawer,
+body.proctorlink-attempt-shell #page-footer,
+body.proctorlink-attempt-shell .navbar,
+body.proctorlink-attempt-shell .fixed-top.navbar,
+body.proctorlink-attempt-shell .toast-wrapper,
+body.proctorlink-attempt-shell .mod_quiz_preflight_popup {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
+}
+
+body.proctorlink-attempt-shell {
+    overflow: hidden;
+}
+
+body.proctorlink-attempt-shell iframe.proctorlink-quiz-attempt-iframe,
+body.proctorlink-attempt-shell #proctorlink-quiz-in-if {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    z-index: 1000;
+    background: #fff;
+}
+
+body.proctorlink-attempt-shell .proctorlink-quiz-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 5000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.55);
+    pointer-events: all;
+}
+
+body.proctorlink-attempt-shell.proctorlink-on-summary video.quizaccess_quizproctoring-video {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
+}
+
+body.proctorlink-attempt-shell .proctorlink-quiz-loading-spinner {
+    width: 42px;
+    height: 42px;
+    border: 4px solid #c7d2de;
+    border-top-color: #0f6cbf;
+    border-radius: 50%;
+    animation: proctorlink-quiz-spin 0.75s linear infinite;
+}
+
+@keyframes proctorlink-quiz-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+body.proctorlink-attempt-shell .student-iframe-container,
+body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video,
+body.proctorlink-attempt-shell .custom-modal,
+body.proctorlink-attempt-shell .moodle-dialogue-base {
+    z-index: 9999999;
 }
 
 /* stylelint-disable declaration-no-important */
@@ -868,6 +983,8 @@ label[for="id_consentcheckbox"] {
 @media only screen and (max-width: 767px) {
     /* stylelint-disable declaration-no-important */
     #page-mod-quiz-attempt .quizaccess_quizproctoring-video,
+    body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video,
+    body.quizproctoring-phone video.quizaccess_quizproctoring-video,
     .student-iframe-container {
         display: none !important;
     }
@@ -890,8 +1007,9 @@ label[for="id_consentcheckbox"] {
 
 /* Show video on larger screens */
 @media only screen and (min-width: 768px) {
-    #page-mod-quiz-attempt .quizaccess_quizproctoring-video {
-        display: block; /* Or use display: inline; or display: inline-block; as per your layout */
+    #page-mod-quiz-attempt .quizaccess_quizproctoring-video,
+    body.proctorlink-attempt-shell:not(.quizproctoring-phone) video.quizaccess_quizproctoring-video {
+        display: block;
     }
 }
 

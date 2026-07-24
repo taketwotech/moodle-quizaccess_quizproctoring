@@ -191,10 +191,37 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         MoodleQuickForm $mform,
         $attemptid
     ) {
-        global $PAGE, $DB, $USER;
+        global $PAGE, $DB, $USER, $COURSE;
 
         $securewindow = $DB->get_record('quiz', ['id' => $this->quiz->id]);
         $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $this->quiz->id]);
+        $studenthexstring = get_config('quizaccess_quizproctoring', 'quizproctoringhexstring');
+        $fullname = $USER->id . '-' . $USER->firstname . ' ' . $USER->lastname;
+        $warningsleft = isset($proctoringdata->warning_threshold) ? (int)$proctoringdata->warning_threshold : 0;
+        $warningemailthreshold = isset($proctoringdata->warning_email_threshold)
+            ? (int)$proctoringdata->warning_email_threshold : 0;
+        $usergroup = '';
+        $courseid = !empty($COURSE->id) ? $COURSE->id : $this->quiz->course;
+        $proctoringgrouping = $DB->get_record('groupings', ['name' => 'proctoring', 'courseid' => $courseid]);
+        if ($proctoringgrouping) {
+            $sql = "SELECT g.name
+                    FROM {groups} g
+                    JOIN {groupings_groups} gg ON g.id = gg.groupid
+                    JOIN {groups_members} gm ON g.id = gm.groupid
+                    WHERE gg.groupingid = :groupingid
+                    AND gm.userid = :userid";
+            $usergroup = $DB->get_field_sql($sql, [
+                'groupingid' => $proctoringgrouping->id,
+                'userid' => $USER->id,
+            ]);
+            if ($usergroup === false) {
+                $usergroup = '';
+            }
+        }
+        $detectionval = get_user_preferences('eye_detection', null, $USER->id);
+        if ($detectionval === null) {
+            $detectionval = get_user_preferences('eye_detection_global', null, $USER->id);
+        }
         $PAGE->requires->js_call_amd(
             'quizaccess_quizproctoring/add_camera',
             'init',
@@ -206,12 +233,19 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 false,
                 $this->quiz->id,
                 $proctoringdata->enableeyecheckreal,
-                null,
+                $studenthexstring,
                 $proctoringdata->enableteacherproctor,
                 $securewindow->browsersecurity,
-                null,
-                1,
+                $fullname,
+                $proctoringdata->enablestudentvideo,
                 $proctoringdata->enablerecordaudio,
+                $proctoringdata->enableobjectdetect,
+                $proctoringdata->time_interval,
+                $warningsleft,
+                $USER->id,
+                $usergroup,
+                $detectionval,
+                $warningemailthreshold,
             ]
         );
         $PAGE->requires->strings_for_js(
@@ -221,6 +255,12 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'nocameradetected',
                 'nocameradetectedm',
                 'verificationunavailable',
+                'tabwarning',
+                'tabwarningoneleft',
+                'tabwarningmultiple',
+                'warningsleft',
+                'warning',
+                'warnings',
             ],
             'quizaccess_quizproctoring'
         );

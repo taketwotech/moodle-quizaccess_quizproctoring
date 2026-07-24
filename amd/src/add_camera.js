@@ -21,9 +21,7 @@ window.addEventListener('beforeunload', function(event) {
             left = parsed.left;
             top = parsed.top;
         }
-    } catch (e) {
-        // Ignore.
-    }
+    } catch (e) {}
     if ((left === null || top === null) && typeof document !== 'undefined') {
         var match = document.cookie.match(/(?:^|; )quizproctoring_videopos=([^;]*)/);
         if (match) {
@@ -42,7 +40,9 @@ window.addEventListener('beforeunload', function(event) {
         (document.head || document.documentElement).appendChild(styleEl);
     }
     styleEl.textContent = '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
-        '#page-mod-quiz-attempt .quizaccess_quizproctoring-video{' +
+        '#page-mod-quiz-attempt .quizaccess_quizproctoring-video,' +
+        'body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video,' +
+        'body.proctorlink-attempt-shell .quizaccess_quizproctoring-video{' +
         'position:fixed !important;' +
         'left:' + left + 'px !important;' +
         'top:' + top + 'px !important;' +
@@ -64,7 +64,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         this.mainimage = mainimage;
         this.attemptid = attemptid;
         $("#id_submitbutton").prop("disabled", true);
-        docElement.on('popup', this.showpopup.bind(this));
+        docElement.off('popup.quizproctoring').on('popup.quizproctoring', this.showpopup.bind(this));
     };
 
     $('#id_consentcheckbox').on('change', function() {
@@ -162,7 +162,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                         window.onbeforeunload = null;
                                         $(document).trigger('popup', response.msg);
                                         setTimeout(function() {
-                                            window.location.href = encodeURI(response.url);
+                                            navigateTop(response.url);
                                         }, 3000);
                                     } else if (response && response.errorcode) {
                                         handleRealtimeWarningResponse(response, popupmessage,
@@ -369,7 +369,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 window.onbeforeunload = null;
                                 $(document).trigger('popup', response.msg);
                                 setTimeout(function() {
-                                    window.location.href = encodeURI(response.url);
+                                    navigateTop(response.url);
                                 }, 3000);
                             } else if (response && response.errorcode) {
                                 handleRealtimeWarningResponse(
@@ -488,7 +488,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     window.onbeforeunload = null;
                     $(document).trigger('popup', response.msg);
                     setTimeout(function() {
-                        window.location.href = encodeURI(response.url);
+                        navigateTop(response.url);
                     }, 3000);
                 }
             },
@@ -557,6 +557,499 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     var onlineWebcamSetupPromise = null;
     const DETECTION_FRAME_WIDTH = 640;
     const DETECTION_FRAME_HEIGHT = 480;
+    var QUIZ_ATTEMPT_IFRAME_NAME = 'proctorlink-quiz-in-if';
+    var liveProctoringParentActive = false;
+    var quizIframeWatchTimer = null;
+    var liveProctorImageInterval = null;
+    var quizIframeWatchStarted = false;
+    var pendingLiveStartFromPreflight = null;
+    var quizAttemptSeenInIframe = false;
+
+    /**
+     * @param {string} url
+     * @return {void}
+     */
+    function navigateTop(url) {
+        var target = encodeURI(url);
+        try {
+            if (window.top && window.top !== window.self) {
+                window.top.onbeforeunload = null;
+                window.top.location.href = target;
+                return;
+            }
+        } catch (e) {
+        }
+        window.onbeforeunload = null;
+        window.location.href = target;
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function isProctorlinkQuizIframe() {
+        try {
+            return window.self !== window.top && window.name === QUIZ_ATTEMPT_IFRAME_NAME;
+        } catch (e) {
+            return window.self !== window.top;
+        }
+    }
+
+    /**
+     * @param {string} pathname Location pathname
+     * @return {boolean}
+     */
+    function isAttemptOrSummaryPath(pathname) {
+        return /\/mod\/quiz\/(?:attempt|summary)\.php$/i.test(pathname || '');
+    }
+
+    /**
+     * @param {string} pathname
+     * @return {boolean}
+     */
+    function isSummaryPath(pathname) {
+        return /\/mod\/quiz\/summary\.php$/i.test(pathname || '');
+    }
+
+    /**
+     * @param {string} pathname
+     * @return {void}
+     */
+    function syncAttemptVideoForIframePath(pathname) {
+        if (isSummaryPath(pathname)) {
+            endAttemptVideoStream();
+            return;
+        }
+        document.body.classList.remove('proctorlink-on-summary');
+        var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
+        if (!videoEl) {
+            return;
+        }
+        if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+            videoEl.style.setProperty('display', 'none', 'important');
+            return;
+        }
+        if (!document.body.classList.contains('quizproctoring-phone')) {
+            videoEl.style.setProperty('display', 'block', 'important');
+        }
+    }
+
+    /**
+     * End local preview + ProctorLink student stream on the submit/summary page.
+     *
+     * @return {void}
+     */
+    function endAttemptVideoStream() {
+        document.body.classList.add('proctorlink-on-summary');
+        if (liveProctorImageInterval) {
+            clearInterval(liveProctorImageInterval);
+            liveProctorImageInterval = null;
+        }
+        if (localMediaStream) {
+            try {
+                localMediaStream.getTracks().forEach(function(track) {
+                    track.stop();
+                });
+            } catch (e) {
+            }
+            localMediaStream = null;
+        }
+        var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
+        if (videoEl) {
+            try {
+                if (videoEl.srcObject) {
+                    videoEl.srcObject.getTracks().forEach(function(track) {
+                        track.stop();
+                    });
+                }
+            } catch (e2) {
+            }
+            videoEl.srcObject = null;
+            videoEl.style.setProperty('display', 'none', 'important');
+        }
+        $('.student-iframe-container').remove();
+    }
+
+    /**
+     * @param {string} pathname
+     * @return {boolean}
+     */
+    function isTransientQuizPath(pathname) {
+        return /\/mod\/quiz\/(?:startattempt|processattempt)\.php$/i.test(pathname || '');
+    }
+
+    /**
+     * @param {Location} loc Window location
+     * @return {number|null}
+     */
+    function parseAttemptIdFromLocation(loc) {
+        try {
+            var params = new URLSearchParams(loc.search || '');
+            var id = params.get('attempt');
+            return id ? parseInt(id, 10) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * @return {HTMLIFrameElement}
+     */
+    function ensureQuizAttemptIframe() {
+        var iframe = document.querySelector('iframe[name="' + QUIZ_ATTEMPT_IFRAME_NAME + '"]');
+        if (iframe) {
+            return iframe;
+        }
+        iframe = document.createElement('iframe');
+        iframe.name = QUIZ_ATTEMPT_IFRAME_NAME;
+        iframe.id = QUIZ_ATTEMPT_IFRAME_NAME;
+        iframe.className = 'proctorlink-quiz-attempt-iframe';
+        iframe.setAttribute('allow', 'camera; microphone; autoplay; fullscreen');
+        iframe.setAttribute('title', 'Quiz attempt');
+        iframe.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;border:0;';
+        document.body.appendChild(iframe);
+        return iframe;
+    }
+
+    /**
+     * @return {void}
+     */
+    function activateAttemptShell() {
+        var firstActivate = !document.body.classList.contains('proctorlink-attempt-shell');
+        document.body.classList.add('proctorlink-attempt-shell');
+        var quizIframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        if (quizIframe) {
+            quizIframe.style.cssText = '';
+        }
+        $('.mod_quiz_preflight_popup').hide();
+        if (firstActivate) {
+            $('.modal-backdrop, .yui3-widget-mask').remove();
+            $('body').removeClass('modal-open');
+            $('.modal.show').removeClass('show').css('display', 'none');
+            cleanupModalBackdrop();
+        }
+    }
+
+    /**
+     * @return {void}
+     */
+    function stopLiveProctoringMedia() {
+        liveProctoringParentActive = false;
+        pendingLiveStartFromPreflight = null;
+        quizAttemptSeenInIframe = false;
+        if (quizIframeWatchTimer) {
+            clearInterval(quizIframeWatchTimer);
+            quizIframeWatchTimer = null;
+        }
+        quizIframeWatchStarted = false;
+        if (liveProctorImageInterval) {
+            clearInterval(liveProctorImageInterval);
+            liveProctorImageInterval = null;
+        }
+        if (localMediaStream) {
+            try {
+                localMediaStream.getTracks().forEach(function(track) {
+                    track.stop();
+                });
+            } catch (e) {}
+            localMediaStream = null;
+        }
+        $('.student-iframe-container').remove();
+        var videoEl = typeof getAttemptVideoElement === 'function' ? getAttemptVideoElement() : null;
+        if (videoEl && videoEl.srcObject) {
+            try {
+                videoEl.srcObject.getTracks().forEach(function(track) {
+                    track.stop();
+                });
+            } catch (e2) {}
+            videoEl.srcObject = null;
+        }
+        document.body.classList.remove('proctorlink-attempt-shell');
+        hideQuizIframeLoading();
+        $('#proctorlink-quiz-loading').remove();
+    }
+
+    /**
+     * @return {HTMLElement}
+     */
+    function ensureQuizIframeLoadingOverlay() {
+        var overlay = document.getElementById('proctorlink-quiz-loading');
+        if (overlay) {
+            return overlay;
+        }
+        overlay = document.createElement('div');
+        overlay.id = 'proctorlink-quiz-loading';
+        overlay.className = 'proctorlink-quiz-loading';
+        overlay.setAttribute('aria-live', 'polite');
+        overlay.setAttribute('aria-busy', 'true');
+        overlay.innerHTML = '<div class="proctorlink-quiz-loading-spinner" role="status"></div>';
+        document.body.appendChild(overlay);
+        return overlay;
+    }
+
+    /**
+     * @return {void}
+     */
+    function showQuizIframeLoading() {
+        if (!document.body.classList.contains('proctorlink-attempt-shell')) {
+            return;
+        }
+        ensureQuizIframeLoadingOverlay().classList.add('is-visible');
+    }
+
+    /**
+     * @return {void}
+     */
+    function hideQuizIframeLoading() {
+        var overlay = document.getElementById('proctorlink-quiz-loading');
+        if (overlay) {
+            overlay.classList.remove('is-visible');
+        }
+    }
+
+    /**
+     * @param {HTMLIFrameElement} iframe
+     * @return {void}
+     */
+    function bindQuizIframeLoadingIndicator(iframe) {
+        if (!iframe || iframe.dataset.proctorlinkLoadingBound === '1') {
+            return;
+        }
+        iframe.dataset.proctorlinkLoadingBound = '1';
+        ensureQuizIframeLoadingOverlay();
+
+        var bindInside = function() {
+            hideQuizIframeLoading();
+            try {
+                var win = iframe.contentWindow;
+                var doc = iframe.contentDocument;
+                if (!win || !doc) {
+                    return;
+                }
+                win.addEventListener('beforeunload', showQuizIframeLoading);
+                doc.addEventListener('click', function(e) {
+                    var link = e.target.closest && e.target.closest('a[href]');
+                    var submit = e.target.closest && e.target.closest(
+                        'button[type="submit"], input[type="submit"], button[name="next"], button[name="previous"]'
+                    );
+                    if (link) {
+                        var href = link.getAttribute('href') || '';
+                        if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) {
+                            return;
+                        }
+                        showQuizIframeLoading();
+                        return;
+                    }
+                    if (submit) {
+                        showQuizIframeLoading();
+                    }
+                }, true);
+                doc.addEventListener('submit', showQuizIframeLoading, true);
+            } catch (e) {
+            }
+        };
+
+        iframe.addEventListener('load', bindInside);
+        if (iframe.contentDocument && iframe.contentDocument.readyState === 'complete') {
+            bindInside();
+        }
+    }
+
+    /**
+     * @param {HTMLIFrameElement} iframe
+     * @param {{onAttempt: Function, onLeave: Function}} options
+     * @return {void}
+     */
+    function watchQuizAttemptIframe(iframe, options) {
+        if (quizIframeWatchStarted || !iframe) {
+            return;
+        }
+        quizIframeWatchStarted = true;
+        bindQuizIframeLoadingIndicator(iframe);
+        var lastHref = '';
+        var check = function() {
+            try {
+                var win = iframe.contentWindow;
+                if (!win) {
+                    return;
+                }
+                var loc = win.location;
+                var href = loc.href;
+                if (!href || href === 'about:blank' || href === lastHref) {
+                    return;
+                }
+                lastHref = href;
+                var path = loc.pathname || '';
+                if (isAttemptOrSummaryPath(path) || isTransientQuizPath(path)) {
+                    if (isAttemptOrSummaryPath(path)) {
+                        quizAttemptSeenInIframe = true;
+                        syncAttemptVideoForIframePath(path);
+                        if (typeof options.onAttempt === 'function') {
+                            options.onAttempt(loc);
+                        }
+                    }
+                    hideQuizIframeLoading();
+                    return;
+                }
+                if (quizAttemptSeenInIframe && typeof options.onLeave === 'function') {
+                    hideQuizIframeLoading();
+                    options.onLeave(href);
+                }
+            } catch (e) {
+            }
+        };
+        if (quizIframeWatchTimer) {
+            clearInterval(quizIframeWatchTimer);
+        }
+        iframe.addEventListener('load', check);
+        quizIframeWatchTimer = setInterval(check, 400);
+    }
+
+    /**
+     * @return {void}
+     */
+    function installQuizInteractionLocks() {
+        document.addEventListener('keydown', function(event) {
+            if ((event.ctrlKey || event.metaKey) && (event.key === 'c' || event.key === 'v')) {
+                event.preventDefault();
+            }
+            if (event.altKey && (event.code === 'Space' || event.key === ' ' || event.key === 'Spacebar')) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        });
+        document.addEventListener('dragstart', function(event) {
+            event.preventDefault();
+        });
+        document.addEventListener('drop', function(event) {
+            event.preventDefault();
+        });
+        document.addEventListener('contextmenu', function(event) {
+            event.preventDefault();
+        });
+    }
+
+    /**
+     * @param {Array} liveStartArgs
+     * @return {void}
+     */
+    function setupPreflightLiveAttemptShell(liveStartArgs) {
+        var iframe = ensureQuizAttemptIframe();
+
+        pendingLiveStartFromPreflight = function(resolvedAttemptId) {
+            if (liveProctoringParentActive) {
+                return;
+            }
+            if (localMediaStream) {
+                try {
+                    localMediaStream.getTracks().forEach(function(track) {
+                        track.stop();
+                    });
+                } catch (e) {}
+                localMediaStream = null;
+            }
+            $('#video').each(function() {
+                if (!$(this).hasClass('quizaccess_quizproctoring-video')) {
+                    try {
+                        if (this.srcObject) {
+                            this.srcObject.getTracks().forEach(function(track) {
+                                track.stop();
+                            });
+                            this.srcObject = null;
+                        }
+                    } catch (e2) {}
+                    this.removeAttribute('id');
+                    this.id = 'proctorlink-preflight-video';
+                    $(this).hide();
+                }
+            });
+            $('#canvas').each(function() {
+                if ($(this).closest('.student-iframe-container').length === 0 &&
+                        !$(this).parent().is('body')) {
+                    this.removeAttribute('id');
+                    this.id = 'proctorlink-preflight-canvas';
+                    $(this).hide();
+                }
+            });
+            $('#proctorlink-preflight-video, #proctorlink-preflight-canvas').hide();
+            var args = liveStartArgs.slice();
+            args[1] = false;
+            args[2] = true;
+            args[3] = resolvedAttemptId;
+            init.apply(null, args);
+        };
+
+        var retargetPreflightForm = function(form) {
+            if (!form) {
+                return;
+            }
+            resetVideoPositionToDefault();
+            form.setAttribute('target', QUIZ_ATTEMPT_IFRAME_NAME);
+            form.target = QUIZ_ATTEMPT_IFRAME_NAME;
+            ensureQuizAttemptIframe();
+        };
+
+        $(document).off('click.proctorlinkShell submit.proctorlinkShell');
+        $(document).on('click.proctorlinkShell', '#id_submitbutton', function() {
+            retargetPreflightForm(this.form || $(this).closest('form')[0]);
+        });
+
+        $(document).on('submit.proctorlinkShell', 'form', function() {
+            if ($(this).find('#id_submitbutton').length) {
+                retargetPreflightForm(this);
+            }
+        });
+
+        watchQuizAttemptIframe(iframe, {
+            onAttempt: function(loc) {
+                activateAttemptShell();
+                var aid = parseAttemptIdFromLocation(loc) || liveStartArgs[3];
+                if (aid && pendingLiveStartFromPreflight) {
+                    pendingLiveStartFromPreflight(aid);
+                    pendingLiveStartFromPreflight = null;
+                }
+            },
+            onLeave: function(href) {
+                stopLiveProctoringMedia();
+                navigateTop(href);
+            }
+        });
+    }
+
+    /**
+     * @return {HTMLIFrameElement|null}
+     */
+    function setupTopLevelAttemptShell() {
+        if (isProctorlinkQuizIframe()) {
+            return null;
+        }
+        var iframe = ensureQuizAttemptIframe();
+        if (isAttemptOrSummaryPath(window.location.pathname) && !iframe.dataset.proctorlinkSrcSet) {
+            iframe.dataset.proctorlinkSrcSet = '1';
+            quizAttemptSeenInIframe = true;
+            iframe.src = window.location.href;
+            activateAttemptShell();
+            ['page', 'page-header', 'page-navbar', 'page-footer', 'nav-drawer'].forEach(function(id) {
+                var el = document.getElementById(id);
+                if (el && el.parentNode) {
+                    el.parentNode.removeChild(el);
+                }
+            });
+            document.querySelectorAll('.navbar.fixed-top').forEach(function(el) {
+                if (el && el.parentNode) {
+                    el.parentNode.removeChild(el);
+                }
+            });
+        } else if (document.body.classList.contains('proctorlink-attempt-shell')) {
+            activateAttemptShell();
+        }
+        watchQuizAttemptIframe(iframe, {
+            onLeave: function(href) {
+                stopLiveProctoringMedia();
+                navigateTop(href);
+            }
+        });
+        return iframe;
+    }
 
     /**
      * Open camera preferring the front (user-facing) lens.
@@ -654,8 +1147,17 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             this.activeModal = null;
             cleanupModalBackdrop();
         }
+        var text = message;
+        if (text === null || text === undefined || text === '') {
+            return;
+        }
+        if (typeof text !== 'string') {
+            text = String(text);
+        }
+        $('.modal-backdrop').remove();
+        $('body').removeClass('modal-open');
         return ModalFactory.create({
-            body: message,
+            body: text,
         }).then((modal) => {
             this.activeModal = modal;
             modal.getRoot().on(ModalEvents.hidden, function() {
@@ -664,9 +1166,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 cleanupModalBackdrop();
             });
             modal.show();
+            try {
+                var root = modal.getRoot();
+                if (root && root.length) {
+                    root.css('z-index', 20000);
+                    root.find('.modal').css('z-index', 20001);
+                }
+            } catch (e) {}
             return null;
         }).catch(() => {
-            showCustomModal(message);
+            showCustomModal(text);
         });
     };
 
@@ -684,10 +1193,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         teacher, quizid, enableeyecheckreal, studenthexstring,
         onlinestudent = 0, securewindow = null, userfullname,
         enablestudentvideo = 1, enablerecordaudio = 0, enableobjectdetect = 1, setinterval = 300,
-        warnings = 0, userid, usergroup = '', detectionval = null, warningEmailThreshold = 0) {
+        warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0) {
         let camera;
-        // Parent page only needs mic when local audio recording is enabled.
-        // Live proctoring streams A/V via the external iframe.
         const requireaudiopermission = Boolean(Number(enablerecordaudio));
         USE_AUDIO = requireaudiopermission;
         if (!verifyduringattempt) {
@@ -700,17 +1207,22 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 });
             }
             camera = new Camera(cmid, mainimage, attemptid, quizid);
+            if (Number(onlinestudent)) {
+                setupPreflightLiveAttemptShell([
+                    cmid, false, true, attemptid, teacher, quizid, enableeyecheckreal,
+                    studenthexstring, onlinestudent, securewindow, userfullname,
+                    enablestudentvideo, enablerecordaudio, enableobjectdetect, setinterval,
+                    warnings, userid, usergroup, detectionval, warningEmailThreshold
+                ]);
+            }
             $('.quizstartbuttondiv [type=submit]').on('click', function() {
-                localStorage.removeItem('videoPosition');
-                document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
+                resetVideoPositionToDefault();
                 camera.startcamera();
             });
-            // Take picture on button click
             $('#' + camera.takepictureid).on('click', function(e) {
                 e.preventDefault();
                 camera.takepicture();
             });
-            // Show video again when retake
             $('#' + camera.retakeid).on('click', function(e) {
                 e.preventDefault();
                 camera.retake();
@@ -721,8 +1233,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 $("#id_submitbutton").prop("disabled", true);
                 enableQuizStartButton();
                 cleanupModalBackdrop();
-                localStorage.removeItem('videoPosition');
-                document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
+                resetVideoPositionToDefault();
             });
 
             $(document).on('click', '.filemanager', function(e) {
@@ -738,8 +1249,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     $("#id_submitbutton").prop("disabled", true);
                     enableQuizStartButton();
                     cleanupModalBackdrop();
-                    localStorage.removeItem('videoPosition');
-                    document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
+                    resetVideoPositionToDefault();
                 }
             });
 
@@ -757,8 +1267,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     $("#id_submitbutton").prop("disabled", true);
                     enableQuizStartButton();
                     cleanupModalBackdrop();
-                    localStorage.removeItem('videoPosition');
-                    document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
+                    resetVideoPositionToDefault();
                 }
             });
             if (securewindow === 'securewindow') {
@@ -768,6 +1277,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }
             }
         } else {
+            if (Number(onlinestudent) && isProctorlinkQuizIframe()) {
+                installQuizInteractionLocks();
+                return;
+            }
+            if (Number(onlinestudent) && liveProctoringParentActive) {
+                return;
+            }
             localStorage.setItem('quizid', JSON.stringify(quizid));
             localStorage.setItem('warningThreshold', JSON.stringify(warnings));
             // Track original configured warnings threshold and a separate counter
@@ -796,35 +1312,21 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             if (EyeTracking.isEnabled()) {
                 EyeTracking.schedulePreload();
             }
-            document.addEventListener('keydown', function(event) {
-                if ((event.ctrlKey || event.metaKey) && (event.key === 'c' || event.key === 'v')) {
-                    event.preventDefault();
-                }
-                // Best-effort: block OS window menu shortcut during quiz.
-                if (event.altKey && (event.code === 'Space' || event.key === ' ' || event.key === 'Spacebar')) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                }
-            });
-            document.addEventListener('dragstart', function(event) {
-                event.preventDefault();
-            });
-
-            document.addEventListener('drop', function(event) {
-                event.preventDefault();
-            });
-
-            document.addEventListener('contextmenu', function(event) {
-                event.preventDefault();
-            });
+            installQuizInteractionLocks();
             var room = `${studenthexstring}_${quizid}`;
             if (usergroup != '') {
                 room = `${studenthexstring}_${quizid}_${usergroup}`;
             }
 
             if (onlinestudent) {
+                setupTopLevelAttemptShell();
+                liveProctoringParentActive = true;
+                if (!getStoredVideoPosition()) {
+                    resetVideoPositionToDefault();
+                }
+
                 const iframeContainer = $("<div>").addClass("student-iframe-container").css({
-                    display: 'block'
+                    display: 'none'
                 });
 
                 const baseUrl = `${externalserver}/student`;
@@ -860,13 +1362,14 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }).appendTo('body');
 
                 if (verifyduringattempt) {
-                    // Phones cannot share one camera between the parent page and the
-                    // live-proctoring iframe. Let the iframe own camera/mic on mobile
-                    // so we do not falsely show "camera or microphone is disabled".
                     if (ismobiledevice()) {
-                        $('#video').css('display', 'none');
+                        document.body.classList.add('quizproctoring-phone');
+                        $('video.quizaccess_quizproctoring-video, #video').each(function() {
+                            this.style.setProperty('display', 'none', 'important');
+                        });
                         $('.student-iframe-container').css({display: 'none'});
                     } else {
+                        document.body.classList.remove('quizproctoring-phone');
                         startOnlineProctoringWebcam(
                             cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio
                         );
@@ -951,7 +1454,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                                 window.onbeforeunload = null;
                                                 $(document).trigger('popup', response.msg);
                                                 setTimeout(function() {
-                                                    window.location.href = encodeURI(response.url);
+                                                    navigateTop(response.url);
                                                 }, 3000);
                                             }
                                         }
@@ -1025,7 +1528,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                                 window.onbeforeunload = null;
                                                 $(document).trigger('popup', response.msg);
                                                 setTimeout(function() {
-                                                    window.location.href = encodeURI(response.url);
+                                                    navigateTop(response.url);
                                                 }, 3000);
                                             }
                                         }
@@ -1035,7 +1538,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         }
                     });
 
-                    setInterval(function() {
+                    liveProctorImageInterval = setInterval(function() {
                         if (iframeReady) {
                             if (!responseReceived) {
                                 if (ismobiledevice() && document.visibilityState === 'hidden') {
@@ -1063,10 +1566,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                                 trackWarningAndMaybeQueueEmail(cmid, attemptid);
                                                 $(document).trigger('popup', response.error);
                                             } else if (response.redirect && response.url) {
-                                                window.onbeforeunload = null;
+                                                quizTerminationInProgress = true;
                                                 $(document).trigger('popup', response.msg);
                                                 setTimeout(function() {
-                                                    window.location.href = encodeURI(response.url);
+                                                    navigateTop(response.url);
                                                 }, 3000);
                                             }
                                         }
@@ -1382,7 +1885,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     window.onbeforeunload = null;
                     $(document).trigger('popup', response.msg);
                     setTimeout(function() {
-                        window.location.href = encodeURI(response.url);
+                        navigateTop(response.url);
                     }, 3000);
                 }
             }
@@ -1472,13 +1975,35 @@ function applyStoredVideoPositionStyle(left, top) {
         (document.head || document.documentElement).appendChild(styleEl);
     }
     styleEl.textContent = '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
-        '#page-mod-quiz-attempt .quizaccess_quizproctoring-video {' +
+        '#page-mod-quiz-attempt .quizaccess_quizproctoring-video,' +
+        'body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video,' +
+        'body.proctorlink-attempt-shell .quizaccess_quizproctoring-video {' +
         'position:fixed !important;' +
         'left:' + posLeft + 'px !important;' +
         'top:' + posTop + 'px !important;' +
         'bottom:auto !important;' +
         'right:auto !important;' +
         '}';
+}
+
+/**
+ * @return {void}
+ */
+function resetVideoPositionToDefault() {
+    localStorage.removeItem('videoPosition');
+    document.cookie = 'quizproctoring_videopos=; path=/; Max-Age=0; SameSite=Lax';
+    var styleEl = document.getElementById('quizproctoring-video-pos-style');
+    if (styleEl && styleEl.parentNode) {
+        styleEl.parentNode.removeChild(styleEl);
+    }
+    var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
+    if (videoEl) {
+        videoEl.classList.remove('video-drag-positioned');
+        videoEl.style.removeProperty('left');
+        videoEl.style.removeProperty('top');
+        videoEl.style.removeProperty('bottom');
+        videoEl.style.removeProperty('right');
+    }
 }
 
 /**
@@ -1502,14 +2027,18 @@ function appendAttemptVideo(enablestudentvideo) {
         $('<video>').attr({
             'id': 'video',
             'class': 'quizaccess_quizproctoring-video',
-            'width': '280',
-            'height': '240',
+            'width': '240',
+            'height': '180',
             'autoplay': 'autoplay',
             'playsinline': 'true',
             'muted': 'true'
-        }).css('display', enablestudentvideo ? 'block' : 'none')
-          .appendTo('body');
+        }).appendTo('body');
         videoEl = getAttemptVideoElement();
+    }
+    if (!enablestudentvideo || (typeof ismobiledevice === 'function' && ismobiledevice())) {
+        videoEl.style.setProperty('display', 'none', 'important');
+    } else {
+        videoEl.style.setProperty('display', 'block', 'important');
     }
     bindVideoDrag(videoEl);
     return videoEl;
@@ -1534,6 +2063,9 @@ function applyDraggedVideoPosition(element, left, top) {
     element.style.setProperty('top', top + 'px', 'important');
     element.style.setProperty('bottom', 'auto', 'important');
     element.style.setProperty('right', 'auto', 'important');
+    element.style.setProperty('z-index', '9999999', 'important');
+    element.style.setProperty('pointer-events', 'auto', 'important');
+    element.style.setProperty('cursor', 'move', 'important');
     element.classList.add('video-drag-positioned');
 }
 
@@ -1624,17 +2156,28 @@ function makeDraggable(element) {
     let offsetY = 0;
     let isDragging = false;
 
+    element.style.setProperty('cursor', 'move', 'important');
+    element.style.setProperty('z-index', '9999999', 'important');
+    element.style.setProperty('pointer-events', 'auto', 'important');
+
     element.addEventListener('mousedown', function(e) {
+        if (e.button !== 0) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
         isDragging = true;
         offsetX = e.clientX - element.getBoundingClientRect().left;
         offsetY = e.clientY - element.getBoundingClientRect().top;
         element.style.cursor = 'grabbing';
+        element.style.setProperty('z-index', '9999999', 'important');
     });
 
     document.addEventListener('mousemove', function(e) {
         if (!isDragging) {
             return;
         }
+        e.preventDefault();
         requestAnimationFrame(() => {
             moveElement(e.clientX, e.clientY);
         });
@@ -1649,7 +2192,8 @@ function makeDraggable(element) {
         const touch = e.touches[0];
         offsetX = touch.clientX - element.getBoundingClientRect().left;
         offsetY = touch.clientY - element.getBoundingClientRect().top;
-    });
+        element.style.setProperty('z-index', '9999999', 'important');
+    }, {passive: true});
 
     document.addEventListener('touchmove', function(e) {
         if (!isDragging) {
@@ -1659,7 +2203,7 @@ function makeDraggable(element) {
         requestAnimationFrame(() => {
             moveElement(touch.clientX, touch.clientY);
         });
-    });
+    }, {passive: true});
 
     document.addEventListener('touchend', function() {
         endDrag();
@@ -1740,7 +2284,7 @@ function reportOnlineProctoringMediaDisabled(cmid, attemptid, mainimage, require
                     window.onbeforeunload = null;
                     $(document).trigger('popup', response.msg);
                     setTimeout(function() {
-                        window.location.href = encodeURI(response.url);
+                        navigateTop(response.url);
                     }, 3000);
                 } else if (response && response.errorcode) {
                     handleRealtimeWarningResponse(response, popupmessage, cmid, attemptid);
@@ -1972,7 +2516,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
                                         window.onbeforeunload = null;
                                         $(document).trigger('popup', response.msg);
                                         setTimeout(function() {
-                                            window.location.href = encodeURI(response.url);
+                                            navigateTop(response.url);
                                         }, 3000);
                                     }
                                 }
@@ -2002,7 +2546,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
                             window.onbeforeunload = null;
                             $(document).trigger('popup', response.msg);
                             setTimeout(function() {
-                                window.location.href = encodeURI(response.url);
+                                navigateTop(response.url);
                             }, 3000);
                         }
                     }
@@ -2215,7 +2759,7 @@ function handleRealtimeDetectionResponse(response, cmid, attemptid, face) {
         window.onbeforeunload = null;
         $(document).trigger('popup', response.msg);
         setTimeout(function() {
-            window.location.href = encodeURI(response.url);
+            navigateTop(response.url);
         }, 3000);
     }
 }
@@ -2335,7 +2879,7 @@ function handleRealtimeWarningResponse(response, fallbackmessage, cmid, attempti
         window.onbeforeunload = null;
         $(document).trigger('popup', response.msg);
         setTimeout(function() {
-            window.location.href = encodeURI(response.url);
+            navigateTop(response.url);
         }, 3000);
         return;
     }
