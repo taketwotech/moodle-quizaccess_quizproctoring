@@ -1,7 +1,22 @@
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
 /**
- * JavaScript class for Camera
+ * Camera and live proctoring helpers for quiz attempts.
  *
- * @subpackage quizproctoring
+ * @module     quizaccess_quizproctoring/add_camera
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
@@ -21,7 +36,9 @@ window.addEventListener('beforeunload', function(event) {
             left = parsed.left;
             top = parsed.top;
         }
-    } catch (e) {}
+    } catch (e) {
+        // Ignore.
+    }
     if ((left === null || top === null) && typeof document !== 'undefined') {
         var match = document.cookie.match(/(?:^|; )quizproctoring_videopos=([^;]*)/);
         if (match) {
@@ -546,7 +563,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     var externalserver = 'https://stream.proctorlink.com';
     var localMediaStream = null;
     var USE_AUDIO = true;
-    var USE_VIDEO = true;
     var lastCameraDisabledReportAt = 0;
     var quizTerminationInProgress = false;
     var suppressRealtimePopupUntil = 0;
@@ -578,7 +594,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 return;
             }
         } catch (e) {
-        }
+        // Ignore.
+    }
         window.onbeforeunload = null;
         window.location.href = target;
     }
@@ -634,8 +651,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
-     * End local preview + ProctorLink student stream on the submit/summary page.
-     *
      * @return {void}
      */
     function endAttemptVideoStream() {
@@ -650,7 +665,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     track.stop();
                 });
             } catch (e) {
-            }
+        // Ignore.
+    }
             localMediaStream = null;
         }
         var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
@@ -661,8 +677,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         track.stop();
                     });
                 }
-            } catch (e2) {
-            }
+            } catch (e) {
+        // Ignore.
+    }
             videoEl.srcObject = null;
             videoEl.style.setProperty('display', 'none', 'important');
         }
@@ -730,9 +747,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * @param {{keepShellCover: boolean}} [options]
      * @return {void}
      */
-    function stopLiveProctoringMedia() {
+    function stopLiveProctoringMedia(options) {
+        var keepShellCover = options && options.keepShellCover;
         liveProctoringParentActive = false;
         pendingLiveStartFromPreflight = null;
         quizAttemptSeenInIframe = false;
@@ -750,7 +769,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 localMediaStream.getTracks().forEach(function(track) {
                     track.stop();
                 });
-            } catch (e) {}
+            } catch (e) {
+        // Ignore.
+    }
             localMediaStream = null;
         }
         $('.student-iframe-container').remove();
@@ -760,12 +781,28 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 videoEl.srcObject.getTracks().forEach(function(track) {
                     track.stop();
                 });
-            } catch (e2) {}
+            } catch (e) {
+        // Ignore.
+    }
             videoEl.srcObject = null;
         }
+        if (keepShellCover) {
+            showQuizIframeLoading();
+            return;
+        }
         document.body.classList.remove('proctorlink-attempt-shell');
+        document.body.classList.remove('proctorlink-on-summary');
         hideQuizIframeLoading();
         $('#proctorlink-quiz-loading').remove();
+    }
+
+    /**
+     * @param {string} href
+     * @return {void}
+     */
+    function leaveAttemptShellTo(href) {
+        stopLiveProctoringMedia({keepShellCover: true});
+        navigateTop(href);
     }
 
     /**
@@ -790,9 +827,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * @return {void}
      */
     function showQuizIframeLoading() {
-        if (!document.body.classList.contains('proctorlink-attempt-shell')) {
-            return;
-        }
         ensureQuizIframeLoadingOverlay().classList.add('is-visible');
     }
 
@@ -818,14 +852,22 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         ensureQuizIframeLoadingOverlay();
 
         var bindInside = function() {
-            hideQuizIframeLoading();
             try {
                 var win = iframe.contentWindow;
                 var doc = iframe.contentDocument;
                 if (!win || !doc) {
                     return;
                 }
+                var path = (win.location && win.location.pathname) || '';
+                if (isAttemptOrSummaryPath(path)) {
+                    hideQuizIframeLoading();
+                }
                 win.addEventListener('beforeunload', showQuizIframeLoading);
+
+                if (isSummaryPath(path)) {
+                    return;
+                }
+
                 doc.addEventListener('click', function(e) {
                     var link = e.target.closest && e.target.closest('a[href]');
                     var submit = e.target.closest && e.target.closest(
@@ -833,19 +875,25 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     );
                     if (link) {
                         var href = link.getAttribute('href') || '';
-                        if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) {
+                        // Ignore in-page anchors and non-http(s) pseudo protocols.
+                        if (!href || href.charAt(0) === '#' ||
+                                (href.indexOf(':') !== -1 && !/^(https?:|\/|\.\/|\.\.\/)/i.test(href))) {
                             return;
                         }
                         showQuizIframeLoading();
                         return;
                     }
                     if (submit) {
+                        if (submit.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
+                            return;
+                        }
                         showQuizIframeLoading();
                     }
                 }, true);
                 doc.addEventListener('submit', showQuizIframeLoading, true);
             } catch (e) {
-            }
+        // Ignore.
+    }
         };
 
         iframe.addEventListener('load', bindInside);
@@ -879,23 +927,30 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }
                 lastHref = href;
                 var path = loc.pathname || '';
-                if (isAttemptOrSummaryPath(path) || isTransientQuizPath(path)) {
-                    if (isAttemptOrSummaryPath(path)) {
-                        quizAttemptSeenInIframe = true;
-                        syncAttemptVideoForIframePath(path);
-                        if (typeof options.onAttempt === 'function') {
-                            options.onAttempt(loc);
-                        }
+                if (isTransientQuizPath(path)) {
+                    showQuizIframeLoading();
+                    return;
+                }
+                if (isAttemptOrSummaryPath(path)) {
+                    if (document.body.classList.contains('proctorlink-on-summary') &&
+                            /\/mod\/quiz\/attempt\.php$/i.test(path)) {
+                        showQuizIframeLoading();
+                        return;
+                    }
+                    quizAttemptSeenInIframe = true;
+                    syncAttemptVideoForIframePath(path);
+                    if (typeof options.onAttempt === 'function') {
+                        options.onAttempt(loc);
                     }
                     hideQuizIframeLoading();
                     return;
                 }
                 if (quizAttemptSeenInIframe && typeof options.onLeave === 'function') {
-                    hideQuizIframeLoading();
                     options.onLeave(href);
                 }
             } catch (e) {
-            }
+        // Ignore.
+    }
         };
         if (quizIframeWatchTimer) {
             clearInterval(quizIframeWatchTimer);
@@ -944,7 +999,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     localMediaStream.getTracks().forEach(function(track) {
                         track.stop();
                     });
-                } catch (e) {}
+                } catch (e) {
+        // Ignore.
+    }
                 localMediaStream = null;
             }
             $('#video').each(function() {
@@ -956,7 +1013,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             });
                             this.srcObject = null;
                         }
-                    } catch (e2) {}
+                    } catch (e) {
+        // Ignore.
+    }
                     this.removeAttribute('id');
                     this.id = 'proctorlink-preflight-video';
                     $(this).hide();
@@ -991,17 +1050,20 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         $(document).off('click.proctorlinkShell submit.proctorlinkShell');
         $(document).on('click.proctorlinkShell', '#id_submitbutton', function() {
             retargetPreflightForm(this.form || $(this).closest('form')[0]);
+            showQuizIframeLoading();
         });
 
         $(document).on('submit.proctorlinkShell', 'form', function() {
             if ($(this).find('#id_submitbutton').length) {
                 retargetPreflightForm(this);
+                showQuizIframeLoading();
             }
         });
 
         watchQuizAttemptIframe(iframe, {
             onAttempt: function(loc) {
                 activateAttemptShell();
+                hideQuizIframeLoading();
                 var aid = parseAttemptIdFromLocation(loc) || liveStartArgs[3];
                 if (aid && pendingLiveStartFromPreflight) {
                     pendingLiveStartFromPreflight(aid);
@@ -1009,8 +1071,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }
             },
             onLeave: function(href) {
-                stopLiveProctoringMedia();
-                navigateTop(href);
+                leaveAttemptShellTo(href);
             }
         });
     }
@@ -1044,8 +1105,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         }
         watchQuizAttemptIframe(iframe, {
             onLeave: function(href) {
-                stopLiveProctoringMedia();
-                navigateTop(href);
+                leaveAttemptShellTo(href);
             }
         });
         return iframe;
@@ -1172,7 +1232,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     root.css('z-index', 20000);
                     root.find('.modal').css('z-index', 20001);
                 }
-            } catch (e) {}
+            } catch (e) {
+        // Ignore.
+    }
             return null;
         }).catch(() => {
             showCustomModal(text);
@@ -1865,6 +1927,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * @return {void}
      */
     function visibilitychange(cmid, attemptid, mainimage) {
+        if (document.body.classList.contains('proctorlink-on-summary')) {
+            return;
+        }
         var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
         var leftwarnings = Math.max(warningsl - 1, 0);
         localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));

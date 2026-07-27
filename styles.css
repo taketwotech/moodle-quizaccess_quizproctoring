@@ -764,10 +764,10 @@ body.proctorlink-attempt-shell #proctorlink-quiz-in-if {
     background: #fff;
 }
 
-body.proctorlink-attempt-shell .proctorlink-quiz-loading {
+.proctorlink-quiz-loading {
     position: fixed;
     inset: 0;
-    z-index: 5000;
+    z-index: 100000;
     display: none;
     align-items: center;
     justify-content: center;
@@ -775,12 +775,16 @@ body.proctorlink-attempt-shell .proctorlink-quiz-loading {
     pointer-events: all;
 }
 
+.proctorlink-quiz-loading.is-visible {
+    display: flex;
+}
+
 body.proctorlink-attempt-shell.proctorlink-on-summary video.quizaccess_quizproctoring-video {
     /* stylelint-disable-next-line declaration-no-important */
     display: none !important;
 }
 
-body.proctorlink-attempt-shell .proctorlink-quiz-loading-spinner {
+.proctorlink-quiz-loading-spinner {
     width: 42px;
     height: 42px;
     border: 4px solid #c7d2de;
