@@ -11,9 +11,19 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     max-height: 180px !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
-    cursor: move;
+    cursor: grab;
     /* stylelint-disable-next-line declaration-no-important */
     pointer-events: auto !important;
+    touch-action: none;
+    user-select: none;
+}
+
+#page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-dragging,
+body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video.video-dragging {
+    cursor: grabbing;
+    transition: none;
+    /* stylelint-disable-next-line declaration-no-important */
+    will-change: left, top;
 }
 
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-drag-positioned,
