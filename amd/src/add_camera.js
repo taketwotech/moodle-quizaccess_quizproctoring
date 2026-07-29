@@ -655,7 +655,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      */
     function endAttemptVideoStream() {
         document.body.classList.add('proctorlink-on-summary');
-        flushProctorlinkAudioUpload(false).finally(function() {
+        flushProctorlinkAudioUpload(true).finally(function() {
             if (liveProctorImageInterval) {
                 clearInterval(liveProctorImageInterval);
                 liveProctorImageInterval = null;
@@ -757,7 +757,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             return;
         }
         try {
-            if (isAttemptOrSummaryPath(loc.pathname || '')) {
+            // Only persist in-progress attempt pages. Summary must open at top level
+            // so "Submit all and finish" works like a normal Moodle quiz.
+            if (/\/mod\/quiz\/attempt\.php$/i.test(loc.pathname || '')) {
                 sessionStorage.setItem(getProctorlinkAttemptStorageKey(cmid), loc.href);
             }
         } catch (e) {
@@ -775,7 +777,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         }
         try {
             var saved = sessionStorage.getItem(getProctorlinkAttemptStorageKey(cmid));
-            if (!saved || !/\/mod\/quiz\/(?:attempt|summary)\.php/i.test(saved)) {
+            if (!saved || !/\/mod\/quiz\/attempt\.php/i.test(saved)) {
                 return false;
             }
             window.location.replace(saved);
@@ -957,7 +959,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 dest.search === window.location.search;
         }
 
-        if (dest && isHttp && !isAttemptOrSummaryPath(dest.pathname || '')) {
+        // Clear restore URL whenever we leave the live attempt (summary/review/elsewhere).
+        if (dest && isHttp && !/\/mod\/quiz\/attempt\.php$/i.test(dest.pathname || '')) {
             clearProctorlinkAttemptUrl(parseCmidFromLocation(dest) || parseCmidFromLocation(window.location));
         }
 
@@ -984,7 +987,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         };
 
         showQuizIframeLoading();
-        flushProctorlinkAudioUpload(false).then(finishLeave).catch(finishLeave);
+        // keepalive helps the final upload survive the top navigation after resolve.
+        flushProctorlinkAudioUpload(true).then(finishLeave).catch(finishLeave);
     }
 
     /**
@@ -1125,9 +1129,17 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     showQuizIframeLoading();
                     return;
                 }
-                if (isAttemptOrSummaryPath(path)) {
-                    if (document.body.classList.contains('proctorlink-on-summary') &&
-                            /\/mod\/quiz\/attempt\.php$/i.test(path)) {
+                if (isSummaryPath(path)) {
+                    quizAttemptSeenInIframe = true;
+                    hideQuizIframeLoading();
+                    // that can make leaveAttemptShellTo navigate away mid-upload.
+                    if (typeof options.onLeave === 'function') {
+                        options.onLeave(href);
+                    }
+                    return;
+                }
+                if (/\/mod\/quiz\/attempt\.php$/i.test(path)) {
+                    if (document.body.classList.contains('proctorlink-on-summary')) {
                         showQuizIframeLoading();
                         return;
                     }
@@ -1291,7 +1303,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             });
             return iframe;
         }
-        if (isAttemptOrSummaryPath(window.location.pathname) && !iframe.dataset.proctorlinkSrcSet) {
+        if (/\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname) && !iframe.dataset.proctorlinkSrcSet) {
             iframe.dataset.proctorlinkSrcSet = '1';
             quizAttemptSeenInIframe = true;
             iframe.src = window.location.href;

@@ -1,8 +1,10 @@
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video,
 body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     position: fixed;
+    /* Avoid covering Moodle quiz question nav on the right. */
     bottom: 0;
-    right: 0;
+    left: 0;
+    right: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
     width: 240px !important;
@@ -722,8 +724,10 @@ body.proctorlink-attempt-shell .student-iframe-container iframe {
 
 body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     position: fixed;
+    /* Keep preview off the quiz question nav (usually right side). */
     bottom: 0;
-    right: 0;
+    left: 0;
+    right: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
     width: 240px !important;
