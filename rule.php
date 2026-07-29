@@ -198,6 +198,33 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $studenthexstring = get_config('quizaccess_quizproctoring', 'quizproctoringhexstring');
         $fullname = $USER->id . '-' . $USER->firstname . ' ' . $USER->lastname;
         $warningsleft = isset($proctoringdata->warning_threshold) ? (int)$proctoringdata->warning_threshold : 0;
+        // When continuing an in-progress attempt, subtract warnings already stored for it.
+        if (!empty($attemptid) && $warningsleft > 0) {
+            $inparams = [
+                'param1' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
+                'param2' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
+                'param3' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
+                'param4' => QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
+                'param5' => QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
+                'param6' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
+                'param7' => QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
+                'param8' => QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
+                'param9' => QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
+                'param10' => QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
+                'param11' => QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
+                'param12' => QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
+                'userid' => $USER->id,
+                'quizid' => $this->quiz->id,
+                'attemptid' => $attemptid,
+                'image_status' => 'A',
+            ];
+            $sql = "SELECT * from {quizaccess_proctor_data} where userid = :userid AND
+            quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
+            AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
+            :param11,:param12)";
+            $errorrecords = $DB->get_records_sql($sql, $inparams);
+            $warningsleft = max(0, $warningsleft - count($errorrecords));
+        }
         $warningemailthreshold = isset($proctoringdata->warning_email_threshold)
             ? (int)$proctoringdata->warning_email_threshold : 0;
         $usergroup = '';

@@ -767,5 +767,49 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026072905, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026072906) {
+        upgrade_plugin_savepoint(true, 2026072906, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072907) {
+        upgrade_plugin_savepoint(true, 2026072907, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072908) {
+        upgrade_plugin_savepoint(true, 2026072908, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072909) {
+        upgrade_plugin_savepoint(true, 2026072909, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072910) {
+        upgrade_plugin_savepoint(true, 2026072910, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072911) {
+        upgrade_plugin_savepoint(true, 2026072911, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072912) {
+        upgrade_plugin_savepoint(true, 2026072912, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072913) {
+        upgrade_plugin_savepoint(true, 2026072913, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072914) {
+        upgrade_plugin_savepoint(true, 2026072914, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072915) {
+        upgrade_plugin_savepoint(true, 2026072915, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026072916) {
+        upgrade_plugin_savepoint(true, 2026072916, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }
