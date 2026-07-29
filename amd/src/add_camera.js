@@ -20,10 +20,18 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-window.addEventListener('beforeunload', function(event) {
-    event.stopImmediatePropagation();
-    event.returnValue = '';
-});
+// Only block navigation on the top-level proctoring parent, never inside the
+// quiz-attempt iframe (where every question nav would trigger a "Leave site?" dialog).
+try {
+    if (window.self === window.top || window.name !== 'proctorlink-quiz-in-if') {
+        window.addEventListener('beforeunload', function(event) {
+            event.stopImmediatePropagation();
+            event.returnValue = '';
+        });
+    }
+} catch (e) {
+    // Cross-origin top access denied — we are inside an iframe; skip.
+}
 
 // Apply saved webcam position as early as possible (before AMD init finishes).
 (function() {
@@ -580,6 +588,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     var quizIframeWatchStarted = false;
     var pendingLiveStartFromPreflight = null;
     var quizAttemptSeenInIframe = false;
+    // Reference to the parent Camera instance so iframe-watch handlers can restart
+    // media after summary -> attempt transitions without relying on closure vars.
+    var liveProctoringCamera = null;
+    // Args needed to restart webcam/audio after returning from the summary page.
+    var resumeAfterSummaryArgs = null;
 
     /**
      * @param {string} url
@@ -656,10 +669,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     function endAttemptVideoStream() {
         document.body.classList.add('proctorlink-on-summary');
         flushProctorlinkAudioUpload(true).finally(function() {
-            if (liveProctorImageInterval) {
-                clearInterval(liveProctorImageInterval);
-                liveProctorImageInterval = null;
-            }
+            // Pause local student preview only. Keep ProctorLink iframe + image
+            // interval alive so "Return to attempt" from summary can resume
+            // without a full re-init. Full teardown is in stopLiveProctoringMedia().
             if (localMediaStream) {
                 try {
                     localMediaStream.getTracks().forEach(function(track) {
@@ -670,6 +682,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }
                 localMediaStream = null;
             }
+            onlineWebcamSetupPromise = null;
             var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
             if (videoEl) {
                 try {
@@ -684,7 +697,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 videoEl.srcObject = null;
                 videoEl.style.setProperty('display', 'none', 'important');
             }
-            $('.student-iframe-container').remove();
         });
     }
 
@@ -778,6 +790,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         try {
             var saved = sessionStorage.getItem(getProctorlinkAttemptStorageKey(cmid));
             if (!saved || !/\/mod\/quiz\/attempt\.php/i.test(saved)) {
+                return false;
+            }
+            var params = new URLSearchParams(window.location.search);
+            var finishedParam = params.get('finished') || params.get('reviewed');
+            if (finishedParam) {
+                sessionStorage.removeItem(getProctorlinkAttemptStorageKey(cmid));
                 return false;
             }
             window.location.replace(saved);
@@ -897,6 +915,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         window.proctorlinkLiveAudioParent = false;
         pendingLiveStartFromPreflight = null;
         quizAttemptSeenInIframe = false;
+        liveProctoringCamera = null;
+        resumeAfterSummaryArgs = null;
         if (quizIframeWatchTimer) {
             clearInterval(quizIframeWatchTimer);
             quizIframeWatchTimer = null;
@@ -933,6 +953,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             return;
         }
         clearProctorlinkAttemptUrl(parseCmidFromLocation(window.location));
+        // Restore any page chrome that was hidden (not removed) when the shell started.
+        document.querySelectorAll('[data-proctorlink-hidden]').forEach(function(el) {
+            el.style.display = '';
+            delete el.dataset.proctorlinkHidden;
+        });
         document.body.classList.remove('proctorlink-attempt-shell');
         document.body.classList.remove('proctorlink-on-summary');
         hideQuizIframeLoading();
@@ -1132,17 +1157,27 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 if (isSummaryPath(path)) {
                     quizAttemptSeenInIframe = true;
                     hideQuizIframeLoading();
-                    // Leave shell after audio flush so Moodle summary submit runs top-level.
-                    // Avoid endAttemptVideoStream() here — a competing flush can abort upload.
-                    if (typeof options.onLeave === 'function') {
-                        options.onLeave(href);
-                    }
+                    clearProctorlinkAttemptUrl(parseCmidFromLocation(window.location));
+                    endAttemptVideoStream();
                     return;
                 }
                 if (/\/mod\/quiz\/attempt\.php$/i.test(path)) {
+                    // Summary -> attempt ("Return to attempt") must stay in the shell:
+                    // restart local preview/audio, then fall through to normal attempt sync.
                     if (document.body.classList.contains('proctorlink-on-summary')) {
-                        showQuizIframeLoading();
-                        return;
+                        document.body.classList.remove('proctorlink-on-summary');
+                        if (resumeAfterSummaryArgs) {
+                            startOnlineProctoringWebcam(
+                                resumeAfterSummaryArgs.cmid,
+                                resumeAfterSummaryArgs.attemptid,
+                                resumeAfterSummaryArgs.mainimage,
+                                resumeAfterSummaryArgs.requireaudiopermission,
+                                resumeAfterSummaryArgs.enablerecordaudio
+                            );
+                        } else if (liveProctoringCamera &&
+                                typeof liveProctoringCamera.startcamera === 'function') {
+                            liveProctoringCamera.startcamera();
+                        }
                     }
                     quizAttemptSeenInIframe = true;
                     syncAttemptVideoForIframePath(path);
@@ -1309,16 +1344,17 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             quizAttemptSeenInIframe = true;
             iframe.src = window.location.href;
             activateAttemptShell();
+            // Hide (not remove) page chrome so it can be restored if the shell tears down.
             ['page', 'page-header', 'page-navbar', 'page-footer', 'nav-drawer'].forEach(function(id) {
                 var el = document.getElementById(id);
-                if (el && el.parentNode) {
-                    el.parentNode.removeChild(el);
+                if (el) {
+                    el.style.display = 'none';
+                    el.dataset.proctorlinkHidden = '1';
                 }
             });
             document.querySelectorAll('.navbar.fixed-top').forEach(function(el) {
-                if (el && el.parentNode) {
-                    el.parentNode.removeChild(el);
-                }
+                el.style.display = 'none';
+                el.dataset.proctorlinkHidden = '1';
             });
         }
         watchQuizAttemptIframe(iframe, {
@@ -1487,6 +1523,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 });
             }
             camera = new Camera(cmid, mainimage, attemptid, quizid);
+            liveProctoringCamera = camera;
             if (Number(onlinestudent)) {
                 if (restoreProctorlinkAttemptFromStorage(cmid)) {
                     return;
@@ -1657,6 +1694,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         $('.student-iframe-container').css({display: 'none'});
                     } else {
                         document.body.classList.remove('quizproctoring-phone');
+                        resumeAfterSummaryArgs = {
+                            cmid: cmid,
+                            attemptid: attemptid,
+                            mainimage: mainimage,
+                            requireaudiopermission: requireaudiopermission,
+                            enablerecordaudio: Number(enablerecordaudio)
+                        };
                         startOnlineProctoringWebcam(
                             cmid, attemptid, mainimage, requireaudiopermission, Number(enablerecordaudio)
                         );
@@ -1669,6 +1713,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     });
 
                     camera = new Camera(cmid, mainimage, attemptid, quizid);
+                    liveProctoringCamera = camera;
                     let iframeReady = false;
                     let responseReceived = true;
                     let iframeMissCount = 0;

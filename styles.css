@@ -1,10 +1,9 @@
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video,
 body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     position: fixed;
-    /* Avoid covering Moodle quiz question nav on the right. */
     bottom: 0;
-    left: 0;
-    right: auto;
+    right: 0;
+    left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
     width: 240px !important;
@@ -18,6 +17,7 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     pointer-events: auto !important;
     touch-action: none;
     user-select: none;
+    transition: none;
 }
 
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-dragging,
@@ -724,10 +724,9 @@ body.proctorlink-attempt-shell .student-iframe-container iframe {
 
 body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     position: fixed;
-    /* Keep preview off the quiz question nav (usually right side). */
     bottom: 0;
-    left: 0;
-    right: auto;
+    right: 0;
+    left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
     width: 240px !important;
@@ -736,9 +735,10 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     max-height: 180px !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
-    cursor: move;
+    cursor: grab;
     /* stylelint-disable-next-line declaration-no-important */
     pointer-events: auto !important;
+    transition: none;
 }
 
 #page-mod-quiz-attempt .student-iframe-container iframe {

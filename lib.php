@@ -139,6 +139,22 @@ function quizaccess_quizproctoring_pluginfile(
  */
 function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     global $DB, $PAGE, $OUTPUT, $USER, $COURSE, $SESSION;
+
+    // When the attempt page loads inside the proctoring shell iframe, skip all heavy
+    // DB work and camera initialisation — the parent frame already owns the stream.
+    // Pass onlinestudent=1 so the JS isProctorlinkQuizIframe() guard fires and only
+    // installs interaction locks (right-click / drag prevention), then returns early.
+    $fetchdest = $_SERVER['HTTP_SEC_FETCH_DEST'] ?? '';
+    if ($fetchdest === 'iframe') {
+        $PAGE->requires->js_init_code("
+        require(['quizaccess_quizproctoring/add_camera'], function(add_camera) {
+            add_camera.init($cmid, false, true, $attemptid, false,
+            $quizid, 0, '', 1, '', '', 0, 0, 0, 0, 0, $USER->id, '', null, 0);
+        });
+        M.util.js_complete();", true);
+        return;
+    }
+
     // Update main image attempt id as soon as user landed on attempt page.
     $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
     $warningsleft = 0;
