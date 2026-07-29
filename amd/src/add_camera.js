@@ -594,8 +594,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 return;
             }
         } catch (e) {
-        // Ignore.
-    }
+            // Ignore cross-origin access to window.top.
+        }
         window.onbeforeunload = null;
         window.location.href = target;
     }
@@ -1090,8 +1090,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }, true);
                 doc.addEventListener('submit', showQuizIframeLoading, true);
             } catch (e) {
-        // Ignore.
-    }
+                // Ignore.
+            }
         };
 
         iframe.addEventListener('load', bindInside);
@@ -1132,7 +1132,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 if (isSummaryPath(path)) {
                     quizAttemptSeenInIframe = true;
                     hideQuizIframeLoading();
-                    // that can make leaveAttemptShellTo navigate away mid-upload.
+                    // Leave shell after audio flush so Moodle summary submit runs top-level.
+                    // Avoid endAttemptVideoStream() here — a competing flush can abort upload.
                     if (typeof options.onLeave === 'function') {
                         options.onLeave(href);
                     }
@@ -1156,8 +1157,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     options.onLeave(href);
                 }
             } catch (e) {
-        // Ignore.
-    }
+                // Ignore.
+            }
         };
         if (quizIframeWatchTimer) {
             clearInterval(quizIframeWatchTimer);
@@ -1222,8 +1223,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             this.srcObject = null;
                         }
                     } catch (e) {
-        // Ignore.
-    }
+                        // Ignore.
+                    }
                     this.removeAttribute('id');
                     this.id = 'proctorlink-preflight-video';
                     $(this).hide();
@@ -1450,8 +1451,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     root.find('.modal').css('z-index', 20001);
                 }
             } catch (e) {
-        // Ignore.
-    }
+                // Ignore.
+            }
             return null;
         }).catch(() => {
             showCustomModal(text);

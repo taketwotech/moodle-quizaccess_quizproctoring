@@ -763,5 +763,9 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026071200, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026072905) {
+        upgrade_plugin_savepoint(true, 2026072905, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }
