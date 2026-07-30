@@ -860,5 +860,10 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026073010, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026073011) {
+        // Record audio on mobile during live proctoring (mic-only path).
+        upgrade_plugin_savepoint(true, 2026073011, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

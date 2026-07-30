@@ -1891,6 +1891,40 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Request microphone only (used on mobile live proctoring and as audio fallback).
+     *
+     * @return {Promise<MediaStream>}
+     */
+    function requestMicrophoneOnly() {
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+            return Promise.reject(new Error('getUserMedia unavailable'));
+        }
+        return navigator.mediaDevices.getUserMedia({audio: true, video: false}).catch(function() {
+            return navigator.mediaDevices.getUserMedia({audio: true});
+        });
+    }
+
+    /**
+     * Live proctoring on phones uses the external iframe for video; still record mic locally.
+     *
+     * @param {number|string} attemptid
+     * @param {boolean|number} enablerecordaudio
+     * @return {Promise<MediaStream|null>}
+     */
+    function startMobileLiveAudioRecording(attemptid, enablerecordaudio) {
+        if (!Number(enablerecordaudio)) {
+            return Promise.resolve(null);
+        }
+        return requestMicrophoneOnly().then(function(stream) {
+            localMediaStream = stream;
+            startUserAudioRecording(stream, attemptid);
+            return stream;
+        }).catch(function() {
+            return null;
+        });
+    }
+
+    /**
      * Capture a cropped video frame as a PNG data URL for realtime alerts.
      *
      * @param {HTMLVideoElement} video
@@ -2172,6 +2206,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             this.style.setProperty('display', 'none', 'important');
                         });
                         $('.student-iframe-container').css({display: 'none'});
+                        startMobileLiveAudioRecording(attemptid, enablerecordaudio);
                     } else {
                         document.body.classList.remove('quizproctoring-phone');
                         startOnlineProctoringWebcam(
@@ -2463,7 +2498,15 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             height: '240', 'style': 'display: none;'}).appendTo('body');
                         appendAttemptVideo(enablestudentvideo);
                         if (Number(enablerecordaudio)) {
-                            startUserAudioRecording(stream, attemptid);
+                            if (stream.getAudioTracks().length) {
+                                startUserAudioRecording(stream, attemptid);
+                            } else {
+                                requestMicrophoneOnly().then(function(audiostream) {
+                                    startUserAudioRecording(audiostream, attemptid);
+                                }).catch(function() {
+                                    // Ignore — camera-only fallback already active.
+                                });
+                            }
                         }
                     }
                     let allowproctoring = true;
