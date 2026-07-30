@@ -135,6 +135,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         if (quizTerminationInProgress) {
             return Promise.resolve(null);
         }
+        // Preflight modal may insert #video after "Attempt quiz" is clicked.
+        this.video = document.getElementById(this.videoid);
+        this.canvas = document.getElementById(this.canvasid);
         const takePictureButton = $('#' + this.takepictureid);
         takePictureButton.prop('disabled', true);
         const cameraInstance = this;
@@ -145,13 +148,21 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             requestPreferredUserMedia(USE_AUDIO);
         return mediaPromise
             .then(function(stream) {
-                const videoElement = document.getElementById('video');
+                // Re-query in case the dialogue finished rendering while getUserMedia ran.
+                const videoElement = document.getElementById(cameraInstance.videoid) ||
+                    document.getElementById('video');
+                cameraInstance.video = videoElement;
+                cameraInstance.canvas = document.getElementById(cameraInstance.canvasid) ||
+                    document.getElementById('canvas');
                 if (videoElement) {
                     videoElement.srcObject = stream;
                     videoElement.muted = true;
                     videoElement.setAttribute('playsinline', 'true');
                     localMediaStream = stream;
-                    videoElement.play();
+                    $(videoElement).show();
+                    videoElement.play().catch(function() {
+                        // Autoplay may be blocked until a later gesture; stream is still attached.
+                    });
 
                     videoElement.addEventListener('contextmenu', function(e) {
                         e.preventDefault();
@@ -276,6 +287,42 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         bindVideoDrag(videoElement);
                     }
                     takePictureButton.prop('disabled', false);
+                } else {
+                    // Dialogue not ready yet — keep stream and attach when #video appears.
+                    localMediaStream = stream;
+                    var attachTries = 0;
+                    var attachTick = function() {
+                        var el = document.getElementById(cameraInstance.videoid) ||
+                            document.getElementById('video');
+                        if (el) {
+                            cameraInstance.video = el;
+                            cameraInstance.canvas = document.getElementById(cameraInstance.canvasid) ||
+                                document.getElementById('canvas');
+                            el.srcObject = stream;
+                            el.muted = true;
+                            el.setAttribute('playsinline', 'true');
+                            $(el).show();
+                            el.play().catch(function() {
+                                // Ignore autoplay rejection.
+                            });
+                            takePictureButton.prop('disabled', false);
+                            return;
+                        }
+                        attachTries += 1;
+                        if (attachTries < 30) {
+                            window.setTimeout(attachTick, 100);
+                        } else {
+                            try {
+                                stream.getTracks().forEach(function(track) {
+                                    track.stop();
+                                });
+                            } catch (e) {
+                                // Ignore.
+                            }
+                            takePictureButton.prop('disabled', true);
+                        }
+                    };
+                    attachTick();
                 }
                 return videoElement;
             })
@@ -286,8 +333,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
 
     Camera.prototype.takepicture = function() {
         const cameraInstance = this;
+        this.video = document.getElementById(this.videoid) || this.video;
+        this.canvas = document.getElementById(this.canvasid) || this.canvas;
         const video = this.video;
         const canvas = this.canvas;
+        if (!video || !canvas) {
+            return;
+        }
 
         const outputWidth = 320;
         const outputHeight = 240;
@@ -528,8 +580,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     };
 
     Camera.prototype.resetcamera = function() {
-        var context = this.canvas.getContext('2d');
-        context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        this.canvas = document.getElementById(this.canvasid) || this.canvas;
+        this.video = document.getElementById(this.videoid) || this.video;
+        if (this.canvas) {
+            var context = this.canvas.getContext('2d');
+            context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+        }
         $('#' + this.canvasid).hide();
         $('#' + this.retakeid).hide();
         $('#' + this.videoid).show();
@@ -537,6 +593,35 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         $('#userimageset').val(0);
         $("#id_submitbutton").prop("disabled", true);
     };
+
+    /**
+     * Start the preflight webcam after Moodle inserts the dialogue (#video).
+     *
+     * @param {Camera} camera Camera instance
+     * @return {void}
+     */
+    function startPreflightCameraWhenReady(camera) {
+        if (!camera || typeof camera.startcamera !== 'function') {
+            return;
+        }
+        var tries = 0;
+        var maxTries = 50;
+        var tick = function() {
+            var video = document.getElementById(camera.videoid) || document.getElementById('video');
+            if (video) {
+                camera.video = video;
+                camera.canvas = document.getElementById(camera.canvasid) ||
+                    document.getElementById('canvas');
+                camera.startcamera();
+                return;
+            }
+            tries += 1;
+            if (tries < maxTries) {
+                window.setTimeout(tick, 100);
+            }
+        };
+        tick();
+    }
 
     /**
      * Re-enable the quiz start button after a failed preflight check.
@@ -592,34 +677,54 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     var quizIframeWatchStarted = false;
     var pendingLiveStartFromPreflight = null;
     var quizAttemptSeenInIframe = false;
-    // Reference to the parent Camera instance so iframe-watch handlers can restart
-    // media after summary -> attempt transitions without relying on closure vars.
-    var liveProctoringCamera = null;
-    // Args needed to restart webcam/audio after returning from the summary page.
-    var resumeAfterSummaryArgs = null;
     var leavingAttemptShell = false;
     var quizIframeLoadingHideTimer = null;
+    /** Timestamp when the attempt shell last (re)loaded attempt.php into the iframe. */
+    var shellAttemptEnterAt = 0;
 
     /**
      * @param {string} url
+     * @param {{replace: boolean}} [options]
      * @return {void}
      */
-    function navigateTop(url) {
+    function navigateTop(url, options) {
         // Allow intentional shell exit without the "Leave site?" prompt.
         window.__proctorlinkAllowUnload = true;
-        var target = encodeURI(url);
+        var useReplace = options && options.replace;
+        // Default: replace history when leaving to review/view so browser Back
+        // does not reopen a finished attempt.php (missing attempt param error).
+        if (!(options && options.replace === false)) {
+            try {
+                var leaveUrl = new URL(url, window.location.href);
+                if (/\/mod\/quiz\/(?:review|view)\.php$/i.test(leaveUrl.pathname || '')) {
+                    useReplace = true;
+                }
+            } catch (e) {
+                // Ignore.
+            }
+        }
+        // Do not encodeURI() — it can mangle already-valid query strings.
+        var target = url;
         try {
             if (window.top && window.top !== window.self) {
                 window.top.__proctorlinkAllowUnload = true;
                 window.top.onbeforeunload = null;
-                window.top.location.href = target;
+                if (useReplace) {
+                    window.top.location.replace(target);
+                } else {
+                    window.top.location.href = target;
+                }
                 return;
             }
         } catch (e) {
             // Ignore cross-origin access to window.top.
         }
         window.onbeforeunload = null;
-        window.location.href = target;
+        if (useReplace) {
+            window.location.replace(target);
+        } else {
+            window.location.href = target;
+        }
     }
 
     /**
@@ -726,7 +831,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
-     * @param {Location} loc Window location
+     * @param {Location|URL|{search: string}} loc Window location
      * @return {number|null}
      */
     function parseAttemptIdFromLocation(loc) {
@@ -737,6 +842,44 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         } catch (e) {
             return null;
         }
+    }
+
+    /**
+     * Moodle "Return to attempt" POSTs to bare attempt.php (params in hidden fields),
+     * so the address bar often has no ?attempt= even though the page is valid.
+     *
+     * @return {number|null}
+     */
+    function parseAttemptIdFromDocument() {
+        var el = document.querySelector(
+            '#responseform input[name="attempt"], input[name="attempt"]'
+        );
+        if (!el || !el.value) {
+            return null;
+        }
+        var id = parseInt(el.value, 10);
+        return id ? id : null;
+    }
+
+    /**
+     * @param {Location|URL|{search: string}} loc
+     * @param {number|string|null} [fallback]
+     * @return {number|null}
+     */
+    function resolveAttemptId(loc, fallback) {
+        var fromUrl = parseAttemptIdFromLocation(loc);
+        if (fromUrl) {
+            return fromUrl;
+        }
+        var fromDom = parseAttemptIdFromDocument();
+        if (fromDom) {
+            return fromDom;
+        }
+        if (fallback !== null && fallback !== undefined && fallback !== '') {
+            var id = parseInt(fallback, 10);
+            return id ? id : null;
+        }
+        return null;
     }
 
     /**
@@ -754,52 +897,68 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
-     * @param {number} cmid
+     * @return {number|null}
+     */
+    function parseCmidFromDocument() {
+        var el = document.querySelector('#responseform input[name="cmid"], input[name="cmid"]');
+        if (!el || !el.value) {
+            // processattempt forms use cmid in the action; attempt form may omit it.
+            return null;
+        }
+        var id = parseInt(el.value, 10);
+        return id ? id : null;
+    }
+
+    /**
+     * @param {number|string|null} [fallback]
+     * @return {number|null}
+     */
+    function resolveCmid(fallback) {
+        var fromUrl = parseCmidFromLocation(window.location);
+        if (fromUrl) {
+            return fromUrl;
+        }
+        var fromDom = parseCmidFromDocument();
+        if (fromDom) {
+            return fromDom;
+        }
+        if (fallback !== null && fallback !== undefined && fallback !== '') {
+            var id = parseInt(fallback, 10);
+            return id ? id : null;
+        }
+        return null;
+    }
+
+    /**
+     * Build a GET attempt URL with query params (needed for the shell iframe).
+     *
+     * @param {number} attemptId
+     * @param {number|null} cmid
      * @return {string}
      */
-    function getProctorlinkAttemptStorageKey(cmid) {
-        return 'proctorlink_attempt_url_' + cmid;
-    }
-
-    /**
-     * @param {number} cmid
-     * @return {void}
-     */
-    function clearProctorlinkAttemptUrl(cmid) {
-        if (!cmid) {
-            return;
+    function buildAttemptShellUrl(attemptId, cmid) {
+        var url = new URL(M.cfg.wwwroot + '/mod/quiz/attempt.php');
+        url.searchParams.set('attempt', String(attemptId));
+        if (cmid) {
+            url.searchParams.set('cmid', String(cmid));
         }
         try {
-            sessionStorage.removeItem(getProctorlinkAttemptStorageKey(cmid));
-        } catch (e) {
-            // Ignore.
-        }
-    }
-
-    /**
-     * @param {number} cmid
-     * @param {Location} loc
-     * @return {void}
-     */
-    function saveProctorlinkAttemptUrl(cmid, loc) {
-        if (!cmid || !loc || !loc.href) {
-            return;
-        }
-        try {
-            // Only persist in-progress attempt pages. Summary must open at top level
-            // so "Submit all and finish" works like a normal Moodle quiz.
-            if (/\/mod\/quiz\/attempt\.php$/i.test(loc.pathname || '')) {
-                sessionStorage.setItem(getProctorlinkAttemptStorageKey(cmid), loc.href);
+            var pageParam = new URLSearchParams(window.location.search || '').get('page');
+            if (pageParam === null || pageParam === '') {
+                var pageEl = document.querySelector('#followingpage, input[name="thispage"]');
+                if (pageEl && pageEl.value !== '') {
+                    pageParam = pageEl.value;
+                }
+            }
+            if (pageParam !== null && pageParam !== '') {
+                url.searchParams.set('page', String(pageParam));
             }
         } catch (e) {
             // Ignore.
         }
+        return url.toString();
     }
 
-    /**
-     * @param {number} cmid
-     * @return {boolean}
-     */
     /**
      * @param {Location} loc Iframe location
      * @return {void}
@@ -813,13 +972,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             if (!isAttemptOrSummaryPath(path)) {
                 return;
             }
+            // Never put bare attempt.php (no ?attempt=) in the address bar — Back
+            // after submit would then hit "A required parameter (attempt) was missing".
+            if (/\/mod\/quiz\/attempt\.php$/i.test(path) && !parseAttemptIdFromLocation(loc)) {
+                return;
+            }
             var newUrl = path + (loc.search || '') + (loc.hash || '');
             if (window.location.pathname === path && window.location.search === (loc.search || '')) {
-                saveProctorlinkAttemptUrl(parseCmidFromLocation(loc), loc);
                 return;
             }
             window.history.replaceState(window.history.state, document.title, newUrl);
-            saveProctorlinkAttemptUrl(parseCmidFromLocation(loc), loc);
         } catch (e) {
             // Ignore.
         }
@@ -850,6 +1012,32 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         } catch (e) {
             return false;
         }
+    }
+
+    /**
+     * Load a URL into the quiz iframe without bouncing through about:blank
+     * (about:blank aborts in-flight Moodle AMD/jQuery and causes RequireJS scripterror).
+     *
+     * @param {HTMLIFrameElement} iframe
+     * @param {string} url
+     * @return {void}
+     */
+    function forceQuizIframeToUrl(iframe, url) {
+        if (!iframe || !url) {
+            return;
+        }
+        var desired = url;
+        try {
+            var current = (iframe.getAttribute('src') || '');
+            if (current === desired) {
+                var bust = new URL(desired, window.location.href);
+                bust.searchParams.set('_pls', String(Date.now()));
+                desired = bust.toString();
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        iframe.src = desired;
     }
 
     /**
@@ -910,8 +1098,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         window.proctorlinkLiveAudioParent = false;
         pendingLiveStartFromPreflight = null;
         quizAttemptSeenInIframe = false;
-        liveProctoringCamera = null;
-        resumeAfterSummaryArgs = null;
         if (quizIframeWatchTimer) {
             clearInterval(quizIframeWatchTimer);
             quizIframeWatchTimer = null;
@@ -943,11 +1129,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             }
             videoEl.srcObject = null;
         }
+        // Always drop the quiz iframe — leaving it on summary.php lets a stale
+        // watcher / bfcache restore bounce "Return to attempt" straight back.
+        removeQuizAttemptIframe();
         if (keepShellCover) {
             showQuizIframeLoading();
             return;
         }
-        clearProctorlinkAttemptUrl(parseCmidFromLocation(window.location));
         // Restore any page chrome that was hidden (not removed) when the shell started.
         document.querySelectorAll('[data-proctorlink-hidden]').forEach(function(el) {
             el.style.display = '';
@@ -957,7 +1145,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         document.body.classList.remove('proctorlink-on-summary');
         hideQuizIframeLoading();
         $('#proctorlink-quiz-loading').remove();
-        removeQuizAttemptIframe();
     }
 
     /**
@@ -983,12 +1170,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             sameDocument = dest.pathname === window.location.pathname &&
                 dest.search === window.location.search;
         }
-
-        // Clear restore URL immediately (before async audio flush) so a bounce
-        // through view.php cannot reopen the finished attempt.
-        clearProctorlinkAttemptUrl(
-            (dest && parseCmidFromLocation(dest)) || parseCmidFromLocation(window.location)
-        );
+        // After final submit to review/view, replace history so browser Back does
+        // not reopen attempt.php. Summary uses normal assign so Back / "Return to
+        // attempt" behave like core Moodle (shell re-applies on attempt.php).
+        var replaceHistory = false;
+        if (dest && isHttp) {
+            replaceHistory = /\/mod\/quiz\/(?:review|view)\.php$/i.test(dest.pathname || '');
+        }
 
         var finishLeave = function() {
             if (!isHttp || sameDocument) {
@@ -1009,7 +1197,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     stopLiveProctoringMedia();
                 }
             }, 5000);
-            navigateTop(href);
+            navigateTop(href, {replace: replaceHistory});
         };
 
         showQuizIframeLoading();
@@ -1069,10 +1257,27 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
 
     if (!window.__proctorlinkLoadingPageshowBound) {
         window.__proctorlinkLoadingPageshowBound = true;
-        window.addEventListener('pageshow', function() {
+        window.addEventListener('pageshow', function(event) {
             if (!document.body.classList.contains('proctorlink-attempt-shell')) {
                 hideQuizIframeLoading();
                 $('#proctorlink-quiz-loading').remove();
+                return;
+            }
+            // bfcache restore of the shell can still have summary.php in the iframe —
+            // force the current attempt URL so we do not immediately leave again.
+            if (event && event.persisted &&
+                    /\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname || '') &&
+                    parseAttemptIdFromLocation(window.location)) {
+                leavingAttemptShell = false;
+                shellAttemptEnterAt = Date.now();
+                var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+                if (iframe) {
+                    try {
+                        iframe.src = window.location.href;
+                    } catch (e) {
+                        // Ignore.
+                    }
+                }
             }
         });
     }
@@ -1215,14 +1420,40 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 if (isSummaryPath(path)) {
                     quizAttemptSeenInIframe = true;
                     hideQuizIframeLoading();
-                    clearProctorlinkAttemptUrl(parseCmidFromLocation(window.location));
-                    endAttemptVideoStream();
+                    if (!parseAttemptIdFromLocation(loc)) {
+                        return;
+                    }
+                    // Right after "Return to attempt", a cached/stale summary document
+                    // in the iframe must not tear the shell down again — reload attempt.
+                    var parentIsAttempt = /\/mod\/quiz\/attempt\.php$/i.test(
+                        window.location.pathname || '');
+                    var justEnteredShell = shellAttemptEnterAt &&
+                        (Date.now() - shellAttemptEnterAt) < 3000;
+                    if (parentIsAttempt && justEnteredShell && resolveAttemptId(window.location)) {
+                        var reloadUrl = window.location.href;
+                        if (reloadUrl.indexOf('attempt=') < 0) {
+                            reloadUrl = buildAttemptShellUrl(
+                                resolveAttemptId(window.location),
+                                resolveCmid()
+                            );
+                        }
+                        forceQuizIframeToUrl(iframe, reloadUrl);
+                        return;
+                    }
+                    // Detach iframe so the student cannot click "Return to attempt"
+                    // during the async audio flush. Do NOT navigate to about:blank —
+                    // that aborts Moodle/RequireJS mid-load ("Script error for jquery").
+                    if (iframe.parentNode) {
+                        iframe.parentNode.removeChild(iframe);
+                    }
+                    if (typeof options.onLeave === 'function') {
+                        options.onLeave(href);
+                    }
                     return;
                 }
                 if (isReviewPath(path)) {
                     quizAttemptSeenInIframe = true;
                     hideQuizIframeLoading();
-                    clearProctorlinkAttemptUrl(parseCmidFromLocation(window.location));
                     // Final submit landed on review — leave shell to top-level review.
                     // Do not bounce through attempt.php.
                     if (typeof options.onLeave === 'function') {
@@ -1231,23 +1462,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     return;
                 }
                 if (/\/mod\/quiz\/attempt\.php$/i.test(path)) {
-                    // Summary -> attempt ("Return to attempt") must stay in the shell:
-                    // restart local preview/audio, then fall through to normal attempt sync.
-                    if (document.body.classList.contains('proctorlink-on-summary')) {
-                        document.body.classList.remove('proctorlink-on-summary');
-                        if (resumeAfterSummaryArgs) {
-                            startOnlineProctoringWebcam(
-                                resumeAfterSummaryArgs.cmid,
-                                resumeAfterSummaryArgs.attemptid,
-                                resumeAfterSummaryArgs.mainimage,
-                                resumeAfterSummaryArgs.requireaudiopermission,
-                                resumeAfterSummaryArgs.enablerecordaudio
-                            );
-                        } else if (liveProctoringCamera &&
-                                typeof liveProctoringCamera.startcamera === 'function') {
-                            liveProctoringCamera.startcamera();
-                        }
-                    }
                     quizAttemptSeenInIframe = true;
                     syncAttemptVideoForIframePath(path);
                     syncParentUrlFromIframeLocation(loc);
@@ -1390,7 +1604,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             if (!form) {
                 return;
             }
-            clearProctorlinkAttemptUrl(liveStartArgs[0]);
             resetVideoPositionToDefault();
             form.setAttribute('target', QUIZ_ATTEMPT_IFRAME_NAME);
             form.target = QUIZ_ATTEMPT_IFRAME_NAME;
@@ -1429,26 +1642,66 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * @param {number|string|null} [attemptIdHint] Attempt id from PHP init (POST return may omit ?attempt=)
+     * @param {number|string|null} [cmidHint] Course module id from PHP init
      * @return {HTMLIFrameElement|null}
      */
-    function setupTopLevelAttemptShell() {
+    function setupTopLevelAttemptShell(attemptIdHint, cmidHint) {
         if (isProctorlinkQuizIframe()) {
             return null;
         }
-        var iframe = ensureQuizAttemptIframe();
-        if (document.body.classList.contains('proctorlink-attempt-shell')) {
-            activateAttemptShell();
-            watchQuizAttemptIframe(iframe, {
-                onLeave: function(href) {
-                    leaveAttemptShellTo(href);
-                }
-            });
-            return iframe;
+        // Summary / review / view are normal Moodle pages — never wrap them.
+        if (isSummaryPath(window.location.pathname) ||
+                isReviewPath(window.location.pathname) ||
+                /\/mod\/quiz\/view\.php$/i.test(window.location.pathname || '')) {
+            return null;
         }
-        if (/\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname) && !iframe.dataset.proctorlinkSrcSet) {
+
+        var attemptId = resolveAttemptId(window.location, attemptIdHint);
+        var cmid = resolveCmid(cmidHint);
+
+        // Bare attempt.php in the address bar is normal after Moodle's POST
+        // "Return to attempt" (params are hidden fields). Only bail when we truly
+        // have no attempt id — never redirect to site home (/ → /my/).
+        if (/\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname) && !attemptId) {
+            window.__proctorlinkAllowUnload = true;
+            if (cmid) {
+                window.location.replace(M.cfg.wwwroot + '/mod/quiz/view.php?id=' + cmid);
+            }
+            return null;
+        }
+
+        // Fresh page load after "Return to attempt" — allow leave again.
+        leavingAttemptShell = false;
+        if (quizIframeWatchTimer) {
+            clearInterval(quizIframeWatchTimer);
+            quizIframeWatchTimer = null;
+        }
+        quizIframeWatchStarted = false;
+        quizAttemptSeenInIframe = false;
+
+        var iframe = ensureQuizAttemptIframe();
+        var onAttemptPage = /\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname);
+        if (onAttemptPage && attemptId) {
+            var shellUrl = buildAttemptShellUrl(attemptId, cmid);
+            // Normalize address bar so later sync/guards see ?attempt= (POST left it bare).
+            try {
+                if (!parseAttemptIdFromLocation(window.location)) {
+                    var relative = shellUrl;
+                    try {
+                        relative = new URL(shellUrl).pathname + new URL(shellUrl).search;
+                    } catch (eRel) {
+                        // Ignore.
+                    }
+                    window.history.replaceState(window.history.state, document.title, relative);
+                }
+            } catch (eHist) {
+                // Ignore.
+            }
             iframe.dataset.proctorlinkSrcSet = '1';
             quizAttemptSeenInIframe = true;
-            iframe.src = window.location.href;
+            shellAttemptEnterAt = Date.now();
+            forceQuizIframeToUrl(iframe, shellUrl);
             activateAttemptShell();
             // Hide (not remove) page chrome so it can be restored if the shell tears down.
             ['page', 'page-header', 'page-navbar', 'page-footer', 'nav-drawer'].forEach(function(id) {
@@ -1462,6 +1715,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 el.style.display = 'none';
                 el.dataset.proctorlinkHidden = '1';
             });
+        } else if (document.body.classList.contains('proctorlink-attempt-shell')) {
+            activateAttemptShell();
         }
         watchQuizAttemptIframe(iframe, {
             onLeave: function(href) {
@@ -1621,9 +1876,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         USE_AUDIO = requireaudiopermission;
         if (!verifyduringattempt) {
             localStorage.removeItem('eyecheckoff');
-            // Quiz view / preflight page: never auto-jump into a stored attempt URL.
-            // Restoring a finished attempt made "Attempt quiz again" bounce to review.
-            clearProctorlinkAttemptUrl(cmid);
             if (document.readyState === 'complete') {
                 $('.quizstartbuttondiv [type=submit]').prop("disabled", false);
             } else {
@@ -1632,7 +1884,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 });
             }
             camera = new Camera(cmid, mainimage, attemptid, quizid);
-            liveProctoringCamera = camera;
             // Use the attempt iframe shell for both live and non-live proctoring so
             // Next/Previous do not reload the camera on every question page.
             setupPreflightLiveAttemptShell([
@@ -1642,9 +1893,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 warnings, userid, usergroup, detectionval, warningEmailThreshold
             ]);
             $('.quizstartbuttondiv [type=submit]').on('click', function() {
-                clearProctorlinkAttemptUrl(cmid);
                 resetVideoPositionToDefault();
-                camera.startcamera();
+                // Dialogue HTML (with #video) is inserted when Attempt quiz opens —
+                // wait for it before getUserMedia so the preview actually streams.
+                startPreflightCameraWhenReady(camera);
             });
             $('#' + camera.takepictureid).on('click', function(e) {
                 e.preventDefault();
@@ -1700,7 +1952,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             if (securewindow === 'securewindow') {
                 const currentUrl = window.location.href;
                 if (currentUrl.includes('startattempt.php')) {
-                    camera.startcamera();
+                    startPreflightCameraWhenReady(camera);
                 }
             }
         } else {
@@ -1747,7 +1999,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             }
 
             if (Number(onlinestudent)) {
-                setupTopLevelAttemptShell();
+                setupTopLevelAttemptShell(attemptid, cmid);
                 liveProctoringParentActive = true;
                 window.proctorlinkLiveAudioParent = true;
                 if (!getStoredVideoPosition()) {
@@ -1799,13 +2051,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         $('.student-iframe-container').css({display: 'none'});
                     } else {
                         document.body.classList.remove('quizproctoring-phone');
-                        resumeAfterSummaryArgs = {
-                            cmid: cmid,
-                            attemptid: attemptid,
-                            mainimage: mainimage,
-                            requireaudiopermission: requireaudiopermission,
-                            enablerecordaudio: Number(enablerecordaudio)
-                        };
                         startOnlineProctoringWebcam(
                             cmid, attemptid, mainimage, requireaudiopermission, Number(enablerecordaudio)
                         );
@@ -1818,7 +2063,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     });
 
                     camera = new Camera(cmid, mainimage, attemptid, quizid);
-                    liveProctoringCamera = camera;
                     let iframeReady = false;
                     let responseReceived = true;
                     let iframeMissCount = 0;
@@ -2037,7 +2281,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             } else {
                 // Non-live: still host attempt in the shell so Next/Previous do not
                 // re-request the camera on every full page load.
-                setupTopLevelAttemptShell();
+                setupTopLevelAttemptShell(attemptid, cmid);
                 liveProctoringParentActive = true;
                 window.proctorlinkLiveAudioParent = Boolean(Number(enablerecordaudio));
                 if (!getStoredVideoPosition()) {
@@ -2117,7 +2361,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     });
 
                     var camera = new Camera(cmid, mainimage, attemptid, quizid);
-                    liveProctoringCamera = camera;
                     // Reuse the stream already opened above — a second getUserMedia
                     // call steals/ends tracks on many phones.
                     camera.startcamera(stream);

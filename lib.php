@@ -89,6 +89,54 @@ function quizaccess_quizproctoring_set_reporting_pagination($length) {
 }
 
 /**
+ * Get the main identity proctor row for a user/quiz/attempt.
+ * If the identity row is still unbound (attemptid=0), link it to this attempt.
+ *
+ * @param int $userid User id
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id
+ * @return stdClass|false
+ */
+function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid) {
+    global $DB;
+
+    $userid = (int)$userid;
+    $quizid = (int)$quizid;
+    $attemptid = (int)$attemptid;
+
+    $main = $DB->get_record('quizaccess_main_proctor', [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'image_status' => 'M',
+    ]);
+    if ($main) {
+        return $main;
+    }
+
+    if ($attemptid <= 0) {
+        return false;
+    }
+
+    // Identity photo is stored with attemptid=0 until the attempt page binds it.
+    // The iframe shell early-return used to skip that bind — recover here.
+    $main = $DB->get_record('quizaccess_main_proctor', [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => 0,
+        'image_status' => 'M',
+        'deleted' => 0,
+    ]);
+    if ($main) {
+        $main->attemptid = $attemptid;
+        $DB->update_record('quizaccess_main_proctor', $main);
+        return $main;
+    }
+
+    return false;
+}
+
+/**
  * Serves the quizaccess proctoring files.
  *
  * @param stdClass $course course object
@@ -145,6 +193,11 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // (works for both live and non-live proctoring).
     $fetchdest = $_SERVER['HTTP_SEC_FETCH_DEST'] ?? '';
     if ($fetchdest === 'iframe') {
+        // Still bind the main identity row (attemptid=0) to this attempt.
+        // Without this, reviewattempts.php finds nothing (JOIN on attemptid).
+        if (!empty($attemptid)) {
+            quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
+        }
         $PAGE->requires->js_init_code("
         require(['quizaccess_quizproctoring/add_camera'], function(add_camera) {
             add_camera.init(" . (int)$cmid . ", false, true, " . (int)$attemptid . ", false,
@@ -485,15 +538,14 @@ function quizproctoring_storeimage(
             if (count($errorrecords) >= $quizaccessquizproctoring->warning_threshold) {
                 // Submit quiz.
                 $attemptobj = quiz_attempt::create($attemptid);
-                $attemptobj->process_finish(time(), false);
-                $autosubmitdata = $DB->get_record('quizaccess_main_proctor', [
-                    'userid' => $USER->id,
-                    'quizid' => $quizid,
-                    'attemptid' => $attemptid,
-                    'image_status' => 'M',
-                ]);
-                $autosubmitdata->isautosubmit = 1;
-                $DB->update_record('quizaccess_main_proctor', $autosubmitdata);
+                if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
+                    $attemptobj->process_finish(time(), false);
+                }
+                $autosubmitdata = quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
+                if ($autosubmitdata) {
+                    $autosubmitdata->isautosubmit = 1;
+                    $DB->update_record('quizaccess_main_proctor', $autosubmitdata);
+                }
                 echo json_encode([
                     'status' => 'true',
                     'redirect' => 'true',

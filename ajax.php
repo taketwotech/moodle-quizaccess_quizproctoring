@@ -86,12 +86,8 @@ $context = context_module::instance($cm->id);
 $PAGE->set_context($context);
 
 $tmpdir = $CFG->dataroot . '/proctorlink';
-$mainentry = $DB->get_record('quizaccess_main_proctor', [
-    'userid' => $USER->id,
-    'quizid' => $cm->instance,
-    'image_status' => 'M',
-    'attemptid' => $attemptid]);
-if (!$mainentry->isautosubmit) {
+$mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
+if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab) {
         quizproctoring_storeimage(
             $img,

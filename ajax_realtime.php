@@ -63,12 +63,7 @@ if (!$cm = get_coursemodule_from_id('quiz', $cmid)) {
     throw new moodle_exception('invalidcoursemodule');
 }
 
-$mainentry = $DB->get_record('quizaccess_main_proctor', [
-    'userid' => $USER->id,
-    'quizid' => $cm->instance,
-    'image_status' => 'M',
-    'attemptid' => $attemptid,
-]);
+$mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
 $context = context_module::instance($cm->id);
 $PAGE->set_context($context);
 

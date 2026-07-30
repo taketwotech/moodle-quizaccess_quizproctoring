@@ -811,5 +811,44 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026072916, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026073000) {
+        upgrade_plugin_savepoint(true, 2026073000, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073001) {
+        upgrade_plugin_savepoint(true, 2026073001, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073002) {
+        upgrade_plugin_savepoint(true, 2026073002, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073003) {
+        upgrade_plugin_savepoint(true, 2026073003, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073004) {
+        upgrade_plugin_savepoint(true, 2026073004, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073005) {
+        upgrade_plugin_savepoint(true, 2026073005, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073006) {
+        // Return-to-attempt must not bounce back to summary (shell iframe teardown).
+        upgrade_plugin_savepoint(true, 2026073006, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073007) {
+        // Avoid about:blank iframe bounce (RequireJS jquery scripterror).
+        upgrade_plugin_savepoint(true, 2026073007, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073008) {
+        // Return-to-attempt POST leaves bare attempt.php URL — do not send to /my/.
+        upgrade_plugin_savepoint(true, 2026073008, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }
