@@ -79,6 +79,56 @@ try {
         'right:auto !important;}';
 })();
 
+// SEB exit / bfcache can restore the shell spinner without a live quiz iframe.
+(function() {
+    var IFRAME_ID = 'proctorlink-quiz-in-if';
+    var OVERLAY_ID = 'proctorlink-quiz-loading';
+
+    /**
+     * Restore Moodle page chrome hidden by the attempt shell.
+     *
+     * @return {void}
+     */
+    function restoreProctorlinkPageChrome() {
+        document.querySelectorAll('[data-proctorlink-hidden]').forEach(function(el) {
+            el.style.display = '';
+            delete el.dataset.proctorlinkHidden;
+        });
+        document.body.classList.remove('proctorlink-attempt-shell');
+        document.body.classList.remove('proctorlink-on-summary');
+    }
+
+    /**
+     * Clear stale shell spinner left by bfcache / SEB exit.
+     *
+     * @return {void}
+     */
+    function clearProctorlinkStaleUi() {
+        var overlay = document.getElementById(OVERLAY_ID);
+        var iframe = document.getElementById(IFRAME_ID);
+        if (overlay) {
+            overlay.classList.remove('is-visible');
+        }
+        if (!iframe && document.body.classList.contains('proctorlink-attempt-shell')) {
+            restoreProctorlinkPageChrome();
+            if (overlay && overlay.parentNode) {
+                overlay.parentNode.removeChild(overlay);
+            }
+        }
+    }
+
+    window.addEventListener('pageshow', function(event) {
+        if (event && event.persisted) {
+            clearProctorlinkStaleUi();
+        }
+    });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', clearProctorlinkStaleUi);
+    } else {
+        clearProctorlinkStaleUi();
+    }
+})();
+
 define(['jquery', 'core/str', 'core/modal_factory', 'quizaccess_quizproctoring/eye_tracking', 'core/modal_events'],
 function($, str, ModalFactory, EyeTracking, ModalEvents) {
     applyStoredVideoPositionStyle();
@@ -1089,6 +1139,63 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Recover from bfcache / SEB exit leaving shell + spinner without a quiz iframe.
+     *
+     * @return {void}
+     */
+    function resetStaleProctorlinkShellState() {
+        var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        var overlay = document.getElementById('proctorlink-quiz-loading');
+        var loadingVisible = overlay && overlay.classList.contains('is-visible');
+        var shellActive = document.body.classList.contains('proctorlink-attempt-shell');
+        if (!shellActive && !loadingVisible) {
+            return;
+        }
+        if (!iframe || leavingAttemptShell) {
+            stopLiveProctoringMedia();
+            leavingAttemptShell = false;
+            return;
+        }
+        if (loadingVisible) {
+            try {
+                var path = iframe.contentWindow.location.pathname || '';
+                if (!/\/mod\/quiz\/attempt\.php$/i.test(path)) {
+                    stopLiveProctoringMedia();
+                    leavingAttemptShell = false;
+                }
+            } catch (e) {
+                stopLiveProctoringMedia();
+                leavingAttemptShell = false;
+            }
+        }
+    }
+
+    /**
+     * Loading overlay stayed up but the quiz iframe never reached attempt.php.
+     *
+     * @return {void}
+     */
+    function recoverFromStuckQuizLoading() {
+        hideQuizIframeLoading();
+        var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        if (!iframe) {
+            stopLiveProctoringMedia();
+            leavingAttemptShell = false;
+            return;
+        }
+        try {
+            var path = iframe.contentWindow.location.pathname || '';
+            if (!/\/mod\/quiz\/attempt\.php$/i.test(path)) {
+                stopLiveProctoringMedia();
+                leavingAttemptShell = false;
+            }
+        } catch (e) {
+            stopLiveProctoringMedia();
+            leavingAttemptShell = false;
+        }
+    }
+
+    /**
      * @param {{keepShellCover: boolean}} [options]
      * @return {void}
      */
@@ -1190,19 +1297,29 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 return;
             }
 
-            stopLiveProctoringMedia({keepShellCover: true});
-            window.setTimeout(function() {
-                var overlay = document.getElementById('proctorlink-quiz-loading');
-                if (overlay && overlay.classList.contains('is-visible')) {
-                    stopLiveProctoringMedia();
-                }
-            }, 5000);
+            stopLiveProctoringMedia();
             navigateTop(href, {replace: replaceHistory});
         };
 
-        showQuizIframeLoading();
         // keepalive helps the final upload survive the top navigation after resolve.
-        flushProctorlinkAudioUpload(true).then(finishLeave).catch(finishLeave);
+        // In SEB/secure-window exits, audio flush can hang and leave the shell
+        // on a permanent loading screen. Proceed after a short hard timeout.
+        var leaveStarted = false;
+        var runFinishLeaveOnce = function() {
+            if (leaveStarted) {
+                return;
+            }
+            leaveStarted = true;
+            finishLeave();
+        };
+        var flushTimeout = window.setTimeout(runFinishLeaveOnce, 3000);
+        flushProctorlinkAudioUpload(true).then(function() {
+            window.clearTimeout(flushTimeout);
+            runFinishLeaveOnce();
+        }).catch(function() {
+            window.clearTimeout(flushTimeout);
+            runFinishLeaveOnce();
+        });
     }
 
     /**
@@ -1235,9 +1352,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         }
         quizIframeLoadingHideTimer = window.setTimeout(function() {
             quizIframeLoadingHideTimer = null;
-            if (document.body.classList.contains('proctorlink-attempt-shell')) {
-                hideQuizIframeLoading();
-            }
+            recoverFromStuckQuizLoading();
         }, 8000);
     }
 
@@ -1258,6 +1373,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     if (!window.__proctorlinkLoadingPageshowBound) {
         window.__proctorlinkLoadingPageshowBound = true;
         window.addEventListener('pageshow', function(event) {
+            resetStaleProctorlinkShellState();
             if (!document.body.classList.contains('proctorlink-attempt-shell')) {
                 hideQuizIframeLoading();
                 $('#proctorlink-quiz-loading').remove();
@@ -1267,13 +1383,17 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             // force the current attempt URL so we do not immediately leave again.
             if (event && event.persisted &&
                     /\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname || '') &&
-                    parseAttemptIdFromLocation(window.location)) {
+                    resolveAttemptId(window.location)) {
                 leavingAttemptShell = false;
                 shellAttemptEnterAt = Date.now();
+                hideQuizIframeLoading();
                 var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
                 if (iframe) {
                     try {
-                        iframe.src = window.location.href;
+                        forceQuizIframeToUrl(iframe, buildAttemptShellUrl(
+                            resolveAttemptId(window.location),
+                            resolveCmid()
+                        ));
                     } catch (e) {
                         // Ignore.
                     }
@@ -1673,6 +1793,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
 
         // Fresh page load after "Return to attempt" — allow leave again.
         leavingAttemptShell = false;
+        resetStaleProctorlinkShellState();
+        hideQuizIframeLoading();
         if (quizIframeWatchTimer) {
             clearInterval(quizIframeWatchTimer);
             quizIframeWatchTimer = null;
@@ -1962,6 +2084,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 installQuizInteractionLocks();
                 return;
             }
+            resetStaleProctorlinkShellState();
             if (liveProctoringParentActive) {
                 return;
             }

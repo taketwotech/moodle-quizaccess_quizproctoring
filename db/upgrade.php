@@ -850,5 +850,15 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026073008, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026073009) {
+        // Prevent stuck loading when leaving secure-window / SEB attempts.
+        upgrade_plugin_savepoint(true, 2026073009, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026073010) {
+        // Recover shell spinner after SEB exit / bfcache restore.
+        upgrade_plugin_savepoint(true, 2026073010, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }
