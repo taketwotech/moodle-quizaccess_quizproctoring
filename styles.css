@@ -757,13 +757,37 @@ body.proctorlink-attempt-shell #page-footer,
 body.proctorlink-attempt-shell .navbar,
 body.proctorlink-attempt-shell .fixed-top.navbar,
 body.proctorlink-attempt-shell .toast-wrapper,
-body.proctorlink-attempt-shell .mod_quiz_preflight_popup {
+body.proctorlink-attempt-shell .mod_quiz_preflight_popup,
+body.proctorlink-attempt-shell .drawer,
+body.proctorlink-attempt-shell .drawer-toggler,
+body.proctorlink-attempt-shell #theme_boost-drawers-blocks,
+body.proctorlink-attempt-shell #theme_boost-drawers-courseindex,
+body.proctorlink-attempt-shell #theme_boost-drawers-primary {
     /* stylelint-disable-next-line declaration-no-important */
     display: none !important;
 }
 
 body.proctorlink-attempt-shell {
     overflow: hidden;
+}
+
+/* Keep parent attempt visible while iframe loads — avoids blank flash on enter/back. */
+body.proctorlink-shell-preparing {
+    overflow: hidden;
+}
+
+body.proctorlink-shell-preparing iframe.proctorlink-quiz-attempt-iframe,
+body.proctorlink-shell-preparing #proctorlink-quiz-in-if {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    z-index: 999;
+    opacity: 0;
+    pointer-events: none;
+    background: #fff;
 }
 
 body.proctorlink-attempt-shell iframe.proctorlink-quiz-attempt-iframe,
@@ -785,12 +809,16 @@ body.proctorlink-attempt-shell #proctorlink-quiz-in-if {
     display: none;
     align-items: center;
     justify-content: center;
-    background: rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.35);
     pointer-events: all;
 }
 
 .proctorlink-quiz-loading.is-visible {
     display: flex;
+}
+
+.proctorlink-quiz-loading.is-leaving {
+    background: #fff;
 }
 
 body.proctorlink-attempt-shell.proctorlink-on-summary video.quizaccess_quizproctoring-video {

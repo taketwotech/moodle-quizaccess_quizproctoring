@@ -26,6 +26,8 @@
 
 defined('MOODLE_INTERNAL') || die();
 
+require_once(__DIR__ . '/lib.php');
+
 if (class_exists('\mod_quiz\local\access_rule_base')) {
     class_alias('\mod_quiz\local\access_rule_base', '\quizaccess_quizproctoring_rule_base');
     class_alias('\mod_quiz\form\preflight_check_form', '\quizaccess_quizproctoring_preflight_form');
@@ -304,25 +306,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
 
         if ($proctoringdata->enableprofilematch == 1) {
             $datauri = null;
-            $context = context_user::instance($USER->id);
-            $sql = "SELECT * FROM {files} WHERE contextid =
-            :contextid AND component = 'user' AND
-            filearea = 'icon' AND itemid = 0 AND
-            filepath = '/' AND filename REGEXP 'f[0-9]+\\.(jpg|jpeg|png|gif)$'
-            ORDER BY timemodified, filename DESC LIMIT 1";
-            $params = ['contextid' => $context->id];
-            $filerecord = $DB->get_record_sql($sql, $params);
-            if ($filerecord) {
-                $fs = get_file_storage();
-                $file = $fs->get_file(
-                    $filerecord->contextid,
-                    $filerecord->component,
-                    $filerecord->filearea,
-                    $filerecord->itemid,
-                    $filerecord->filepath,
-                    $filerecord->filename
-                );
-                $profileimage = $file->get_content();
+            $profileimage = quizaccess_quizproctoring_get_user_profile_image_content($USER->id);
+            if ($profileimage !== '') {
                 $base64image = base64_encode($profileimage);
                 $datauri = 'data:image/jpeg;base64,' . $base64image;
             }

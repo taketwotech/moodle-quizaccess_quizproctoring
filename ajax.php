@@ -118,7 +118,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
     $profileimage = '';
     if (!$mainimage) {
         // If it is not main image, get the main image data and compare.
-        if ($mainentry) {
+        if ($mainentry && !empty($mainentry->userimg)) {
             $context = context_module::instance($cmid);
             $fs = get_file_storage();
             $f1 = $fs->get_file(
@@ -153,29 +153,13 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 $target = $f1->get_content();
             }
         }
-    } else {
-        if ($proctoringdata->enableprofilematch == 1) {
-            $context = context_user::instance($USER->id);
-            $sql = "SELECT * FROM {files} WHERE contextid =
-            :contextid AND component = 'user' AND
-            filearea = 'icon' AND itemid = 0 AND
-            filepath = '/' AND filename REGEXP 'f[0-9]+\\.(jpg|jpeg|png|gif)$'
-            ORDER BY timemodified, filename DESC LIMIT 1";
-            $params = ['contextid' => $context->id];
-            $filerecord = $DB->get_record_sql($sql, $params);
-            if ($filerecord) {
-                $fs = get_file_storage();
-                $file = $fs->get_file(
-                    $filerecord->contextid,
-                    $filerecord->component,
-                    $filerecord->filearea,
-                    $filerecord->itemid,
-                    $filerecord->filepath,
-                    $filerecord->filename
-                );
-                $profileimage = $file->get_content();
-            }
-        }
+    }
+
+    // Profile match needs the Moodle icon whenever the identity photo is missing
+    // (preflight mainimage upload, or in-attempt polling when the stored main file is gone).
+    // Previously this ran only for mainimage=true, so attempt polls always threw profilemandatory.
+    if ($target === '' && !empty($proctoringdata->enableprofilematch)) {
+        $profileimage = quizaccess_quizproctoring_get_user_profile_image_content($USER->id);
     }
 
     // Validate image.
@@ -246,6 +230,15 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                         die();
                     }
                 } else {
+                    // During a running attempt, do not spam the profile-required popup
+                    // on every capture interval (main file may be missing temporarily).
+                    if (!$mainimage && !empty($attemptid)) {
+                        $attemptstate = $DB->get_field('quiz_attempts', 'state', ['id' => $attemptid]);
+                        if ($attemptstate === 'inprogress') {
+                            echo json_encode(['success' => 1]);
+                            die();
+                        }
+                    }
                     throw new moodle_exception('profilemandatory', 'quizaccess_quizproctoring');
                     die();
                 }

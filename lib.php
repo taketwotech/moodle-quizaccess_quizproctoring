@@ -137,6 +137,60 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
 }
 
 /**
+ * Load the current user's Moodle profile icon content (binary), if any.
+ *
+ * Tries f1/f2/f3 with common extensions, then any icon file in the user icon area.
+ * Returns empty string when the user has no picture or files cannot be read.
+ *
+ * @param int|null $userid User id; defaults to $USER->id.
+ * @return string Binary image content, or ''.
+ */
+function quizaccess_quizproctoring_get_user_profile_image_content($userid = null) {
+    global $DB, $USER;
+
+    $userid = $userid ? (int) $userid : (int) $USER->id;
+    if ($userid <= 0) {
+        return '';
+    }
+
+    $userpicture = (int) $DB->get_field('user', 'picture', ['id' => $userid]);
+    if ($userpicture <= 0) {
+        return '';
+    }
+
+    $context = context_user::instance($userid, IGNORE_MISSING);
+    if (!$context) {
+        return '';
+    }
+
+    $fs = get_file_storage();
+    $candidates = [
+        'f1.png', 'f1.jpg', 'f1.jpeg', 'f1.gif', 'f1',
+        'f3.png', 'f3.jpg', 'f3.jpeg', 'f3.gif', 'f3',
+        'f2.png', 'f2.jpg', 'f2.jpeg', 'f2.gif', 'f2',
+    ];
+    foreach ($candidates as $filename) {
+        $file = $fs->get_file($context->id, 'user', 'icon', 0, '/', $filename);
+        if ($file && !$file->is_directory() && $file->get_filesize() > 0) {
+            return $file->get_content();
+        }
+    }
+
+    $files = $fs->get_area_files($context->id, 'user', 'icon', 0, 'filename', false);
+    foreach ($files as $file) {
+        if ($file->is_directory() || $file->get_filesize() <= 0) {
+            continue;
+        }
+        $name = strtolower($file->get_filename());
+        if (preg_match('/^f[1-3](\.(jpg|jpeg|png|gif))?$/', $name)) {
+            return $file->get_content();
+        }
+    }
+
+    return '';
+}
+
+/**
  * Serves the quizaccess proctoring files.
  *
  * @param stdClass $course course object
