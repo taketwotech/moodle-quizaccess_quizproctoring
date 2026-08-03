@@ -767,6 +767,18 @@ body.proctorlink-attempt-shell #theme_boost-drawers-primary {
     display: none !important;
 }
 
+html.proctorlink-quiz-iframe {
+    scrollbar-gutter: stable;
+    /* stylelint-disable-next-line declaration-no-important */
+    overflow-y: scroll !important;
+}
+
+html.proctorlink-quiz-iframe body {
+    scrollbar-gutter: stable;
+    /* stylelint-disable-next-line declaration-no-important */
+    overflow-y: scroll !important;
+}
+
 /* Keep scrollbar space reserved so attempt↔summary / shell swaps do not shift left. */
 body#page-mod-quiz-attempt,
 body#page-mod-quiz-summary,

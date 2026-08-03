@@ -41,8 +41,16 @@ try {
             freezeStyle = document.createElement('style');
             freezeStyle.id = 'proctorlink-iframe-layout-freeze';
             freezeStyle.textContent =
-                'html.proctorlink-quiz-iframe{scrollbar-gutter:stable;}' +
-                'html.proctorlink-quiz-iframe #page.drawers{transition:none!important;}';
+                'html.proctorlink-quiz-iframe{' +
+                'scrollbar-gutter:stable;' +
+                /* Always reserve scrollbar so short/long question pages do not shift. */
+                'overflow-y:scroll!important;}' +
+                'html.proctorlink-quiz-iframe body{' +
+                'overflow-y:scroll!important;' +
+                'scrollbar-gutter:stable;}' +
+                'html.proctorlink-quiz-iframe #page.drawers{' +
+                'transition:none!important;' +
+                'scrollbar-gutter:stable;}';
             (document.head || document.documentElement).appendChild(freezeStyle);
         }
         var markIframeBody = function() {
@@ -816,11 +824,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Paths that stay inside the attempt shell iframe (no top-level tear-down).
+     *
      * @param {string} pathname Location pathname
      * @return {boolean}
      */
     function isAttemptOrSummaryPath(pathname) {
-        return /\/mod\/quiz\/(?:attempt|summary)\.php$/i.test(pathname || '');
+        return /\/mod\/quiz\/(?:attempt|summary|view)\.php$/i.test(pathname || '');
     }
 
     /**
@@ -829,6 +839,14 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      */
     function isSummaryPath(pathname) {
         return /\/mod\/quiz\/summary\.php$/i.test(pathname || '');
+    }
+
+    /**
+     * @param {string} pathname
+     * @return {boolean}
+     */
+    function isViewPath(pathname) {
+        return /\/mod\/quiz\/view\.php$/i.test(pathname || '');
     }
 
     /**
@@ -844,7 +862,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * @return {void}
      */
     function syncAttemptVideoForIframePath(pathname) {
-        if (isSummaryPath(pathname)) {
+        // Summary and quiz view (Back) hide the preview; keep tracks for instant resume.
+        if (isSummaryPath(pathname) || isViewPath(pathname)) {
             endAttemptVideoStream();
             return;
         }
@@ -863,8 +882,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
-     * Pause student preview on summary without tearing down the shell.
-     * Keep media tracks alive so Return to attempt is instant (no blank remount).
+     * Pause student preview on summary/view without tearing down the shell.
+     * Keep media tracks alive so Return / Continue attempt is instant (no blank remount).
      *
      * @return {void}
      */
@@ -1182,13 +1201,43 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
-     * Disable Boost #page.drawers margin animation (prevents left/right slide glitches).
+     * Disable Boost #page.drawers margin animation on the parent shell only.
+     * Do not force overflow-y:scroll on the parent (conflicts with shell overflow:hidden).
+     *
+     * @return {void}
+     */
+    function freezeParentShellDrawerTransition() {
+        var page = document.getElementById('page');
+        if (page) {
+            page.style.setProperty('transition', 'none', 'important');
+        }
+    }
+
+    /**
+     * Disable Boost #page.drawers margin animation and keep scrollbar space stable
+     * inside the quiz iframe (prevents left/right slide glitches).
      *
      * @param {Document} [doc]
      * @return {void}
      */
     function freezeQuizPageDrawerTransition(doc) {
         var root = doc || document;
+        // Parent shell: never apply iframe scrollbar forcing here.
+        if (root === document && !isProctorlinkQuizIframe()) {
+            freezeParentShellDrawerTransition();
+            return;
+        }
+        var html = root.documentElement;
+        if (html) {
+            html.classList.add('proctorlink-quiz-iframe');
+            html.style.setProperty('overflow-y', 'scroll', 'important');
+            html.style.setProperty('scrollbar-gutter', 'stable');
+        }
+        if (root.body) {
+            root.body.classList.add('proctorlink-quiz-iframe');
+            root.body.style.setProperty('overflow-y', 'scroll', 'important');
+            root.body.style.setProperty('scrollbar-gutter', 'stable');
+        }
         var page = root.getElementById('page');
         if (page) {
             page.style.setProperty('transition', 'none', 'important');
@@ -1839,10 +1888,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     showQuizIframeLoading(true);
                     return;
                 }
-                if (isSummaryPath(path)) {
+                if (isSummaryPath(path) || isViewPath(path)) {
                     quizAttemptSeenInIframe = true;
-                    // Stay inside the shell — top-level leave caused blank flashes on
-                    // Finish attempt / Return to attempt. Only review/view exits.
+                    // Stay inside the shell — top-level leave caused blank flashes and
+                    // left-shift on Finish/Return and Continue↔Back. Only review exits.
                     syncAttemptVideoForIframePath(path);
                     syncParentUrlFromIframeLocation(loc);
                     hideQuizIframeLoading();
