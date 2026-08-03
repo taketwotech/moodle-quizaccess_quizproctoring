@@ -32,6 +32,33 @@ try {
             event.stopImmediatePropagation();
             event.returnValue = '';
         });
+    } else {
+        // Inside the quiz shell iframe: kill Boost drawer slide animation and keep
+        // scrollbar space reserved so attempt↔summary cannot shift content left.
+        document.documentElement.classList.add('proctorlink-quiz-iframe');
+        var freezeStyle = document.getElementById('proctorlink-iframe-layout-freeze');
+        if (!freezeStyle) {
+            freezeStyle = document.createElement('style');
+            freezeStyle.id = 'proctorlink-iframe-layout-freeze';
+            freezeStyle.textContent =
+                'html.proctorlink-quiz-iframe{scrollbar-gutter:stable;}' +
+                'html.proctorlink-quiz-iframe #page.drawers{transition:none!important;}';
+            (document.head || document.documentElement).appendChild(freezeStyle);
+        }
+        var markIframeBody = function() {
+            if (document.body) {
+                document.body.classList.add('proctorlink-quiz-iframe');
+                var page = document.getElementById('page');
+                if (page) {
+                    page.style.setProperty('transition', 'none', 'important');
+                }
+            }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', markIframeBody);
+        } else {
+            markIframeBody();
+        }
     }
 } catch (e) {
     // Cross-origin top access denied — we are inside an iframe; skip.
@@ -836,37 +863,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Pause student preview on summary without tearing down the shell.
+     * Keep media tracks alive so Return to attempt is instant (no blank remount).
+     *
      * @return {void}
      */
     function endAttemptVideoStream() {
         document.body.classList.add('proctorlink-on-summary');
         flushProctorlinkAudioUpload(true).finally(function() {
-            // Pause local student preview only. Keep ProctorLink iframe + image
-            // interval alive so "Return to attempt" from summary can resume
-            // without a full re-init. Full teardown is in stopLiveProctoringMedia().
-            if (localMediaStream) {
-                try {
-                    localMediaStream.getTracks().forEach(function(track) {
-                        track.stop();
-                    });
-                } catch (e) {
-                    // Ignore.
-                }
-                localMediaStream = null;
-            }
-            onlineWebcamSetupPromise = null;
             var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
             if (videoEl) {
-                try {
-                    if (videoEl.srcObject) {
-                        videoEl.srcObject.getTracks().forEach(function(track) {
-                            track.stop();
-                        });
-                    }
-                } catch (e) {
-                    // Ignore.
-                }
-                videoEl.srcObject = null;
                 videoEl.style.setProperty('display', 'none', 'important');
             }
         });
@@ -1022,9 +1028,26 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             if (!isAttemptOrSummaryPath(path)) {
                 return;
             }
-            // Never put bare attempt.php (no ?attempt=) in the address bar — Back
-            // after submit would then hit "A required parameter (attempt) was missing".
+            // After Return to attempt POST, iframe is often bare attempt.php — build a
+            // proper address-bar URL from hidden fields so parent does not stay on summary.
             if (/\/mod\/quiz\/attempt\.php$/i.test(path) && !parseAttemptIdFromLocation(loc)) {
+                var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+                var doc = iframe && iframe.contentDocument;
+                var aid = null;
+                var cmid = null;
+                if (doc) {
+                    var aEl = doc.querySelector('#responseform input[name="attempt"], input[name="attempt"]');
+                    var cEl = doc.querySelector('#responseform input[name="cmid"], input[name="cmid"]');
+                    aid = aEl && aEl.value ? parseInt(aEl.value, 10) : null;
+                    cmid = cEl && cEl.value ? parseInt(cEl.value, 10) : null;
+                }
+                if (aid) {
+                    var built = new URL(buildAttemptShellUrl(aid, cmid));
+                    var target = built.pathname + built.search;
+                    if ((window.location.pathname + window.location.search) !== target) {
+                        window.history.replaceState(window.history.state, document.title, target);
+                    }
+                }
                 return;
             }
             // Parent is still bare after Moodle's POST "Return to attempt" — do not
@@ -1159,23 +1182,72 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Disable Boost #page.drawers margin animation (prevents left/right slide glitches).
+     *
+     * @param {Document} [doc]
+     * @return {void}
+     */
+    function freezeQuizPageDrawerTransition(doc) {
+        var root = doc || document;
+        var page = root.getElementById('page');
+        if (page) {
+            page.style.setProperty('transition', 'none', 'important');
+        }
+    }
+
+    /**
+     * Size the quiz iframe to the visual viewport so it matches top-level pages
+     * (summary / parent attempt) and does not sit ~scrollbar-width narrower.
+     *
+     * @param {HTMLIFrameElement} [iframe]
+     * @return {void}
+     */
+    function sizeQuizAttemptIframeToViewport(iframe) {
+        var el = iframe || document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        if (!el) {
+            return;
+        }
+        var w = window.innerWidth || document.documentElement.clientWidth;
+        var h = window.innerHeight || document.documentElement.clientHeight;
+        el.style.cssText = 'position:fixed;top:0;left:0;width:' + w +
+            'px;height:' + h + 'px;border:0;z-index:1000;background:#fff;';
+    }
+
+    /**
      * @return {void}
      */
     function activateAttemptShell() {
         var firstActivate = !document.body.classList.contains('proctorlink-attempt-shell');
+        freezeQuizPageDrawerTransition(document);
         document.body.classList.remove('proctorlink-shell-preparing');
         document.body.classList.add('proctorlink-attempt-shell');
         var quizIframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
         if (quizIframe) {
-            quizIframe.style.cssText = '';
+            sizeQuizAttemptIframeToViewport(quizIframe);
+            try {
+                freezeQuizPageDrawerTransition(quizIframe.contentDocument);
+            } catch (e) {
+                // Ignore.
+            }
         }
         hideAttemptPageChrome();
         $('.mod_quiz_preflight_popup').hide();
         if (firstActivate) {
             $('.modal-backdrop, .yui3-widget-mask').remove();
+            // Clearing modal-open can drop Bootstrap scrollbar padding and shift left —
+            // only clear after chrome is hidden.
             $('body').removeClass('modal-open');
+            document.body.style.paddingRight = '';
             $('.modal.show').removeClass('show').css('display', 'none');
             cleanupModalBackdrop();
+            if (!window.__proctorlinkShellResizeBound) {
+                window.__proctorlinkShellResizeBound = true;
+                window.addEventListener('resize', function() {
+                    if (document.body.classList.contains('proctorlink-attempt-shell')) {
+                        sizeQuizAttemptIframeToViewport();
+                    }
+                });
+            }
         }
         hideQuizIframeLoading();
     }
@@ -1222,9 +1294,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
 
     /**
      * Parent already rendered the attempt (e.g. Return to attempt POST). Keep it
-     * visible until the same page is ready in the shell iframe, then swap.
-     * Always use the iframe as the only interactive quiz UI so quiz navigation /
-     * Finish attempt stay in sync (parent block drawers sit outside #page).
+     * visible until the shell iframe is ready, then swap — never use an opaque
+     * cover here (that shows a blank page during the transition).
      *
      * @param {HTMLIFrameElement} iframe
      * @param {string} shellUrl
@@ -1242,6 +1313,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             return;
         }
 
+        freezeQuizPageDrawerTransition(document);
         document.body.classList.add('proctorlink-shell-preparing');
         var revealed = false;
         var reveal = function() {
@@ -1499,13 +1571,15 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * @return {void}
      */
     function showQuizIframeLoading() {
-        // Delay the overlay so fast in-iframe navigations (Next / Back) do not flash white.
+        // Soft overlay only — never use the opaque leave cover for in-iframe nav.
         if (quizIframeLoadingShowTimer) {
             window.clearTimeout(quizIframeLoadingShowTimer);
         }
         quizIframeLoadingShowTimer = window.setTimeout(function() {
             quizIframeLoadingShowTimer = null;
-            ensureQuizIframeLoadingOverlay().classList.add('is-visible');
+            var overlay = ensureQuizIframeLoadingOverlay();
+            overlay.classList.remove('is-leaving');
+            overlay.classList.add('is-visible');
         }, 180);
         // Safety: if the iframe never navigates (e.g. Ctrl+click opened a new tab),
         // clear the overlay so the attempt is not stuck behind loading forever.
@@ -1616,13 +1690,18 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }
                 var path = (win.location && win.location.pathname) || '';
                 if (isAttemptOrSummaryPath(path)) {
+                    freezeQuizPageDrawerTransition(doc);
                     hideQuizIframeLoading();
                 }
-                win.addEventListener('beforeunload', showQuizIframeLoading);
-
-                if (isSummaryPath(path)) {
-                    return;
-                }
+                win.addEventListener('beforeunload', function() {
+                    // Avoid blank overlays for in-shell attempt ↔ summary swaps;
+                    // click/submit handlers cover real navigations that need feedback.
+                    var cur = (win.location && win.location.pathname) || '';
+                    if (isAttemptOrSummaryPath(cur)) {
+                        return;
+                    }
+                    showQuizIframeLoading();
+                });
 
                 doc.addEventListener('click', function(e) {
                     var link = e.target.closest && e.target.closest('a[href]');
@@ -1643,6 +1722,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 (href.indexOf(':') !== -1 && !/^(https?:|\/|\.\/|\.\.\/)/i.test(href))) {
                             return;
                         }
+                        // Attempt ↔ summary stays in-shell; skip parent overlay so it
+                        // feels like a normal Moodle navigation (no blank flash).
+                        try {
+                            var linkUrl = new URL(href, win.location.href);
+                            if (isAttemptOrSummaryPath(linkUrl.pathname)) {
+                                return;
+                            }
+                        } catch (err) {
+                            // Fall through to soft loading.
+                        }
                         showQuizIframeLoading();
                         return;
                     }
@@ -1653,6 +1742,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         if (submit.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
                             return;
                         }
+                        var label = ((submit.textContent || submit.value || '') + '').toLowerCase();
+                        // Confirm first — do not blank. Return to attempt stays in-shell.
+                        if (label.indexOf('submit all') !== -1 ||
+                                (label.indexOf('finish') !== -1 && label.indexOf('return') === -1)) {
+                            return;
+                        }
+                        if (isSummaryPath(path) && label.indexOf('return') !== -1) {
+                            return;
+                        }
+                        // Next/previous between attempt pages — soft delayed overlay only.
                         showQuizIframeLoading();
                     }
                 }, true);
@@ -1662,7 +1761,25 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         e.stopPropagation();
                     }
                 }, true);
-                doc.addEventListener('submit', showQuizIframeLoading, true);
+                doc.addEventListener('submit', function(e) {
+                    try {
+                        var action = (e.target && e.target.getAttribute('action')) || '';
+                        var actionPath = action ? (new URL(action, win.location.href)).pathname : '';
+                        // processattempt between attempt/summary stays in shell — no blank cover.
+                        if (/\/mod\/quiz\/(?:attempt|summary|processattempt)\.php$/i.test(actionPath) ||
+                                isAttemptOrSummaryPath(path)) {
+                            // Still cover only when the confirm dialogue actually submits to finish.
+                            if (e.target && e.target.closest &&
+                                    e.target.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
+                                showQuizIframeLoading();
+                            }
+                            return;
+                        }
+                    } catch (err) {
+                        // Ignore.
+                    }
+                    showQuizIframeLoading();
+                }, true);
             } catch (e) {
                 // Ignore.
             }
@@ -1714,23 +1831,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }
                 if (isSummaryPath(path)) {
                     quizAttemptSeenInIframe = true;
+                    // Stay inside the shell — top-level leave caused blank flashes on
+                    // Finish attempt / Return to attempt. Only review/view exits.
+                    syncAttemptVideoForIframePath(path);
+                    syncParentUrlFromIframeLocation(loc);
                     hideQuizIframeLoading();
-                    if (!parseAttemptIdFromLocation(loc)) {
-                        return;
-                    }
-                    // Detach iframe so the student cannot click "Return to attempt"
-                    // during the async audio flush.
-                    if (iframe.parentNode) {
-                        iframe.parentNode.removeChild(iframe);
-                    }
-                    if (typeof options.onLeave === 'function') {
-                        options.onLeave(href);
-                    }
                     return;
                 }
                 if (isReviewPath(path)) {
                     quizAttemptSeenInIframe = true;
-                    hideQuizIframeLoading();
+                    showOpaqueLeaveCover();
                     // Final submit landed on review — leave shell to top-level review.
                     // Do not bounce through attempt.php.
                     if (typeof options.onLeave === 'function') {

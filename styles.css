@@ -767,22 +767,43 @@ body.proctorlink-attempt-shell #theme_boost-drawers-primary {
     display: none !important;
 }
 
+/* Keep scrollbar space reserved so attempt↔summary / shell swaps do not shift left. */
+body#page-mod-quiz-attempt,
+body#page-mod-quiz-summary,
+html:has(body#page-mod-quiz-attempt),
+html:has(body#page-mod-quiz-summary),
+html:has(body.proctorlink-attempt-shell),
+html:has(body.proctorlink-shell-preparing),
+html.proctorlink-quiz-iframe {
+    scrollbar-gutter: stable;
+}
+
+/* Boost animates #page.drawers margin — disable so drawer preference cannot slide content. */
+body#page-mod-quiz-attempt #page.drawers,
+body#page-mod-quiz-summary #page.drawers,
+body.proctorlink-shell-preparing #page.drawers,
+html.proctorlink-quiz-iframe #page.drawers {
+    /* stylelint-disable-next-line declaration-no-important */
+    transition: none !important;
+}
+
 body.proctorlink-attempt-shell {
     overflow: hidden;
+    /* Keep width stable when overflow hides the scrollbar. */
+    scrollbar-gutter: stable;
 }
 
-/* Keep parent attempt visible while iframe loads — avoids blank flash on enter/back. */
-body.proctorlink-shell-preparing {
-    overflow: hidden;
-}
-
+/* Keep parent attempt visible while iframe loads — avoids blank flash on enter/back.
+   Do NOT set overflow:hidden here: removing the scrollbar shifts quiz content left. */
 body.proctorlink-shell-preparing iframe.proctorlink-quiz-attempt-iframe,
 body.proctorlink-shell-preparing #proctorlink-quiz-in-if {
     position: fixed;
     top: 0;
     left: 0;
-    width: 100%;
-    height: 100%;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: auto;
     border: 0;
     z-index: 999;
     opacity: 0;
@@ -795,8 +816,11 @@ body.proctorlink-attempt-shell #proctorlink-quiz-in-if {
     position: fixed;
     top: 0;
     left: 0;
-    width: 100%;
-    height: 100%;
+    right: 0;
+    bottom: 0;
+    /* Prefer inset over width:100% so scrollbar-gutter cannot shrink the iframe. */
+    width: auto;
+    height: auto;
     border: 0;
     z-index: 1000;
     background: #fff;
