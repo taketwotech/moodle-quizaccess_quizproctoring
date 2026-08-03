@@ -132,6 +132,7 @@ try {
         document.body.classList.remove('proctorlink-attempt-shell');
         document.body.classList.remove('proctorlink-shell-preparing');
         document.body.classList.remove('proctorlink-on-summary');
+        document.body.classList.remove('proctorlink-on-view');
     }
 
     /**
@@ -766,6 +767,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     var leavingAttemptShell = false;
     var quizIframeLoadingHideTimer = null;
     var quizIframeLoadingShowTimer = null;
+    /** @type {{mode: string, cmid: *, attemptid: *, mainimage: *, requireAudio: boolean, enableRecordAudio: *, enableStudentVideo: *, teacher: *, setinterval: *, quizid: *, verifyduringattempt: *}|null} */
+    var attemptMediaResume = null;
+    /** @type {Function|null} */
+    var liveProctorPollingResume = null;
+    /** @type {string|null} */
+    var pausedStudentIframeSrc = null;
 
     /**
      * @param {string} url
@@ -862,39 +869,254 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * @return {void}
      */
     function syncAttemptVideoForIframePath(pathname) {
-        // Summary and quiz view (Back) hide the preview; keep tracks for instant resume.
+        // Summary / quiz view: fully stop and remove camera (not merely hide).
         if (isSummaryPath(pathname) || isViewPath(pathname)) {
-            endAttemptVideoStream();
+            stopParentCameraKeepShell({isView: isViewPath(pathname)});
             return;
         }
         document.body.classList.remove('proctorlink-on-summary');
-        var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
-        if (!videoEl) {
-            return;
-        }
-        if (typeof ismobiledevice === 'function' && ismobiledevice()) {
-            videoEl.style.setProperty('display', 'none', 'important');
-            return;
-        }
-        if (!document.body.classList.contains('quizproctoring-phone')) {
-            videoEl.style.setProperty('display', 'block', 'important');
-        }
+        resumeParentCameraKeepShell();
     }
 
     /**
-     * Pause student preview on summary/view without tearing down the shell.
-     * Keep media tracks alive so Return / Continue attempt is instant (no blank remount).
+     * Stop and remove parent webcam/mic while keeping the attempt shell
+     * (summary / Back → view.php). Flush audio first so the last chunks are saved
+     * before tracks are stopped.
+     *
+     * @param {{isView?: boolean}} [options]
+     * @return {Promise}
+     */
+    function stopParentCameraKeepShell(options) {
+        if (window.__proctorlinkCameraStopping) {
+            return window.__proctorlinkCameraStopping;
+        }
+        document.body.classList.add('proctorlink-on-summary');
+        if (options && options.isView) {
+            document.body.classList.add('proctorlink-on-view');
+        }
+        try {
+            EyeTracking.stop(false);
+        } catch (e) {
+            // Ignore.
+        }
+        if (objectDetectionController && typeof objectDetectionController.stop === 'function') {
+            try {
+                objectDetectionController.stop();
+            } catch (e) {
+                // Ignore.
+            }
+        }
+        if (liveProctorImageInterval) {
+            clearInterval(liveProctorImageInterval);
+            liveProctorImageInterval = null;
+        }
+        onlineWebcamSetupPromise = null;
+
+        var releaseMedia = function() {
+            if (localMediaStream) {
+                try {
+                    localMediaStream.getTracks().forEach(function(track) {
+                        track.stop();
+                    });
+                } catch (e) {
+                    // Ignore.
+                }
+                localMediaStream = null;
+            }
+            // Remove preview nodes entirely — hiding still leaves a live capture in some browsers.
+            document.querySelectorAll('video.quizaccess_quizproctoring-video, video#video').forEach(function(videoEl) {
+                if (videoEl.srcObject) {
+                    try {
+                        videoEl.srcObject.getTracks().forEach(function(track) {
+                            track.stop();
+                        });
+                    } catch (e) {
+                        // Ignore.
+                    }
+                    videoEl.srcObject = null;
+                }
+                if (videoEl.parentNode) {
+                    videoEl.parentNode.removeChild(videoEl);
+                }
+            });
+            // Live proctoring student iframe keeps getUserMedia even when hidden —
+            // detach it so the camera is not active on summary/view.
+            var studentContainer = document.querySelector('.student-iframe-container');
+            if (studentContainer) {
+                var studentFrame = studentContainer.querySelector('iframe');
+                if (studentFrame) {
+                    var frameSrc = studentFrame.getAttribute('src') || studentFrame.src || '';
+                    if (frameSrc && frameSrc.indexOf('about:blank') === -1) {
+                        pausedStudentIframeSrc = frameSrc;
+                    }
+                    try {
+                        studentFrame.src = 'about:blank';
+                    } catch (e) {
+                        // Ignore.
+                    }
+                    studentFrame.removeAttribute('src');
+                    studentFrame.removeAttribute('allow');
+                }
+                studentContainer.style.setProperty('display', 'none', 'important');
+                if (studentContainer.parentNode) {
+                    studentContainer.parentNode.removeChild(studentContainer);
+                }
+            }
+        };
+
+        // Flush pending speech chunks before killing the mic tracks.
+        window.__proctorlinkCameraStopping = flushProctorlinkAudioUpload(true)
+            .catch(function() {
+                return null;
+            })
+            .then(function() {
+                releaseMedia();
+            })
+            .finally(function() {
+                window.__proctorlinkCameraStopping = null;
+            });
+        return window.__proctorlinkCameraStopping;
+    }
+
+    /**
+     * Flush audio chunks before final quiz submit from the summary page.
+     * Shell mode disables audiorecord's automatic form-submit flush.
+     *
+     * @param {HTMLFormElement} form
+     * @return {void}
+     */
+    function flushAudioThenSubmitSummaryForm(form) {
+        if (!form || form.dataset.proctorlinkAudioFlushed === '1') {
+            return;
+        }
+        form.dataset.proctorlinkAudioFlushed = '1';
+        showOpaqueLeaveCover();
+        var finishSubmit = function() {
+            try {
+                HTMLFormElement.prototype.submit.call(form);
+            } catch (e) {
+                form.submit();
+            }
+        };
+        var timedOut = false;
+        var timer = window.setTimeout(function() {
+            timedOut = true;
+            finishSubmit();
+        }, 8000);
+        flushProctorlinkAudioUpload(true).then(function() {
+            if (timedOut) {
+                return;
+            }
+            window.clearTimeout(timer);
+            finishSubmit();
+        }).catch(function() {
+            if (timedOut) {
+                return;
+            }
+            window.clearTimeout(timer);
+            finishSubmit();
+        });
+    }
+
+    /**
+     * @param {HTMLFormElement|Element|null} form
+     * @return {boolean}
+     */
+    function isSummaryFinishAttemptForm(form) {
+        if (!form || !form.querySelector) {
+            return false;
+        }
+        return !!(form.querySelector('input[name="finishattempt"], button[name="finishattempt"]') ||
+            form.querySelector('input[name="timeup"]'));
+    }
+
+    /**
+     * Re-open the parent webcam after Return / Continue from summary or view.
+     *
+     * @return {void}
+     */
+    function resumeParentCameraKeepShell() {
+        document.body.classList.remove('proctorlink-on-view');
+        if (pausedStudentIframeSrc) {
+            var container = document.querySelector('.student-iframe-container');
+            if (!container) {
+                container = document.createElement('div');
+                container.className = 'student-iframe-container';
+                container.style.display = 'none';
+                var frame = document.createElement('iframe');
+                frame.setAttribute('frameborder', '0');
+                frame.setAttribute('allow', 'camera; microphone');
+                frame.src = pausedStudentIframeSrc;
+                container.appendChild(frame);
+                document.body.appendChild(container);
+            } else {
+                var studentFrame = container.querySelector('iframe');
+                if (studentFrame) {
+                    studentFrame.setAttribute('allow', 'camera; microphone');
+                    studentFrame.src = pausedStudentIframeSrc;
+                }
+                container.style.display = 'none';
+            }
+            pausedStudentIframeSrc = null;
+        }
+        var hasLive = localMediaStream && localMediaStream.getTracks &&
+            localMediaStream.getTracks().some(function(track) {
+                return track.readyState === 'live';
+            });
+        var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
+        if (hasLive) {
+            if (!videoEl && attemptMediaResume) {
+                videoEl = appendAttemptVideo(attemptMediaResume.enableStudentVideo);
+                if (videoEl && localMediaStream) {
+                    videoEl.srcObject = localMediaStream;
+                    videoEl.play();
+                }
+            }
+            if (videoEl && typeof ismobiledevice === 'function' && !ismobiledevice() &&
+                    !document.body.classList.contains('quizproctoring-phone')) {
+                videoEl.style.setProperty('display', 'block', 'important');
+            }
+            if (typeof liveProctorPollingResume === 'function') {
+                liveProctorPollingResume();
+            }
+            return;
+        }
+        if (!attemptMediaResume) {
+            return;
+        }
+        var args = attemptMediaResume;
+        if (args.mode === 'live') {
+            appendAttemptVideo(args.enableStudentVideo);
+            if (!document.getElementById('canvas')) {
+                $('<canvas>').attr({
+                    id: 'canvas',
+                    width: '280',
+                    height: '240',
+                    'style': 'display: none;'
+                }).appendTo('body');
+            }
+            startOnlineProctoringWebcam(
+                args.cmid, args.attemptid, args.mainimage, args.requireAudio, args.enableRecordAudio
+            );
+            if (typeof liveProctorPollingResume === 'function') {
+                liveProctorPollingResume();
+            }
+            return;
+        }
+        setupLocalMedia(
+            args.cmid, args.mainimage, args.verifyduringattempt, args.attemptid,
+            args.teacher, args.enableStudentVideo, args.enableRecordAudio,
+            args.setinterval, args.quizid
+        );
+    }
+
+    /**
+     * Fully stop and remove camera on summary (same as view).
      *
      * @return {void}
      */
     function endAttemptVideoStream() {
-        document.body.classList.add('proctorlink-on-summary');
-        flushProctorlinkAudioUpload(true).finally(function() {
-            var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
-            if (videoEl) {
-                videoEl.style.setProperty('display', 'none', 'important');
-            }
-        });
+        stopParentCameraKeepShell();
     }
 
     /**
@@ -1461,6 +1683,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         liveProctoringParentActive = false;
         window.proctorlinkLiveAudioParent = false;
         pendingLiveStartFromPreflight = null;
+        attemptMediaResume = null;
+        liveProctorPollingResume = null;
+        pausedStudentIframeSrc = null;
         quizAttemptSeenInIframe = false;
         if (quizIframeWatchTimer) {
             clearInterval(quizIframeWatchTimer);
@@ -1508,6 +1733,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         document.body.classList.remove('proctorlink-attempt-shell');
         document.body.classList.remove('proctorlink-shell-preparing');
         document.body.classList.remove('proctorlink-on-summary');
+        document.body.classList.remove('proctorlink-on-view');
         hideQuizIframeLoading();
         $('#proctorlink-quiz-loading').remove();
     }
@@ -1588,8 +1814,14 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             leaveStarted = true;
             finishLeave();
         };
-        var flushTimeout = window.setTimeout(runFinishLeaveOnce, 3000);
-        flushProctorlinkAudioUpload(true).then(function() {
+        var flushTimeout = window.setTimeout(runFinishLeaveOnce, 8000);
+        var pendingStop = window.__proctorlinkCameraStopping;
+        var flushChain = Promise.resolve(pendingStop).catch(function() {
+            return null;
+        }).then(function() {
+            return flushProctorlinkAudioUpload(true);
+        });
+        flushChain.then(function() {
             window.clearTimeout(flushTimeout);
             runFinishLeaveOnce();
         }).catch(function() {
@@ -1806,6 +2038,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         }
                         var label = ((submit.textContent || submit.value || '') + '').toLowerCase();
                         // Moodle confirm opens first — do not cover the dialogue.
+                        // Audio flush runs on the confirmed form submit below.
                         if (label.indexOf('submit all') !== -1) {
                             return;
                         }
@@ -1820,12 +2053,23 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 }, true);
                 doc.addEventListener('submit', function(e) {
                     try {
-                        var action = (e.target && e.target.getAttribute('action')) || '';
+                        var form = e.target;
+                        var action = (form && form.getAttribute('action')) || '';
                         var actionPath = action ? (new URL(action, win.location.href)).pathname : '';
+                        var onSummary = isSummaryPath((win.location && win.location.pathname) || path);
+                        // Shell disables audiorecord's auto-flush — flush before final submit.
+                        if (onSummary && isSummaryFinishAttemptForm(form) &&
+                                form.dataset.proctorlinkAudioFlushed !== '1') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            e.stopImmediatePropagation();
+                            flushAudioThenSubmitSummaryForm(form);
+                            return;
+                        }
                         if (/\/mod\/quiz\/(?:attempt|summary|processattempt)\.php$/i.test(actionPath) ||
                                 isAttemptOrSummaryPath(path)) {
-                            if (e.target && e.target.closest &&
-                                    e.target.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
+                            if (form && form.closest &&
+                                    form.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
                                 showQuizIframeLoading(true);
                                 return;
                             }
@@ -2510,9 +2754,27 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             this.style.setProperty('display', 'none', 'important');
                         });
                         $('.student-iframe-container').css({display: 'none'});
+                        attemptMediaResume = {
+                            mode: 'live',
+                            cmid: cmid,
+                            attemptid: attemptid,
+                            mainimage: mainimage,
+                            requireAudio: Boolean(Number(enablerecordaudio)),
+                            enableRecordAudio: Number(enablerecordaudio),
+                            enableStudentVideo: enablestudentvideo
+                        };
                         startMobileLiveAudioRecording(attemptid, enablerecordaudio);
                     } else {
                         document.body.classList.remove('quizproctoring-phone');
+                        attemptMediaResume = {
+                            mode: 'live',
+                            cmid: cmid,
+                            attemptid: attemptid,
+                            mainimage: mainimage,
+                            requireAudio: requireaudiopermission,
+                            enableRecordAudio: Number(enablerecordaudio),
+                            enableStudentVideo: enablestudentvideo
+                        };
                         startOnlineProctoringWebcam(
                             cmid, attemptid, mainimage, requireaudiopermission, Number(enablerecordaudio)
                         );
@@ -2681,7 +2943,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         }
                     });
 
-                    liveProctorImageInterval = setInterval(function() {
+                    liveProctorPollingResume = function() {
+                        if (liveProctorImageInterval) {
+                            return;
+                        }
+                        liveProctorImageInterval = setInterval(function() {
                         if (iframeReady) {
                             if (!responseReceived) {
                                 if (ismobiledevice() && document.visibilityState === 'hidden') {
@@ -2739,6 +3005,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             }, externalserver);
                         }
                     }, setinterval * 1000);
+                    };
+                    liveProctorPollingResume();
                 }
             } else {
                 // Non-live: still host attempt in the shell so Next/Previous do not
@@ -2749,6 +3017,19 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 if (!getStoredVideoPosition()) {
                     resetVideoPositionToDefault();
                 }
+                attemptMediaResume = {
+                    mode: 'local',
+                    cmid: cmid,
+                    attemptid: attemptid,
+                    mainimage: mainimage,
+                    requireAudio: Boolean(Number(enablerecordaudio)),
+                    enableRecordAudio: enablerecordaudio,
+                    enableStudentVideo: enablestudentvideo,
+                    teacher: teacher,
+                    setinterval: setinterval,
+                    quizid: quizid,
+                    verifyduringattempt: verifyduringattempt
+                };
                 setupLocalMedia(cmid, mainimage, verifyduringattempt, attemptid,
                     teacher, enablestudentvideo, enablerecordaudio, setinterval,
                     quizid);
