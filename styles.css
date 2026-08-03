@@ -833,7 +833,8 @@ body.proctorlink-attempt-shell #proctorlink-quiz-in-if {
     display: none;
     align-items: center;
     justify-content: center;
-    background: rgba(255, 255, 255, 0.35);
+    /* Strong enough to hide iframe white unload; not the opaque leave flash. */
+    background: rgba(255, 255, 255, 0.92);
     pointer-events: all;
 }
 

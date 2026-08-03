@@ -1568,19 +1568,33 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Soft loading overlay for in-shell quiz navigations.
+     * Use immediate=true for Next/Previous/Back/Finish so processattempt white
+     * never flashes; delayed for less critical cases.
+     *
+     * @param {boolean} [immediate]
      * @return {void}
      */
-    function showQuizIframeLoading() {
-        // Soft overlay only — never use the opaque leave cover for in-iframe nav.
+    function showQuizIframeLoading(immediate) {
         if (quizIframeLoadingShowTimer) {
             window.clearTimeout(quizIframeLoadingShowTimer);
-        }
-        quizIframeLoadingShowTimer = window.setTimeout(function() {
             quizIframeLoadingShowTimer = null;
+        }
+        var reveal = function() {
             var overlay = ensureQuizIframeLoadingOverlay();
+            // Never use opaque leave styling for in-quiz page changes.
             overlay.classList.remove('is-leaving');
             overlay.classList.add('is-visible');
-        }, 180);
+        };
+        if (immediate) {
+            reveal();
+        } else {
+            // Delay so tiny same-page interactions do not flash.
+            quizIframeLoadingShowTimer = window.setTimeout(function() {
+                quizIframeLoadingShowTimer = null;
+                reveal();
+            }, 180);
+        }
         // Safety: if the iframe never navigates (e.g. Ctrl+click opened a new tab),
         // clear the overlay so the attempt is not stuck behind loading forever.
         if (quizIframeLoadingHideTimer) {
@@ -1709,8 +1723,6 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         'button[type="submit"], input[type="submit"], button[name="next"], button[name="previous"]'
                     );
                     if (link) {
-                        // Ctrl/Cmd-click (and similar) open a new tab — do not cover
-                        // this attempt with the loading overlay forever.
                         if (isModifiedNavigationClick(e, link)) {
                             return;
                         }
@@ -1722,17 +1734,18 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 (href.indexOf(':') !== -1 && !/^(https?:|\/|\.\/|\.\.\/)/i.test(href))) {
                             return;
                         }
-                        // Attempt ↔ summary stays in-shell; skip parent overlay so it
-                        // feels like a normal Moodle navigation (no blank flash).
                         try {
                             var linkUrl = new URL(href, win.location.href);
+                            // Finish attempt / question links within quiz — cover immediately
+                            // so the iframe white unload is not visible.
                             if (isAttemptOrSummaryPath(linkUrl.pathname)) {
+                                showQuizIframeLoading(true);
                                 return;
                             }
                         } catch (err) {
-                            // Fall through to soft loading.
+                            // Fall through.
                         }
-                        showQuizIframeLoading();
+                        showQuizIframeLoading(true);
                         return;
                     }
                     if (submit) {
@@ -1743,20 +1756,15 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             return;
                         }
                         var label = ((submit.textContent || submit.value || '') + '').toLowerCase();
-                        // Confirm first — do not blank. Return to attempt stays in-shell.
-                        if (label.indexOf('submit all') !== -1 ||
-                                (label.indexOf('finish') !== -1 && label.indexOf('return') === -1)) {
+                        // Moodle confirm opens first — do not cover the dialogue.
+                        if (label.indexOf('submit all') !== -1) {
                             return;
                         }
-                        if (isSummaryPath(path) && label.indexOf('return') !== -1) {
-                            return;
-                        }
-                        // Next/previous between attempt pages — soft delayed overlay only.
-                        showQuizIframeLoading();
+                        // Next / Previous / Return to attempt — immediate soft cover.
+                        showQuizIframeLoading(true);
                     }
                 }, true);
                 doc.addEventListener('auxclick', function(e) {
-                    // Middle-click opens a new tab; never show loading for it.
                     if (e.button === 1) {
                         e.stopPropagation();
                     }
@@ -1765,20 +1773,21 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     try {
                         var action = (e.target && e.target.getAttribute('action')) || '';
                         var actionPath = action ? (new URL(action, win.location.href)).pathname : '';
-                        // processattempt between attempt/summary stays in shell — no blank cover.
                         if (/\/mod\/quiz\/(?:attempt|summary|processattempt)\.php$/i.test(actionPath) ||
                                 isAttemptOrSummaryPath(path)) {
-                            // Still cover only when the confirm dialogue actually submits to finish.
                             if (e.target && e.target.closest &&
                                     e.target.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
-                                showQuizIframeLoading();
+                                showQuizIframeLoading(true);
+                                return;
                             }
+                            // Form Next/Previous/Return — ensure cover is up before unload.
+                            showQuizIframeLoading(true);
                             return;
                         }
                     } catch (err) {
                         // Ignore.
                     }
-                    showQuizIframeLoading();
+                    showQuizIframeLoading(true);
                 }, true);
             } catch (e) {
                 // Ignore.
@@ -1826,7 +1835,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 lastHref = href;
                 var path = loc.pathname || '';
                 if (isTransientQuizPath(path)) {
-                    showQuizIframeLoading();
+                    // processattempt is a blank redirect — cover immediately.
+                    showQuizIframeLoading(true);
                     return;
                 }
                 if (isSummaryPath(path)) {
