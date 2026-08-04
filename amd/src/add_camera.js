@@ -20,11 +20,11 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-// Only block navigation on the top-level proctoring parent, never inside the
-// quiz-attempt iframe (where every question nav would trigger a "Leave site?" dialog).
+// Only block navigation on the top-level proctoring parent, never inside iframes
+// (question nav / browser Back would otherwise show "Leave site?").
 // navigateTop() / leaveAttemptShellTo() set window.__proctorlinkAllowUnload to skip this.
 try {
-    if (window.self === window.top || window.name !== 'proctorlink-quiz-in-if') {
+    if (window.self === window.top) {
         window.addEventListener('beforeunload', function(event) {
             if (window.__proctorlinkAllowUnload) {
                 return;
@@ -32,7 +32,7 @@ try {
             event.stopImmediatePropagation();
             event.returnValue = '';
         });
-    } else {
+    } else if (window.name === 'proctorlink-quiz-in-if') {
         // Inside the quiz shell iframe: kill Boost drawer slide animation and keep
         // scrollbar space reserved so attempt↔summary cannot shift content left.
         document.documentElement.classList.add('proctorlink-quiz-iframe');
@@ -67,6 +67,31 @@ try {
         } else {
             markIframeBody();
         }
+        // Selecting an answer dirties the quiz form; Moodle's formchangechecker would
+        // then warn on browser Back. Answers are kept via quiz autosave / nav submit.
+        var disableQuizFormLeavePrompt = function() {
+            window.onbeforeunload = null;
+            if (typeof require === 'undefined') {
+                return;
+            }
+            try {
+                require(['core_form/changechecker'], function(FormChangeChecker) {
+                    if (FormChangeChecker.disableAllChecks) {
+                        FormChangeChecker.disableAllChecks();
+                    }
+                    if (FormChangeChecker.resetAllFormDirtyStates) {
+                        FormChangeChecker.resetAllFormDirtyStates();
+                    }
+                });
+            } catch (ignoreRequire) {
+                // Ignore.
+            }
+        };
+        disableQuizFormLeavePrompt();
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', disableQuizFormLeavePrompt);
+        }
+        window.addEventListener('load', disableQuizFormLeavePrompt);
     }
 } catch (e) {
     // Cross-origin top access denied — we are inside an iframe; skip.
@@ -2664,6 +2689,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             // The parent frame already owns media for both live and non-live modes.
             if (isProctorlinkQuizIframe()) {
                 installQuizInteractionLocks();
+                // Prevent "Leave site?" after selecting answers then using browser Back.
+                window.onbeforeunload = null;
+                require(['core_form/changechecker'], function(FormChangeChecker) {
+                    if (FormChangeChecker.disableAllChecks) {
+                        FormChangeChecker.disableAllChecks();
+                    }
+                    if (FormChangeChecker.resetAllFormDirtyStates) {
+                        FormChangeChecker.resetAllFormDirtyStates();
+                    }
+                });
                 return;
             }
             resetStaleProctorlinkShellState();
