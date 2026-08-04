@@ -1856,20 +1856,63 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Fill overlay with Moodle core/loading (theme-overridable) once.
+     *
+     * @param {HTMLElement} overlay
+     * @return {void}
+     */
+    function fillQuizLoadingOverlayContent(overlay) {
+        if (!overlay || overlay.dataset.proctorlinkLoadingFilled === '1') {
+            return;
+        }
+        overlay.dataset.proctorlinkLoadingFilled = '1';
+        require(['core/templates'], function(Templates) {
+            Templates.render('quizaccess_quizproctoring/quiz_loading', {})
+                .then(function(html) {
+                    if (overlay.isConnected) {
+                        overlay.innerHTML = html;
+                    }
+                    return null;
+                })
+                .catch(function() {
+                    // Fallback when templates fail: Bootstrap spinner + core string class hooks.
+                    if (!overlay.isConnected) {
+                        return;
+                    }
+                    overlay.innerHTML =
+                        '<div class="proctorlink-quiz-loading-inner d-flex flex-column ' +
+                        'align-items-center justify-content-center">' +
+                        '<div class="spinner-border text-primary" role="status">' +
+                        '<span class="visually-hidden sr-only">Loading</span></div></div>';
+                });
+        });
+    }
+
+    /**
+     * Theme-compatible full-page loading overlay (Moodle core/loading inside).
+     *
      * @return {HTMLElement}
      */
     function ensureQuizIframeLoadingOverlay() {
         var overlay = document.getElementById('proctorlink-quiz-loading');
         if (overlay) {
+            fillQuizLoadingOverlayContent(overlay);
             return overlay;
         }
         overlay = document.createElement('div');
         overlay.id = 'proctorlink-quiz-loading';
         overlay.className = 'proctorlink-quiz-loading';
+        overlay.setAttribute('role', 'status');
         overlay.setAttribute('aria-live', 'polite');
         overlay.setAttribute('aria-busy', 'true');
-        overlay.innerHTML = '<div class="proctorlink-quiz-loading-spinner" role="status"></div>';
+        // Placeholder until core/loading template resolves (themes may override it).
+        overlay.innerHTML =
+            '<div class="proctorlink-quiz-loading-inner d-flex flex-column ' +
+            'align-items-center justify-content-center">' +
+            '<div class="spinner-border text-primary" role="status">' +
+            '<span class="visually-hidden sr-only">Loading</span></div></div>';
         document.body.appendChild(overlay);
+        fillQuizLoadingOverlayContent(overlay);
         return overlay;
     }
 
