@@ -865,5 +865,14 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026073011, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026080500) {
+        // Remove unused clear_images config and scheduled deleteStoredImagesTask.
+        unset_config('clear_images', 'quizaccess_quizproctoring');
+        $DB->delete_records('task_scheduled', [
+            'classname' => 'quizaccess_quizproctoring\\task\\deleteStoredImagesTask',
+        ]);
+        upgrade_plugin_savepoint(true, 2026080500, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

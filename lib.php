@@ -1035,58 +1035,6 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
 }
 
 /**
- * Clean Stored Images task.
- *
- * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
- * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
- * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
- * @return bool False if no record found
- */
-function clean_images_task() {
-    global $DB;
-    $currenttime = time();
-    $timedelete = get_config('quizaccess_quizproctoring', 'clear_images');
-    $timestampdays = $currenttime - ($timedelete * 24 * 60 * 60);
-    if ($timedelete > 0) {
-        $totalrecords = $DB->get_records_sql("SELECT * FROM {quizaccess_proctor_data} where
-            timecreated < " . $timestampdays . " AND deleted = 0 AND userimg IS NOT NULL");
-        foreach ($totalrecords as $record) {
-            $quizobj = \mod_quiz\quiz_settings::create($record->quizid, $record->userid);
-            $context = $quizobj->get_context();
-            $fs = get_file_storage();
-            $fileinfo = [
-                'contextid' => $context->id,
-                'component' => 'quizaccess_quizproctoring',
-                'filearea' => 'cameraimages',
-                'itemid' => $record->id,
-                'filepath' => '/',
-                'filename' => $record->userimg,
-            ];
-            $file = $fs->get_file(
-                $fileinfo['contextid'],
-                $fileinfo['component'],
-                $fileinfo['filearea'],
-                $fileinfo['itemid'],
-                $fileinfo['filepath'],
-                $fileinfo['filename']
-            );
-            if ($file) {
-                $file->delete();
-            }
-
-            $tmpdir = make_temp_directory('quizaccess_quizproctoring/captured/');
-            $tempfilepath = $tmpdir . $record->userimg;
-            if (file_exists($tempfilepath)) {
-                unlink($tempfilepath);
-            }
-            $DB->delete_records('quizaccess_proctor_data', ['id' => $record->id]);
-            mtrace('Deleting quizaccess proctor data for Id (Id :- ' . $record->id . ')');
-        }
-    }
-}
-
-/**
  * ProctorLink pricing page URL.
  */
 define('QUIZACCESS_QUIZPROCTORING_PRICING_URL', 'https://proctorlink.com/#pricing');
