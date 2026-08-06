@@ -151,6 +151,32 @@ label[for="id_consentcheckbox"] {
     cursor: pointer;
 }
 
+.proctoringaudio {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    text-decoration: none;
+    vertical-align: middle;
+    line-height: 1;
+}
+
+.proctoringaudio:hover,
+.proctoringaudio:focus {
+    text-decoration: none;
+    opacity: 0.85;
+}
+
+.proctoringaudio .icon,
+.proctoringaudio img.icon,
+.proctoringaudio svg.icon {
+    margin: 0;
+    width: 24px;
+    height: 24px;
+    font-size: 24px;
+    vertical-align: middle;
+}
+
 .device-info-icon {
     cursor: pointer;
     opacity: 0.8;
@@ -1110,10 +1136,11 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     /* stylelint-enable declaration-no-important */
 }
 
-/* Show video on larger screens */
+/* Show video on larger screens. */
 @media only screen and (min-width: 768px) {
     #page-mod-quiz-attempt .quizaccess_quizproctoring-video,
-    body.proctorlink-attempt-shell:not(.quizproctoring-phone) video.quizaccess_quizproctoring-video {
+    body.proctorlink-attempt-shell:not(.quizproctoring-phone):not(.proctorlink-on-view):not(.proctorlink-on-summary)
+        video.quizaccess_quizproctoring-video {
         display: block;
     }
 }

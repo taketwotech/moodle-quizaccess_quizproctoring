@@ -89,27 +89,42 @@ $tmpdir = $CFG->dataroot . '/proctorlink';
 $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
 if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab) {
-        quizproctoring_storeimage(
-            $img,
-            $cmid,
-            $attemptid,
-            $cm->instance,
-            $mainimage,
-            QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
-            ''
-        );
+        try {
+            quizproctoring_storeimage(
+                $img,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                $mainimage,
+                QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
+                ''
+            );
+            echo json_encode(['success' => 1]);
+        } catch (moodle_exception $e) {
+            echo json_encode([
+                'errorcode' => 1,
+                'error' => $e->getMessage(),
+            ]);
+        }
+        die();
     }
 
     if (!$img && $tab) {
-        quizproctoring_storeimage(
-            $img,
-            $cmid,
-            $attemptid,
-            $cm->instance,
-            $mainimage,
-            QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
-            ''
-        );
+        try {
+            quizproctoring_storeimage(
+                $img,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                $mainimage,
+                QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
+                ''
+            );
+            echo json_encode(['success' => 1]);
+        } catch (moodle_exception $e) {
+            echo json_encode(['success' => 1]);
+        }
+        die();
     }
 
     $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance]);

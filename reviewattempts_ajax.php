@@ -221,11 +221,23 @@ foreach ($records as $record) {
         $params = ['attemptid' => $attempt->id];
         $proctoringaudiorecord = $DB->get_record_sql($sql, $params);
         if ($proctoringaudiorecord) {
-            $paudio = '<a href="#" class="proctoringaudio"
-                data-attemptid="' . $attempt->id . '"
-                data-startdate="' . $timestart . '">' .
-                get_string("viewaudio", "quizaccess_quizproctoring") .
-                '</a>';
+            $viewaudiotitle = get_string('viewaudio', 'quizaccess_quizproctoring');
+            $paudio = html_writer::link(
+                '#',
+                $OUTPUT->pix_icon(
+                    'microphone',
+                    $viewaudiotitle,
+                    'quizaccess_quizproctoring',
+                    ['class' => 'icon']
+                ),
+                [
+                    'class' => 'proctoringaudio',
+                    'data-attemptid' => $attempt->id,
+                    'data-startdate' => $timestart,
+                    'title' => $viewaudiotitle,
+                    'aria-label' => $viewaudiotitle,
+                ]
+            );
         } else {
             $paudio = get_string("noaudio", "quizaccess_quizproctoring");
         }
