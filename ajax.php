@@ -170,9 +170,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         }
     }
 
-    // Profile match needs the Moodle icon whenever the identity photo is missing
-    // (preflight mainimage upload, or in-attempt polling when the stored main file is gone).
-    // Previously this ran only for mainimage=true, so attempt polls always threw profilemandatory.
     if ($target === '' && !empty($proctoringdata->enableprofilematch)) {
         $profileimage = quizaccess_quizproctoring_get_user_profile_image_content($USER->id);
     }
@@ -245,8 +242,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                         die();
                     }
                 } else {
-                    // During a running attempt, do not spam the profile-required popup
-                    // on every capture interval (main file may be missing temporarily).
                     if (!$mainimage && !empty($attemptid)) {
                         $attemptstate = $DB->get_field('quiz_attempts', 'state', ['id' => $attemptid]);
                         if ($attemptstate === 'inprogress') {
@@ -265,7 +260,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
     switch ($validate) {
         case QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING:
             if ($mainimage) {
-                // Preflight main image requires a successful server response.
                 $mainimagefailed = true;
             } else {
                 quizproctoring_storeimage(
