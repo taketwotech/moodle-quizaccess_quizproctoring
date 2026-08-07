@@ -253,9 +253,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         const takePictureButton = $('#' + this.takepictureid);
         takePictureButton.prop('disabled', true);
         const cameraInstance = this;
+        const wantAudio = !cameraInstance.mainimage && ASK_AUDIO;
         const mediaPromise = existingStream ?
             Promise.resolve(existingStream) :
-            requestPreferredUserMedia(ASK_AUDIO);
+            requestPreferredUserMedia(wantAudio, wantAudio);
         return mediaPromise
             .then(function(stream) {
                 // Re-query in case the dialogue finished rendering while getUserMedia ran.
@@ -471,6 +472,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
 
     Camera.prototype.proctoringimage = function() {
         if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+            return;
+        }
+        if (liveProctoringParentActive && typeof ismobiledevice === 'function' &&
+                ismobiledevice() && document.body.classList.contains('quizproctoring-phone')) {
             return;
         }
         const hasLiveVideoTrack = localMediaStream &&
@@ -1050,6 +1055,15 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     height: '240',
                     'style': 'display: none;'
                 }).appendTo('body');
+            }
+            if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+                if (Number(args.enableRecordAudio)) {
+                    startMobileLiveAudioRecording(args.attemptid, args.enableRecordAudio);
+                }
+                if (typeof liveProctorPollingResume === 'function') {
+                    liveProctorPollingResume();
+                }
+                return;
             }
             startOnlineProctoringWebcam(
                 args.cmid, args.attemptid, args.mainimage, ASK_AUDIO, args.enableRecordAudio
@@ -2397,10 +2411,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * Falls back through softer constraints for phones that reject exact facingMode.
      *
      * @param {boolean} wantAudio whether to include microphone
+     * @param {boolean} [strictBoth] when true with wantAudio, never fall back to camera-only
      * @return {Promise<MediaStream>}
      */
-    function requestPreferredUserMedia(wantAudio) {
+    function requestPreferredUserMedia(wantAudio, strictBoth) {
         const audio = Boolean(wantAudio);
+        const strict = Boolean(strictBoth);
         const attempts = [
             {video: {facingMode: {exact: 'user'}}, audio: audio},
             {video: {facingMode: {ideal: 'user'}}, audio: audio},
@@ -2408,10 +2424,32 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             {video: true, audio: audio},
         ];
 
+        const verifyBothTracks = function(stream) {
+            if (!strict || !audio) {
+                return stream;
+            }
+            const hasVideo = stream.getVideoTracks().some(function(track) {
+                return track.readyState === 'live';
+            });
+            const hasAudio = stream.getAudioTracks().some(function(track) {
+                return track.readyState === 'live';
+            });
+            if (hasVideo && hasAudio) {
+                return stream;
+            }
+            try {
+                stream.getTracks().forEach(function(track) {
+                    track.stop();
+                });
+            } catch (e) {
+                // Ignore.
+            }
+            return Promise.reject(new Error('Both camera and microphone are required'));
+        };
+
         const tryNext = function(index) {
             if (index >= attempts.length) {
-                if (audio) {
-                    // Mic may be blocked; still try front camera without audio.
+                if (audio && !strict) {
                     return requestPreferredUserMedia(false);
                 }
                 return Promise.reject(new Error('getUserMedia failed for all constraints'));
@@ -2422,7 +2460,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     return tryNext(index + 1);
                 }
                 if (audio && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
-                    // Camera may still be allowed without mic.
+                    if (strict) {
+                        return Promise.reject(err);
+                    }
                     return requestPreferredUserMedia(false).catch(function() {
                         throw err;
                     });
@@ -2431,7 +2471,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             });
         };
 
-        return tryNext(0);
+        return tryNext(0).then(verifyBothTracks);
     }
 
     /**
@@ -2464,6 +2504,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             startUserAudioRecording(stream, attemptid);
             return stream;
         }).catch(function() {
+            // Mic may already be in use by the live proctoring iframe on phones.
             return null;
         });
     }
@@ -2745,8 +2786,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0) {
         let camera;
         ASK_AUDIO = Boolean(Number(enablerecordaudio) || Number(onlinestudent));
-        const requireaudiopermission = Boolean(Number(enablerecordaudio));
-        USE_AUDIO = requireaudiopermission;
+        // Mobile live: ProctorLink iframe owns camera/mic — parent track checks cause false alerts.
+        if (typeof ismobiledevice === 'function' && ismobiledevice() && Number(onlinestudent)) {
+            USE_AUDIO = false;
+        } else {
+            USE_AUDIO = ASK_AUDIO;
+        }
+        // Preflight (mainimage) always opens camera-only via Camera.startcamera(); ASK_AUDIO applies on attempt.
         var intervalSeconds = Number(setinterval);
         if (!intervalSeconds || intervalSeconds < 1) {
             intervalSeconds = 300;
@@ -2941,11 +2987,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             cmid: cmid,
                             attemptid: attemptid,
                             mainimage: mainimage,
-                            requireAudio: requireaudiopermission,
+                            requireAudio: ASK_AUDIO,
                             enableRecordAudio: Number(enablerecordaudio),
                             enableStudentVideo: enablestudentvideo
                         };
-                        startMobileLiveAudioRecording(attemptid, enablerecordaudio);
                     } else {
                         document.body.classList.remove('quizproctoring-phone');
                         attemptMediaResume = {
@@ -2953,7 +2998,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             cmid: cmid,
                             attemptid: attemptid,
                             mainimage: mainimage,
-                            requireAudio: requireaudiopermission,
+                            requireAudio: ASK_AUDIO,
                             enableRecordAudio: Number(enablerecordaudio),
                             enableStudentVideo: enablestudentvideo
                         };
@@ -2987,6 +3032,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 iframeReady = true;
                                 liveStudentIframeReady = true;
                                 tryRelayParentStreamToStudentIframe();
+                                if (ismobiledevice() && Number(enablerecordaudio)) {
+                                    window.setTimeout(function() {
+                                        startMobileLiveAudioRecording(attemptid, enablerecordaudio);
+                                    }, 1500);
+                                }
                             } else if (data.type === 'proctoring_image') {
                                 if (useParentLiveStream) {
                                     return;
@@ -3151,7 +3201,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     cmid: cmid,
                     attemptid: attemptid,
                     mainimage: mainimage,
-                    requireAudio: requireaudiopermission,
+                    requireAudio: ASK_AUDIO,
                     enableRecordAudio: enablerecordaudio,
                     enableStudentVideo: enablestudentvideo,
                     teacher: teacher,
@@ -3204,7 +3254,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     navigator.mozGetUserMedia ||
                     navigator.msGetUserMedia
                 );
-                void requestPreferredUserMedia(ASK_AUDIO)
+                void requestPreferredUserMedia(ASK_AUDIO, ASK_AUDIO)
                 .then(function(stream) {
                     localMediaStream = stream;
                     if (verifyduringattempt) {
@@ -3214,12 +3264,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         if (Number(enablerecordaudio)) {
                             if (stream.getAudioTracks().length) {
                                 startUserAudioRecording(stream, attemptid);
-                            } else {
-                                requestMicrophoneOnly().then(function(audiostream) {
-                                    startUserAudioRecording(audiostream, attemptid);
-                                }).catch(function() {
-                                    // Ignore — camera-only fallback already active.
-                                });
+                            } else if (ASK_AUDIO) {
+                                reportMediaDisabledOnce(
+                                    cmid, attemptid, mainimage, 'nocameradetected',
+                                    M.util.get_string('nocameradetectedm', 'quizaccess_quizproctoring', ''),
+                                    true
+                                );
                             }
                         }
                     }
@@ -3255,19 +3305,26 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     return stream;
                 })
                 .catch(function(error) {
-                    // Handle the case where permission is denied
                     if (verifyduringattempt) {
-                        var teacherroom = getTeacherroom();
-                        if (teacherroom !== 'teacher') {
-                            var camera = new Camera(cmid, mainimage, attemptid, quizid);
-                            camera.startcamera();
-                            if (localProctorImageInterval) {
-                                clearInterval(localProctorImageInterval);
-                            }
-                            localProctorImageInterval = setInterval(
-                                camera.proctoringimage.bind(camera),
-                                setinterval * 1000
+                        if (ASK_AUDIO) {
+                            reportMediaDisabledOnce(
+                                cmid, attemptid, mainimage, 'nocameradetected',
+                                M.util.get_string('nocameradetectedm', 'quizaccess_quizproctoring', ''),
+                                true
                             );
+                        } else {
+                            var teacherroom = getTeacherroom();
+                            if (teacherroom !== 'teacher') {
+                                var camera = new Camera(cmid, mainimage, attemptid, quizid);
+                                camera.startcamera();
+                                if (localProctorImageInterval) {
+                                    clearInterval(localProctorImageInterval);
+                                }
+                                localProctorImageInterval = setInterval(
+                                    camera.proctoringimage.bind(camera),
+                                    setinterval * 1000
+                                );
+                            }
                         }
                         bindTabSwitchListener(cmid, attemptid, mainimage);
                     }
@@ -4088,7 +4145,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
         };
     }
 
-    if (requireaudiopermission || liveProctoringParentActive) {
+    if (requireaudiopermission) {
         const audioTrack = stream.getAudioTracks()[0];
         if (audioTrack) {
             audioTrack.onended = function() {
@@ -4101,16 +4158,14 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 if (!hasLiveVideo) {
                     return;
                 }
-                if (liveProctoringParentActive) {
-                    reportOnlineProctoringMediaDisabled(cmid, attemptid, mainimage, true);
-                    return;
-                }
                 void reacquireOnlineProctoringWebcam(
                     cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state, vElement
                 );
             };
-        } else if (liveProctoringParentActive) {
-            reportOnlineProctoringMediaDisabled(cmid, attemptid, mainimage, true);
+        } else {
+            void reacquireOnlineProctoringWebcam(
+                cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state, vElement
+            );
         }
     }
 }
@@ -4147,7 +4202,7 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
             state.reacquiring = false;
             return null;
         }
-        return requestPreferredUserMedia(requireaudiopermission);
+        return requestPreferredUserMedia(requireaudiopermission, requireaudiopermission);
     }).then(function(stream) {
         state.reacquiring = false;
         if (!stream) {
@@ -4201,7 +4256,8 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
         return Promise.resolve(null);
     }
 
-    onlineWebcamSetupPromise = requestPreferredUserMedia(Boolean(requireaudiopermission))
+    const wantBoth = Boolean(requireaudiopermission);
+    onlineWebcamSetupPromise = requestPreferredUserMedia(wantBoth, wantBoth)
         .then((stream) => {
             localMediaStream = stream;
             vElement.srcObject = stream;
@@ -4234,67 +4290,9 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
         })
         .catch((err) => {
             onlineWebcamSetupPromise = null;
-            // If mic was requested and blocked, fall back to video-only so live proctoring continues.
-            if (requireaudiopermission && err &&
-                    (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' ||
-                     err.name === 'NotFoundError' || err.name === 'OverconstrainedError')) {
-                return requestPreferredUserMedia(false)
-                    .then((videostream) => {
-                        onlineWebcamSetupPromise = Promise.resolve(videostream);
-                        localMediaStream = videostream;
-                        vElement.srcObject = videostream;
-                        vElement.play();
-                        vElement.muted = true;
-                        vElement.setAttribute('playsinline', 'true');
-                        bindVideoDrag(vElement);
-                        const state = {
-                            reacquiring: false,
-                            reacquireAttempts: 0,
-                        };
-                        bindOnlineProctoringTrackHandlers(
-                            videostream, vElement, cmid, attemptid, mainimage, false, false, state
-                        );
-                        if (EyeTracking.isActive()) {
-                            EyeTracking.start(cmid, attemptid, mainimage, vElement, cElement);
-                        }
-                        $('.student-iframe-container').css({display: 'none'});
-                        if (objectDetectionEnabled) {
-                            startObjectDetectionOnElements(cmid, attemptid, mainimage, vElement, cElement);
-                        }
-                        return videostream;
-                    })
-                    .catch((videoerr) => {
-                        if (videoerr.name === 'NotAllowedError' || videoerr.name === 'PermissionDeniedError') {
-                            $('.student-iframe-container').css({display: 'none'});
-                            $.ajax({
-                                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-                                method: 'POST',
-                                data: {
-                                    cmid: cmid,
-                                    attemptid: attemptid,
-                                    mainimage: mainimage,
-                                },
-                                success: function(response) {
-                                    if (response && response.errorcode) {
-                                        const warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
-                                        const leftwarnings = Math.max(warningsl - 1, 0);
-                                        localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
-                                        trackWarningAndMaybeQueueEmail(cmid, attemptid);
-                                        $(document).trigger('popup', response.error);
-                                    } else if (response.redirect && response.url) {
-                                        window.onbeforeunload = null;
-                                        $(document).trigger('popup', response.msg);
-                                        setTimeout(function() {
-                                            navigateTop(response.url);
-                                        }, 3000);
-                                    }
-                                }
-                            });
-                        }
-                        throw videoerr;
-                    });
-            }
-            if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+            if (wantBoth) {
+                reportOnlineProctoringMediaDisabled(cmid, attemptid, mainimage, true);
+            } else if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
                 $('.student-iframe-container').css({display: 'none'});
                 $.ajax({
                     url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
