@@ -58,10 +58,12 @@ $sql = "SELECT
     COUNT(CASE WHEN p.status = 'nofacedetected' THEN 1 END) AS noface_count,
     COUNT(CASE WHEN p.status = 'minimizedetected' THEN 1 END) AS minimize_count,
     COUNT(CASE WHEN p.status = 'multifacesdetected' THEN 1 END) AS multifacesdetected,
+    COUNT(CASE WHEN p.status = 'facesnotmatched' THEN 1 END) AS facesnotmatched,
     COUNT(CASE WHEN p.status IN ('nocameradetected', 'nocameradisabled') THEN 1 END) AS nocameradetected,
     COUNT(CASE WHEN p.status = 'eyesnotopened' THEN 1 END) AS eyesnotopened,
     COUNT(CASE WHEN p.status IN ('minimizedetected', 'multifacesdetected',
-    'nofacedetected', 'nocameradetected', 'nocameradisabled', 'eyesnotopened') THEN 1 END) AS totalwarnings
+    'nofacedetected', 'nocameradetected', 'nocameradisabled', 'eyesnotopened',
+    'facesnotmatched') THEN 1 END) AS totalwarnings
 FROM {user} u
 JOIN {quizaccess_main_proctor} mp
     ON mp.userid = u.id AND mp.quizid = :quizid1 AND mp.deleted = 0
@@ -91,6 +93,7 @@ fputcsv($handle, [
     get_string('csvheader_noface', 'quizaccess_quizproctoring'),
     get_string('csvheader_noeye', 'quizaccess_quizproctoring'),
     get_string('csvheader_multiface', 'quizaccess_quizproctoring'),
+    get_string('csvheader_facemismatch', 'quizaccess_quizproctoring'),
     get_string('csvheader_totalwarnings', 'quizaccess_quizproctoring'),
     get_string('deviceinfo', 'quizaccess_quizproctoring'),
     get_string('csvheader_starttime', 'quizaccess_quizproctoring'),
@@ -121,6 +124,7 @@ foreach ($records as $r) {
         $r->noface_count,
         $r->eyesnotopened,
         $r->multifacesdetected,
+        $r->facesnotmatched,
         $r->totalwarnings,
         $r->deviceinfo,
         $timestart,
