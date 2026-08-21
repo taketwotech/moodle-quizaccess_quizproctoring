@@ -32,6 +32,7 @@ $quizid = required_param('quizid', PARAM_INT);
 $course = required_param('course', PARAM_RAW);
 $quizname = required_param('quizname', PARAM_RAW);
 $quizopen = required_param('quizopen', PARAM_INT);
+$groupid = optional_param('groupid', 0, PARAM_INT);
 
 $debug = optional_param('debug', 0, PARAM_INT);
 $context = context_module::instance($cmid);
@@ -43,6 +44,21 @@ if (!empty($USER->lang)) {
     if ($curlang !== $USER->lang) {
         // Temporarily switch to user's language.
         $SESSION->forcelang = $USER->lang;
+    }
+}
+
+$groupjoin = '';
+$params = [
+    'quizid1' => $quizid,
+    'quizid2' => $quizid,
+];
+
+if ($groupid > 0) {
+    $cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
+    $group = $DB->get_record('groups', ['id' => $groupid, 'courseid' => $cm->course]);
+    if ($group) {
+        $groupjoin = " JOIN {groups_members} gm ON gm.userid = u.id AND gm.groupid = :groupid ";
+        $params['groupid'] = $groupid;
     }
 }
 
@@ -61,16 +77,13 @@ $sql = "SELECT
 FROM {user} u
 JOIN {quizaccess_main_proctor} mp
     ON mp.userid = u.id AND mp.quizid = :quizid1 AND mp.deleted = 0
+$groupjoin
 LEFT JOIN {quizaccess_proctor_data} p
     ON p.userid = u.id AND p.quizid = :quizid2 AND p.deleted = 0
      AND mp.attemptid= p.attemptid
 WHERE mp.userimg IS NOT NULL AND mp.userimg != '' AND p.image_status != 'M'
 GROUP BY mp.attemptid, u.id, u.firstname, u.lastname, u.username, mp.deviceinfo
 ORDER BY totalwarnings DESC";
-$params = [
-    'quizid1' => $quizid,
-    'quizid2' => $quizid,
-];
 $records = $DB->get_records_sql($sql, $params);
 if ($debug) {
     header('Content-Type: application/json');

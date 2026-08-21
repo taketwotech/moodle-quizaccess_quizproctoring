@@ -32,6 +32,7 @@ $quizid = optional_param('quizid', '', PARAM_INT);
 $deleteuserid = optional_param('delete', '', PARAM_INT);
 $deleteaudio = optional_param('deleteaudio', '', PARAM_INT);
 $all = optional_param('all', false, PARAM_BOOL);
+$groupid = optional_param('groupid', 0, PARAM_INT);
 
 $context = context_module::instance($cmid, MUST_EXIST);
 if (class_exists('\mod_quiz\quiz_settings')) {
@@ -73,6 +74,13 @@ $proctoringimageshow = 1;
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
 $pendingcount = quizaccess_quizproctoring_count_pending_images($quizid);
 $reprocessurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/ajax_reprocess.php');
+
+// Course groups for filter (0 = all participants).
+$allowedgroups = groups_get_all_groups($course->id);
+if ($groupid && empty($allowedgroups[$groupid])) {
+    $groupid = 0;
+}
+
 $PAGE->requires->js_init_code("
     var proctoringReportTable = null;
     $(document).ready(function() {
@@ -91,6 +99,7 @@ $PAGE->requires->js_init_code("
                     d.courseid = {$course->id};
                     d.proctoringimageshow = {$proctoringimageshow};
                     d.enableaudio = " . ($enableaudio ? 1 : 0) . ";
+                    d.groupid = $('#groupid').length ? $('#groupid').val() : 0;
                 }
             },
             columns: [
@@ -109,7 +118,15 @@ $PAGE->requires->js_init_code("
             order: [[0, 'asc']],
             responsive: true
         });
+
+        $('#groupid').on('change', function() {
+            proctoringReportTable.ajax.reload();
+        });
     });
+
+    function getSelectedGroupId() {
+        return $('#groupid').length ? $('#groupid').val() : 0;
+    }
 
     $('#exportpdf').on('click', function() {
         const button = $(this);
@@ -123,6 +140,7 @@ $PAGE->requires->js_init_code("
                 course: " . json_encode($course->shortname) . ",
                 quizname: " . json_encode($quiz->name) . ",
                 quizopen: {$quiz->timeopen},
+                groupid: getSelectedGroupId()
             },
             success: function(response) {
                 try {
@@ -177,6 +195,7 @@ $PAGE->requires->js_init_code("
             data: {
                 cmid: {$cmid},
                 quizid: {$quizid},
+                groupid: getSelectedGroupId()
             },
             success: function(response) {
                 try {
@@ -345,6 +364,19 @@ if ($pendingcount > 0) {
         get_string('reprocessimages', 'quizaccess_quizproctoring') . ' (' . $pendingcount . ')</button>';
 }
 echo '</div>';
+if (!empty($allowedgroups)) {
+    echo '<div class="mb-2">';
+    echo html_writer::label(get_string('filterbygroup', 'quizaccess_quizproctoring'), 'groupid', false, ['class' => 'mr-2']);
+    $groupoptions = [0 => get_string('allparticipants')];
+    foreach ($allowedgroups as $group) {
+        $groupoptions[$group->id] = format_string($group->name);
+    }
+    echo html_writer::select($groupoptions, 'groupid', $groupid, false, [
+        'id' => 'groupid',
+        'class' => 'custom-select',
+    ]);
+    echo '</div>';
+}
 if ($pendingcount > 0) {
     echo '<p class="pending-images-note report-pending-images-note">' .
         get_string('reprocessimages_note', 'quizaccess_quizproctoring') . '</p>';

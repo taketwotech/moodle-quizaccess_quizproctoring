@@ -119,6 +119,7 @@ $string['facemaskdetected'] = 'Yüzünüzü kapatmayın. {$a}';
 $string['facesnotmatched'] = 'Mevcut görüntünüz ilk görüntüyle eşleşmiyor. {$a}';
 $string['fiftenminutes'] = '15 dakika';
 $string['fiftenseconds'] = '15 saniye';
+$string['filterbygroup'] = 'Gruba göre filtrele';
 $string['fiveminutes'] = '5 dakika';
 $string['fiveseconds'] = '5 saniye';
 $string['fourminutes'] = '4 dakika';

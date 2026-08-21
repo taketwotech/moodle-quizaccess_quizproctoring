@@ -119,6 +119,7 @@ $string['facemaskdetected'] = 'Do not cover your face. {$a}';
 $string['facesnotmatched'] = 'Your current image is different from the initial image. {$a}';
 $string['fiftenminutes'] = '15 minutes';
 $string['fiftenseconds'] = '15 seconds';
+$string['filterbygroup'] = 'Filter by group';
 $string['fiveminutes'] = '5 minutes';
 $string['fiveseconds'] = '5 seconds';
 $string['fourminutes'] = '4 minutes';

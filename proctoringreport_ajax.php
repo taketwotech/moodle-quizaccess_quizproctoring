@@ -32,6 +32,7 @@ $quizid = required_param('quizid', PARAM_INT);
 $courseid = required_param('courseid', PARAM_INT);
 $proctoringimageshow = optional_param('proctoringimageshow', 1, PARAM_INT);
 $enableaudio = optional_param('enableaudio', 0, PARAM_INT);
+$groupid = optional_param('groupid', 0, PARAM_INT);
 
 require_login();
 $context = context_module::instance($cmid);
@@ -94,6 +95,16 @@ if (!empty($_POST['order'][0]['column']) && isset($_POST['order'][0]['dir'])) {
 
 $where = "mp.quizid = :quizid AND mp.deleted = 0";
 $params = ['quizid' => $quizid];
+$groupjoin = '';
+
+if ($groupid > 0) {
+    // Ensure the group belongs to this course.
+    $group = $DB->get_record('groups', ['id' => $groupid, 'courseid' => $courseid]);
+    if ($group) {
+        $groupjoin = " JOIN {groups_members} gm ON gm.userid = u.id AND gm.groupid = :groupid ";
+        $params['groupid'] = $groupid;
+    }
+}
 
 if (!empty($searchvalue)) {
     $where .= " AND (
@@ -111,6 +122,7 @@ if (!empty($searchvalue)) {
 $totalsql = "SELECT COUNT(DISTINCT u.id)
              FROM {user} u
              JOIN {quizaccess_main_proctor} mp ON mp.userid = u.id
+             $groupjoin
              WHERE $where";
 $recordstotal = $DB->count_records_sql($totalsql, $params);
 
@@ -140,6 +152,7 @@ $sql = "
         ) AS warnings
     FROM {user} u
     JOIN {quizaccess_main_proctor} mp ON mp.userid = u.id
+    $groupjoin
     WHERE $where
     GROUP BY u.id, u.username, u.firstname, u.lastname, u.email, mp.quizid
     ORDER BY $ordercolumn $orderdir
