@@ -304,7 +304,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             );
                         }
                     }
-                    if (cameraInstance.attemptid) {
+                    if (cameraInstance.attemptid &&
+                            videoElement.classList.contains('quizaccess_quizproctoring-video') &&
+                            !isPreflightCaptureVideo(videoElement)) {
                         bindVideoDrag(videoElement);
                     }
                     takePictureButton.prop('disabled', false);
@@ -2649,7 +2651,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             return;
         }
         configureLivePreviewVideo(videoEl);
-        ensureAttemptVideoWrap(videoEl);
+        if (videoEl.classList && videoEl.classList.contains('quizaccess_quizproctoring-video') &&
+                !isPreflightCaptureVideo(videoEl)) {
+            ensureAttemptVideoWrap(videoEl);
+        } else {
+            unwrapAttemptVideoIfNeeded(videoEl);
+        }
         videoEl.srcObject = stream;
         var playVideo = function() {
             var playPromise = videoEl.play();
@@ -2693,6 +2700,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         videoEl.setAttribute('webkit-playsinline', 'true');
         videoEl.setAttribute('autoplay', 'autoplay');
         videoEl.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback noplaybackrate');
+        videoEl.setAttribute('disablepictureinpicture', '');
         videoEl.removeAttribute('controls');
         if (videoEl.controlsList && typeof videoEl.controlsList.add === 'function') {
             try {
@@ -2704,6 +2712,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             }
         }
         keepLivePreviewPlaying(videoEl);
+        blockLivePreviewFullscreen(videoEl);
     }
 
     /**
@@ -2748,6 +2757,88 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Firefox Mac treats the webcam as a player (double-click / Full Screen).
+     * Keep the preview at the fixed size and exit fullscreen if it is requested.
+     *
+     * @param {HTMLVideoElement} videoEl
+     * @return {void}
+     */
+    function blockLivePreviewFullscreen(videoEl) {
+        if (!videoEl) {
+            return;
+        }
+        var wrap = videoEl.parentElement && videoEl.parentElement.classList.contains('proctorlink-video-wrap') ?
+            videoEl.parentElement : videoEl;
+        if (wrap.dataset.proctorlinkNoFullscreen === '1') {
+            return;
+        }
+        wrap.dataset.proctorlinkNoFullscreen = '1';
+        var exitFullscreen = function() {
+            var fs = document.fullscreenElement || document.mozFullScreenElement ||
+                document.webkitFullscreenElement;
+            if (fs !== videoEl && fs !== wrap && !(wrap.contains && wrap.contains(fs))) {
+                return;
+            }
+            var exit = document.exitFullscreen || document.mozCancelFullScreen ||
+                document.webkitExitFullscreen;
+            if (exit) {
+                try {
+                    exit.call(document);
+                } catch (e) {
+                    // Ignore.
+                }
+            }
+        };
+        document.addEventListener('fullscreenchange', exitFullscreen);
+        document.addEventListener('mozfullscreenchange', exitFullscreen);
+        document.addEventListener('webkitfullscreenchange', exitFullscreen);
+        var block = function(event) {
+            if (event.cancelable) {
+                event.preventDefault();
+            }
+            event.stopPropagation();
+            exitFullscreen();
+        };
+        wrap.addEventListener('dblclick', block, true);
+        videoEl.addEventListener('dblclick', block, true);
+        wrap.addEventListener('webkitbeginfullscreen', block, true);
+        videoEl.addEventListener('webkitbeginfullscreen', block, true);
+    }
+
+    /**
+     * True when this <video> belongs to the preflight take-picture dialogue.
+     *
+     * @param {HTMLElement} videoEl
+     * @return {boolean}
+     */
+    function isPreflightCaptureVideo(videoEl) {
+        if (!videoEl || !videoEl.closest) {
+            return false;
+        }
+        return Boolean(videoEl.closest('.mod_quiz_preflight_popup, .moodle-dialogue, .videohtml'));
+    }
+
+    /**
+     * Undo overlay wrapping if the capture dialogue video was moved to the corner.
+     *
+     * @param {HTMLVideoElement} videoEl
+     * @return {void}
+     */
+    function unwrapAttemptVideoIfNeeded(videoEl) {
+        if (!videoEl || !videoEl.parentElement) {
+            return;
+        }
+        var parent = videoEl.parentElement;
+        if (!parent.classList.contains('proctorlink-video-wrap')) {
+            return;
+        }
+        if (parent.parentNode) {
+            parent.parentNode.insertBefore(videoEl, parent);
+        }
+        parent.remove();
+    }
+
+    /**
      * Put the webcam inside a wrapper so hover never hits the <video> (Safari pause glyph).
      *
      * @param {HTMLVideoElement} videoEl
@@ -2757,7 +2848,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         if (!videoEl) {
             return null;
         }
+        if (isPreflightCaptureVideo(videoEl) ||
+                !(videoEl.classList && videoEl.classList.contains('quizaccess_quizproctoring-video'))) {
+            unwrapAttemptVideoIfNeeded(videoEl);
+            return videoEl;
+        }
         if (videoEl.parentElement && videoEl.parentElement.classList.contains('proctorlink-video-wrap')) {
+            blockLivePreviewFullscreen(videoEl);
             return videoEl.parentElement;
         }
         var wrap = document.createElement('div');
@@ -2768,6 +2865,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             document.body.appendChild(wrap);
         }
         wrap.appendChild(videoEl);
+        blockLivePreviewFullscreen(videoEl);
         return wrap;
     }
 
@@ -4276,6 +4374,10 @@ function registerVideoPositionSave() {
  */
 function bindVideoDrag(element) {
     if (!element) {
+        return;
+    }
+    if (element.tagName === 'VIDEO' && isPreflightCaptureVideo(element)) {
+        unwrapAttemptVideoIfNeeded(element);
         return;
     }
     var dragEl = element;

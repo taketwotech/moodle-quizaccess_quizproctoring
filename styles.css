@@ -13,8 +13,6 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: grab;
-    /* stylelint-disable-next-line declaration-no-important */
-    pointer-events: auto !important;
     touch-action: none;
     user-select: none;
     transition: none;
@@ -27,8 +25,12 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     right: 0;
     left: auto;
     z-index: 9999999;
-    width: 240px;
-    height: 180px;
+    /* stylelint-disable declaration-no-important */
+    width: 240px !important;
+    height: 180px !important;
+    max-width: 240px !important;
+    max-height: 180px !important;
+    /* stylelint-enable declaration-no-important */
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -48,7 +50,11 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
 }
 
 .proctorlink-video-wrap video.quizaccess_quizproctoring-video,
-.proctorlink-video-wrap #video {
+.proctorlink-video-wrap #video,
+#page-mod-quiz-attempt .proctorlink-video-wrap video.quizaccess_quizproctoring-video,
+#page-mod-quiz-attempt .proctorlink-video-wrap #video,
+body.proctorlink-attempt-shell .proctorlink-video-wrap video.quizaccess_quizproctoring-video,
+body.proctorlink-attempt-shell .proctorlink-video-wrap #video {
     /* stylelint-disable declaration-no-important */
     position: static !important;
     left: auto !important;
@@ -64,6 +70,22 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: inherit;
+}
+
+video.quizaccess_quizproctoring-video:fullscreen,
+video.quizaccess_quizproctoring-video:-moz-full-screen,
+video.quizaccess_quizproctoring-video:-webkit-full-screen,
+.proctorlink-video-wrap:fullscreen,
+.proctorlink-video-wrap:-moz-full-screen,
+.proctorlink-video-wrap:-webkit-full-screen,
+#video:fullscreen,
+#video:-moz-full-screen {
+    /* stylelint-disable declaration-no-important */
+    width: 240px !important;
+    height: 180px !important;
+    max-width: 240px !important;
+    max-height: 180px !important;
+    /* stylelint-enable declaration-no-important */
 }
 
 /* Safari draws native play/pause chrome on hover even without controls. */
@@ -101,8 +123,39 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     height: 0;
 }
 
-.moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video {
-    pointer-events: none;
+.moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
+.mod_quiz_preflight_popup #video,
+.videohtml #video {
+    /* stylelint-disable declaration-no-important */
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    bottom: auto !important;
+    right: auto !important;
+    width: 320px !important;
+    height: 240px !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    pointer-events: none !important;
+    /* stylelint-enable declaration-no-important */
+    object-fit: cover;
+}
+
+.moodle-dialogue-base .mod_quiz_preflight_popup .proctorlink-video-wrap,
+.mod_quiz_preflight_popup .proctorlink-video-wrap,
+.videohtml .proctorlink-video-wrap {
+    /* stylelint-disable declaration-no-important */
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    bottom: auto !important;
+    right: auto !important;
+    left: auto !important;
+    top: auto !important;
+    overflow: visible !important;
+    /* stylelint-enable declaration-no-important */
 }
 
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-dragging,
@@ -856,9 +909,14 @@ body.proctorlink-attempt-shell .proctorlink-video-wrap {
     right: 0;
     left: auto;
     z-index: 9999999;
-    width: 240px;
-    height: 180px;
+    /* stylelint-disable declaration-no-important */
+    width: 240px !important;
+    height: 180px !important;
+    max-width: 240px !important;
+    max-height: 180px !important;
+    /* stylelint-enable declaration-no-important */
     cursor: grab;
+    overflow: hidden;
 }
 
 body.proctorlink-attempt-shell .proctorlink-video-wrap video.quizaccess_quizproctoring-video,
