@@ -278,6 +278,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 $usergroup,
                 $detectionval,
                 $warningemailthreshold,
+                (int) $proctoringdata->storeallimages,
             ]
         );
         $PAGE->requires->strings_for_js(

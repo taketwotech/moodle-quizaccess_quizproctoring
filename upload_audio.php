@@ -33,11 +33,40 @@ global $USER, $DB;
 $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
 
-$DB->get_record('quiz_attempts', [
+$proctorsettings = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+if (empty($proctorsettings) || empty($proctorsettings->enablerecordaudio)) {
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Audio recording is not enabled',
+    ]);
+    exit;
+}
+
+$attempt = $DB->get_record('quiz_attempts', [
     'id' => $attemptid,
     'userid' => $USER->id,
     'quiz' => $quizid,
 ], '*', MUST_EXIST);
+
+$allowedstates = [\mod_quiz\quiz_attempt::IN_PROGRESS, \mod_quiz\quiz_attempt::FINISHED];
+if (!in_array($attempt->state, $allowedstates, true)) {
+    echo json_encode([
+        'status' => 'error',
+        'message' => 'Attempt is not open for uploads',
+    ]);
+    exit;
+}
+if ($attempt->state === \mod_quiz\quiz_attempt::FINISHED) {
+    $grace = 5 * MINSECS;
+    $finishedat = max((int) $attempt->timefinish, (int) $attempt->timemodified);
+    if ($finishedat > 0 && (time() - $finishedat) > $grace) {
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Attempt upload window has closed',
+        ]);
+        exit;
+    }
+}
 
 $dest = $CFG->dataroot . '/quizproctoring/audio/';
 check_dir_exists($dest, true, true);

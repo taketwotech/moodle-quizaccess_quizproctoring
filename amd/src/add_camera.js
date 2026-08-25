@@ -242,10 +242,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         takePictureButton.prop('disabled', true);
         const cameraInstance = this;
         const wantAudio = !cameraInstance.mainimage && ASK_AUDIO;
+        const requireAudio = wantAudio && USE_AUDIO;
         beginMediaAcquire(cameraInstance.cmid, cameraInstance.attemptid, cameraInstance.mainimage, wantAudio);
         const mediaPromise = existingStream ?
             Promise.resolve(existingStream) :
-            requestPreferredUserMediaWithRetry(wantAudio, wantAudio);
+            requestPreferredUserMediaWithRetry(wantAudio, requireAudio);
         return mediaPromise
             .then(function(stream) {
                 endMediaAcquire();
@@ -458,12 +459,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 ismobiledevice() && document.body.classList.contains('quizproctoring-phone')) {
             return;
         }
-        const hasLiveVideoTrack = localMediaStream &&
-            localMediaStream.getVideoTracks &&
-            localMediaStream.getVideoTracks().some((track) => track.readyState === 'live');
-        const hasLiveAudioTrack = localMediaStream &&
-            localMediaStream.getAudioTracks &&
-            localMediaStream.getAudioTracks().some((track) => track.readyState === 'live');
+        const hasLiveVideoTrack = mediaStreamHasLiveVideo(localMediaStream);
+        const hasLiveAudioTrack = mediaStreamHasLiveAudio(localMediaStream);
         if (hasLiveVideoTrack && (!USE_AUDIO || hasLiveAudioTrack)) {
             clearMediaDisabledAlertState();
         }
@@ -867,6 +864,47 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             // Ignore.
         }
         return false;
+    }
+
+    /**
+     * @param {MediaStream|null} stream
+     * @return {boolean}
+     */
+    function mediaStreamHasLiveVideo(stream) {
+        return !!(stream && typeof stream.getVideoTracks === 'function' &&
+            stream.getVideoTracks().some(function(track) {
+                return track && track.readyState === 'live';
+            }));
+    }
+
+    /**
+     * @param {MediaStream|null} stream
+     * @return {boolean}
+     */
+    function mediaStreamHasLiveAudio(stream) {
+        return !!(stream && typeof stream.getAudioTracks === 'function' &&
+            stream.getAudioTracks().some(function(track) {
+                return track && track.readyState === 'live';
+            }));
+    }
+
+    /**
+     * True while the attempt is in working mode: not on summary/view,
+     * camera is live, and microphone is live when audio recording is enabled.
+     *
+     * @return {boolean}
+     */
+    function isBrowserCaptureWorking() {
+        if (shouldSuppressMediaAlerts() || quizTerminationInProgress || mediaAcquireInProgress) {
+            return false;
+        }
+        if (!mediaStreamHasLiveVideo(localMediaStream)) {
+            return false;
+        }
+        if (USE_AUDIO && !mediaStreamHasLiveAudio(localMediaStream)) {
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -2754,6 +2792,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 clearInterval(localProctorImageInterval);
             }
             var tick = function() {
+                if (!isBrowserCaptureWorking()) {
+                    return;
+                }
                 if (allowCapture && !allowCapture()) {
                     return;
                 }
@@ -2916,13 +2957,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         teacher, quizid, enableeyecheckreal, studenthexstring,
         onlinestudent = 0, securewindow = null, userfullname,
         enablestudentvideo = 1, enablerecordaudio = 0, enableobjectdetect = 1, setinterval = 300,
-        warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0) {
+        warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
+        storeallimages = 0) {
         let camera;
+        // Ask for the mic when recording is on, or live proctoring needs it for the teacher.
+        // Image capture only requires a live mic when audio recording is enabled.
         ASK_AUDIO = Boolean(Number(enablerecordaudio) || Number(onlinestudent));
+        USE_AUDIO = Boolean(Number(enablerecordaudio));
         if (typeof ismobiledevice === 'function' && ismobiledevice() && Number(onlinestudent)) {
-            USE_AUDIO = false;
-        } else {
-            USE_AUDIO = ASK_AUDIO;
+            ASK_AUDIO = Boolean(Number(enablerecordaudio));
+            USE_AUDIO = Boolean(Number(enablerecordaudio));
         }
         var intervalSeconds = Number(setinterval);
         if (!intervalSeconds || intervalSeconds < 1) {
@@ -2943,7 +2987,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 cmid, false, true, attemptid, teacher, quizid, enableeyecheckreal,
                 studenthexstring, onlinestudent, securewindow, userfullname,
                 enablestudentvideo, enablerecordaudio, enableobjectdetect, setinterval,
-                warnings, userid, usergroup, detectionval, warningEmailThreshold
+                warnings, userid, usergroup, detectionval, warningEmailThreshold, storeallimages
             ]);
             $('.quizstartbuttondiv [type=submit]').on('click', function() {
                 resetVideoPositionToDefault();
@@ -3115,7 +3159,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             mainimage: mainimage,
                             requireAudio: ASK_AUDIO,
                             enableRecordAudio: Number(enablerecordaudio),
-                            enableStudentVideo: enablestudentvideo
+                            enableStudentVideo: enablestudentvideo,
+                            storeallimages: Number(storeallimages),
+                            setinterval: setinterval
                         };
                     } else {
                         document.body.classList.remove('quizproctoring-phone');
@@ -3126,7 +3172,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             mainimage: mainimage,
                             requireAudio: ASK_AUDIO,
                             enableRecordAudio: Number(enablerecordaudio),
-                            enableStudentVideo: enablestudentvideo
+                            enableStudentVideo: enablestudentvideo,
+                            storeallimages: Number(storeallimages),
+                            setinterval: setinterval
                         };
                     }
 
@@ -3145,7 +3193,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                     liveProctorPollingResume();
                                 } else if (camera) {
                                     scheduleLocalProctorImageCapture(camera, setinterval, function() {
-                                        return document.visibilityState !== 'hidden';
+                                        return document.visibilityState !== 'hidden' &&
+                                            isBrowserCaptureWorking();
                                     });
                                 }
                             }, 0);
@@ -3235,28 +3284,57 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                     },
                                 });
                             } else if (data.type === 'terminate-quiz') {
-                                $.ajax({
-                                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
-                                    method: 'POST',
-                                    data: {
-                                        quizid: quizid,
-                                        userid: userid,
-                                        attemptid: attemptid,
-                                        quizsubmit: 1
-                                    },
-                                    success: function(response) {
-                                        if (response && response.errorcode) {
-                                            $(document).trigger('popup', response.error);
-                                        } else {
-                                            if (response.success) {
-                                                window.onbeforeunload = null;
+                                if (quizTerminationInProgress) {
+                                    return;
+                                }
+                                quizTerminationInProgress = true;
+                                window.onbeforeunload = null;
+                                if (attemptid) {
+                                    syncProctorlinkAttemptAudioOwner(attemptid);
+                                }
+                                var teacherSubmitStarted = false;
+                                var submitTeacherTerminatedQuiz = function() {
+                                    if (teacherSubmitStarted) {
+                                        return;
+                                    }
+                                    teacherSubmitStarted = true;
+                                    window.clearTimeout(flushTimer);
+                                    stopAttemptMediaTracks();
+                                    $.ajax({
+                                        url: M.cfg.wwwroot +
+                                            '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
+                                        method: 'POST',
+                                        data: {
+                                            quizid: quizid,
+                                            userid: userid,
+                                            attemptid: attemptid,
+                                            quizsubmit: 1
+                                        },
+                                        success: function(response) {
+                                            if (response && response.errorcode) {
+                                                quizTerminationInProgress = false;
+                                                $(document).trigger('popup', response.error);
+                                            } else if (response && response.success) {
                                                 $(document).trigger('popup', response.msg);
                                                 setTimeout(function() {
                                                     navigateTop(response.url);
                                                 }, 3000);
+                                            } else {
+                                                quizTerminationInProgress = false;
                                             }
+                                        },
+                                        error: function() {
+                                            quizTerminationInProgress = false;
                                         }
-                                    },
+                                    });
+                                };
+                                var flushTimer = window.setTimeout(function() {
+                                    submitTeacherTerminatedQuiz();
+                                }, 8000);
+                                flushProctorlinkAudioUpload(true).then(function() {
+                                    submitTeacherTerminatedQuiz();
+                                }).catch(function() {
+                                    submitTeacherTerminatedQuiz();
                                 });
                             }
                         }
@@ -3269,7 +3347,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         if (useParentLiveStream) {
                             if (!localProctorImageInterval && camera) {
                                 scheduleLocalProctorImageCapture(camera, setinterval, function() {
-                                    return document.visibilityState !== 'hidden';
+                                    return document.visibilityState !== 'hidden' &&
+                                        isBrowserCaptureWorking();
                                 });
                             }
                             tryRelayParentStreamToStudentIframe();
@@ -3341,7 +3420,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     teacher: teacher,
                     setinterval: setinterval,
                     quizid: quizid,
-                    verifyduringattempt: verifyduringattempt
+                    verifyduringattempt: verifyduringattempt,
+                    storeallimages: Number(storeallimages)
                 };
                 setupLocalMedia(cmid, mainimage, verifyduringattempt, attemptid,
                     teacher, enablestudentvideo, enablerecordaudio, setinterval,
@@ -3374,6 +3454,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         teacher, enablestudentvideo, enablerecordaudio,
         setinterval, quizid, callback) {
         require(['core/ajax'], function() {
+            if (shouldSuppressMediaAlerts() || quizTerminationInProgress) {
+                if (callback) {
+                    callback();
+                }
+                return;
+            }
             if (localMediaStream !== null) {
                 if (callback) {
                     callback();
@@ -3389,18 +3475,30 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     navigator.msGetUserMedia
                 );
                 beginMediaAcquire(cmid, attemptid, mainimage, ASK_AUDIO);
-                void requestPreferredUserMediaWithRetry(ASK_AUDIO, ASK_AUDIO)
+                void requestPreferredUserMediaWithRetry(ASK_AUDIO, USE_AUDIO)
                 .then(function(stream) {
                     endMediaAcquire();
+                    if (shouldSuppressMediaAlerts() || quizTerminationInProgress) {
+                        if (stream && stream.getTracks) {
+                            stream.getTracks().forEach(function(track) {
+                                try {
+                                    track.stop();
+                                } catch (e) {
+                                    // Ignore.
+                                }
+                            });
+                        }
+                        return null;
+                    }
                     localMediaStream = stream;
                     if (verifyduringattempt) {
                         $('<canvas>').attr({id: 'canvas', width: '280',
                             height: '240', 'style': 'display: none;'}).appendTo('body');
                         appendAttemptVideo(enablestudentvideo);
                         if (Number(enablerecordaudio)) {
-                            if (stream.getAudioTracks().length) {
+                            if (mediaStreamHasLiveAudio(stream)) {
                                 startUserAudioRecording(stream, attemptid);
-                            } else if (ASK_AUDIO) {
+                            } else if (USE_AUDIO) {
                                 reportMediaDisabledOnce(
                                     cmid, attemptid, mainimage, 'nocameradetected',
                                     M.util.get_string('nocameradetectedm', 'quizaccess_quizproctoring', ''),
@@ -3433,15 +3531,15 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     }
 
                     scheduleLocalProctorImageCapture(camera, setinterval, function() {
-                        return allowproctoring;
+                        return allowproctoring && isBrowserCaptureWorking();
                     });
 
                     return stream;
                 })
                 .catch(function() {
                     endMediaAcquire();
-                    if (verifyduringattempt) {
-                        if (ASK_AUDIO) {
+                    if (verifyduringattempt && !shouldSuppressMediaAlerts()) {
+                        if (USE_AUDIO) {
                             reportMediaDisabledOnce(
                                 cmid, attemptid, mainimage, 'nocameradetected',
                                 M.util.get_string('nocameradetectedm', 'quizaccess_quizproctoring', ''),
@@ -3452,13 +3550,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             if (teacherroom !== 'teacher') {
                                 var camera = new Camera(cmid, mainimage, attemptid, quizid);
                                 camera.startcamera();
-                                if (localProctorImageInterval) {
-                                    clearInterval(localProctorImageInterval);
-                                }
-                                localProctorImageInterval = setInterval(
-                                    camera.proctoringimage.bind(camera),
-                                    setinterval * 1000
-                                );
+                                scheduleLocalProctorImageCapture(camera, setinterval, function() {
+                                    return isBrowserCaptureWorking();
+                                });
                             }
                         }
                         bindTabSwitchListener(cmid, attemptid, mainimage);
@@ -3572,9 +3666,21 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * @return {Promise}
      */
     function flushProctorlinkAudioUpload(keepalive) {
-        if (typeof window.proctorlinkFlushAudioUpload === 'function') {
+        var flushFn = null;
+        try {
+            if (typeof window.proctorlinkFlushAudioUpload === 'function') {
+                flushFn = window.proctorlinkFlushAudioUpload;
+            } else if (window.parent && window.parent !== window &&
+                    typeof window.parent.proctorlinkFlushAudioUpload === 'function') {
+                flushFn = window.parent.proctorlinkFlushAudioUpload.bind(window.parent);
+            }
+        } catch (e) {
+            flushFn = typeof window.proctorlinkFlushAudioUpload === 'function'
+                ? window.proctorlinkFlushAudioUpload : null;
+        }
+        if (typeof flushFn === 'function') {
             try {
-                var result = window.proctorlinkFlushAudioUpload(!!keepalive);
+                var result = flushFn(!!keepalive);
                 if (result && typeof result.then === 'function') {
                     return result.catch(function() {
                         return null;
@@ -3585,6 +3691,42 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             }
         }
         return Promise.resolve(null);
+    }
+
+    /**
+     * Stop camera/mic after a final audio flush so no new clips start.
+     *
+     * @return {void}
+     */
+    function stopAttemptMediaTracks() {
+        try {
+            EyeTracking.stop(false);
+        } catch (e) {
+            // Ignore.
+        }
+        if (localProctorImageInterval) {
+            clearInterval(localProctorImageInterval);
+            localProctorImageInterval = null;
+        }
+        if (liveProctorImageInterval) {
+            clearInterval(liveProctorImageInterval);
+            liveProctorImageInterval = null;
+        }
+        if (localMediaStream) {
+            try {
+                localMediaStream.getTracks().forEach(function(track) {
+                    try {
+                        track.onended = null;
+                    } catch (e2) {
+                        // Ignore.
+                    }
+                    track.stop();
+                });
+            } catch (e) {
+                // Ignore.
+            }
+            localMediaStream = null;
+        }
     }
 
     /**
@@ -4373,8 +4515,9 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
     }
 
     const wantBoth = Boolean(requireaudiopermission);
+    const requireRecordedAudio = Boolean(Number(enablerecordaudio));
     beginMediaAcquire(cmid, attemptid, mainimage, wantBoth);
-    onlineWebcamSetupPromise = requestPreferredUserMediaWithRetry(wantBoth, wantBoth)
+    onlineWebcamSetupPromise = requestPreferredUserMediaWithRetry(wantBoth, requireRecordedAudio)
         .then((stream) => {
             endMediaAcquire();
             localMediaStream = stream;
