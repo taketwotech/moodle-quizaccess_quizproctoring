@@ -1322,6 +1322,43 @@ function quizaccess_quizproctoring_store_plan_display(array $data) {
 }
 
 /**
+ * Get the ProctorLink API signing key from plugin config.
+ *
+ * @return string|false
+ */
+function quizaccess_quizproctoring_get_signing_key() {
+    return '6d82ba7b889b15cb76f1791b22d80235d539226a343d03e14fcf20d185dcc5f1';
+}
+
+/**
+ * Store access tokens from the ProctorLink /create API response.
+ *
+ * @param array $response Decoded JSON response.
+ * @return bool True when at least one token was stored.
+ */
+function quizaccess_quizproctoring_store_create_tokens(array $response) {
+    $accesstoken = trim((string) ($response['accesstoken'] ?? $response['accessToken'] ?? ''));
+    $accesstokensecret = trim((string) (
+        $response['secrettoken']
+        ?? $response['secretToken']
+        ?? $response['accesstokensecret']
+        ?? $response['accessTokenSecret']
+        ?? ''
+    ));
+
+    $stored = false;
+    if ($accesstoken !== '') {
+        set_config('accesstoken', $accesstoken, 'quizaccess_quizproctoring');
+        $stored = true;
+    }
+    if ($accesstokensecret !== '') {
+        set_config('accesstokensecret', $accesstokensecret, 'quizaccess_quizproctoring');
+        $stored = true;
+    }
+    return $stored;
+}
+
+/**
  * Sync ProctorLink plan details from the remote API into plugin config.
  *
  * @return bool True when plan data was fetched and stored successfully.

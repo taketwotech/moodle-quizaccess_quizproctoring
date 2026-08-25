@@ -348,35 +348,6 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2025042904, 'quizaccess', 'quizproctoring');
     }
 
-    if ($oldversion < 2025052801) {
-        $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
-        $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
-        $release = $plugin->release;
-
-        $record = new stdClass();
-        $record->firstname = $user->firstname;
-        $record->lastname  = $user->lastname;
-        $record->email     = $user->email;
-        $record->domain    = $CFG->wwwroot;
-        $record->moodle_v  = get_config('moodle', 'release');
-        $record->previously_installed_v = '(Build: ' . $oldversion . ')';
-        $record->proctorlink_version = $release;
-        $SESSION->proctorlink_version = $release;
-        set_config('proctorlink_version', $release, 'quizaccess_quizproctoring');
-
-        $postdata = json_encode($record);
-
-        $curl = new \curl();
-        $url = 'https://proctoring.taketwotechnologies.com/create';
-        $header = [
-            'Content-Type: application/json',
-        ];
-        $curl->setHeader($header);
-        $result = $curl->post($url, $postdata);
-
-        upgrade_plugin_savepoint(true, 2025052801, 'quizaccess', 'quizproctoring');
-    }
-
     if ($oldversion < 2025061300) {
         $task = new \quizaccess_quizproctoring\task\images_adhoc_task();
         $task->set_component('quizaccess_quizproctoring');
@@ -479,35 +450,6 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
 
         // Quizproctoring savepoint reached.
         upgrade_plugin_savepoint(true, 2025070600, 'quizaccess', 'quizproctoring');
-    }
-
-    if ($oldversion < 2025120101) {
-        $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
-        $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
-        $release = $plugin->release;
-
-        $record = new stdClass();
-        $record->firstname = $user->firstname;
-        $record->lastname  = $user->lastname;
-        $record->email     = $user->email;
-        $record->domain    = $CFG->wwwroot;
-        $record->moodle_v  = get_config('moodle', 'release');
-        $record->previously_installed_v = '(Build: ' . $oldversion . ')';
-        $record->proctorlink_version = $release;
-        $SESSION->proctorlink_version = $release;
-        set_config('proctorlink_version', $release, 'quizaccess_quizproctoring');
-
-        $postdata = json_encode($record);
-
-        $curl = new \curl();
-        $url = 'https://proctoring.taketwotechnologies.com/create';
-        $header = [
-            'Content-Type: application/json',
-        ];
-        $curl->setHeader($header);
-        $result = $curl->post($url, $postdata);
-
-        upgrade_plugin_savepoint(true, 2025120101, 'quizaccess', 'quizproctoring');
     }
 
     if ($oldversion < 2025120102) {
@@ -872,6 +814,68 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
             'classname' => 'quizaccess_quizproctoring\\task\\deleteStoredImagesTask',
         ]);
         upgrade_plugin_savepoint(true, 2026080500, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026082500) {
+        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+
+        $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
+        $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
+        $release = $plugin->release;
+        $timestamp = time();
+
+        $record = new stdClass();
+        $record->firstname = $user->firstname;
+        $record->lastname  = $user->lastname;
+        $record->email     = $user->email;
+        $record->domain    = $CFG->wwwroot;
+        $record->moodle_v  = get_config('moodle', 'release');
+        $record->previously_installed_v = '(Build: ' . $oldversion . ')';
+        $record->proctorlink_version = $release;
+        $SESSION->proctorlink_version = $release;
+        set_config('proctorlink_version', $release, 'quizaccess_quizproctoring');
+
+        $postdata = json_encode($record);
+        $key = quizaccess_quizproctoring_get_signing_key();
+
+        try {
+            if ($postdata === false) {
+                mtrace('Unable to encode ProctorLink create API request.');
+            } else if (empty($key)) {
+                mtrace('ProctorLink signing key is not configured.');
+            } else {
+                $bodyhash = hash('sha256', $postdata);
+                $canonical = $timestamp . "\nPOST\n/create\n" . $bodyhash;
+                $signature = hash_hmac('sha256', $canonical, $key);
+
+                $curl = new \curl();
+                $url = 'https://app-dev.proctorlink.com/create';
+                $headers = [
+                    'Content-Type: application/json',
+                    'x-proctorlink-timestamp: ' . $timestamp,
+                    'x-proctorlink-signature: ' . $signature,
+                ];
+                $curl->setHeader($headers);
+                $result = $curl->post($url, $postdata);
+
+                if ($result === false) {
+                    mtrace('ProctorLink create API request failed.');
+                } else {
+                    $response = json_decode($result, true);
+                    if (is_array($response)) {
+                        quizaccess_quizproctoring_store_create_tokens($response);
+                    } else {
+                        mtrace('Invalid JSON response from ProctorLink create API.');
+                    }
+                }
+            }
+
+            quizaccess_quizproctoring_sync_plan_from_api();
+        } catch (Exception $exception) {
+            mtrace('Error in API during upgrade: ' . $exception->getMessage());
+        }
+
+        upgrade_plugin_savepoint(true, 2026082500, 'quizaccess', 'quizproctoring');
     }
 
     return true;
