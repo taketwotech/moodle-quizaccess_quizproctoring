@@ -276,8 +276,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             reportMissingMediaIfNeeded(
                                 cameraInstance.cmid,
                                 cameraInstance.attemptid,
-                                cameraInstance.mainimage,
-                                true
+                                cameraInstance.mainimage
                             );
                         };
                     }
@@ -292,16 +291,14 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 reportMissingMediaIfNeeded(
                                     cameraInstance.cmid,
                                     cameraInstance.attemptid,
-                                    cameraInstance.mainimage,
-                                    true
+                                    cameraInstance.mainimage
                                 );
                             };
                         } else if (!cameraInstance.mainimage) {
                             reportMissingMediaIfNeeded(
                                 cameraInstance.cmid,
                                 cameraInstance.attemptid,
-                                cameraInstance.mainimage,
-                                true
+                                cameraInstance.mainimage
                             );
                         }
                     }
@@ -349,8 +346,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                     reportMissingMediaIfNeeded(
                         cameraInstance.cmid,
                         cameraInstance.attemptid,
-                        cameraInstance.mainimage,
-                        true
+                        cameraInstance.mainimage
                     );
                 }
             });
@@ -454,7 +450,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         if (liveProctoringParentActive && typeof ismobiledevice === 'function' &&
                 ismobiledevice() && document.body.classList.contains('quizproctoring-phone')) {
             if (!USE_AUDIO || mobileAudioPermissionSettled) {
-                reportMissingMediaIfNeeded(this.cmid, this.attemptid, this.mainimage, false, {
+                reportMissingMediaIfNeeded(this.cmid, this.attemptid, this.mainimage, {
                     assumeVideo: true
                 });
             }
@@ -699,7 +695,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             if (hasLiveVideo && (!requireAudio || hasLiveAudio)) {
                 return;
             }
-            reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+            reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
         }, MEDIA_ACQUIRE_TIMEOUT_MS);
     }
 
@@ -847,11 +843,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
      * @param {number} cmid
      * @param {number} attemptid
      * @param {boolean} mainimage
-     * @param {boolean} [immediate]
      * @param {{assumeVideo?: boolean}} [options]
      * @return {boolean} true when a device is missing
      */
-    function reportMissingMediaIfNeeded(cmid, attemptid, mainimage, immediate, options) {
+    function reportMissingMediaIfNeeded(cmid, attemptid, mainimage, options) {
         var assumeVideo = options && options.assumeVideo;
         var hasVideo = assumeVideo || mediaStreamHasLiveVideo(localMediaStream);
         var hasAudio = mediaStreamHasLiveAudio(localMediaStream);
@@ -872,7 +867,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             key = 'nocameradetected';
             message = M.util.get_string('nocameradetectedm', 'quizaccess_quizproctoring', '');
         }
-        reportMediaDisabledOnce(cmid, attemptid, mainimage, key, message, immediate);
+        reportMediaDisabledOnce(cmid, attemptid, mainimage, key, message);
         return true;
     }
 
@@ -2589,13 +2584,13 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             if (mediaStreamHasLiveAudio(stream)) {
                 clearMediaDisabledAlertState();
             } else if (cmid && attemptid) {
-                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true, {assumeVideo: true});
+                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, {assumeVideo: true});
             }
             return stream;
         }).catch(function() {
             mobileAudioPermissionSettled = true;
             if (cmid && attemptid) {
-                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true, {assumeVideo: true});
+                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, {assumeVideo: true});
             }
             return null;
         });
@@ -3356,7 +3351,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 var assumeVideo = liveIframeImageSeen ?
                                     ((Date.now() - lastLiveIframeImageAt) < (proctorTimeIntervalMs * 2)) :
                                     (iframeMissCount < 1);
-                                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, false, {
+                                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, {
                                     assumeVideo: assumeVideo
                                 });
                             }
@@ -3495,7 +3490,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             if (mediaStreamHasLiveAudio(stream)) {
                                 startUserAudioRecording(stream, attemptid);
                             } else if (USE_AUDIO) {
-                                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+                                reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
                             }
                         }
                     }
@@ -3536,7 +3531,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                         scheduleLocalProctorImageCapture(camera, setinterval, function() {
                             return document.visibilityState !== 'hidden';
                         });
-                        reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+                        reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
                     }
                 })
                 .finally(function() {
@@ -3778,60 +3773,38 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
-     * Report a camera/microphone disabled warning.
-     * First event is immediate; further alerts follow the quiz time interval.
+     * Report a camera/microphone disabled warning on the quiz time interval.
+     * First detection only starts the timer; the popup (with warnings left) fires later.
      *
      * @param {number} cmid
      * @param {number} attemptid
      * @param {boolean} mainimage
      * @param {string} validatekey
      * @param {string} popupmessage
-     * @param {boolean} [immediate]
      * @return {void}
      */
-    function reportMediaDisabledOnce(cmid, attemptid, mainimage, validatekey, popupmessage, immediate) {
+    function reportMediaDisabledOnce(cmid, attemptid, mainimage, validatekey, popupmessage) {
         if (quizTerminationInProgress || shouldSuppressMediaAlerts() || mediaAcquireInProgress) {
             return;
         }
         var now = Date.now();
-        if (!immediate && lastMediaDisabledAlertAt &&
-                (now - lastMediaDisabledAlertAt) < proctorTimeIntervalMs) {
+        if (!lastMediaDisabledAlertAt) {
+            lastMediaDisabledAlertAt = now;
             return;
         }
-        if (immediate && lastMediaDisabledAlertAt && (now - lastMediaDisabledAlertAt) < 1500) {
+        if ((now - lastMediaDisabledAlertAt) < proctorTimeIntervalMs) {
             return;
         }
         lastMediaDisabledAlertAt = now;
-        suppressRealtimePopupUntil = Date.now() + Math.min(proctorTimeIntervalMs, 15000);
-
-        if (popupmessage) {
-            $(document).trigger('popup', popupmessage);
-        }
 
         if (!attemptid || mainimage) {
+            if (popupmessage) {
+                $(document).trigger('popup', popupmessage);
+            }
             return;
         }
 
-        var applyServerResult = function(response) {
-            response = parseProctoringAjaxResponse(response);
-            if (!response) {
-                return;
-            }
-            if (response.redirect && response.url) {
-                quizTerminationInProgress = true;
-                window.onbeforeunload = null;
-                $(document).trigger('popup', response.msg);
-                setTimeout(function() {
-                    navigateTop(response.url);
-                }, 3000);
-                return;
-            }
-            if ((response.errorcode || response.error) && response.errorcode !== 'domainblocked') {
-                decrementWarningCounter();
-                trackWarningAndMaybeQueueEmail(cmid, attemptid);
-            }
-        };
-
+        suppressRealtimePopupUntil = 0;
         $.ajax({
             url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
             method: 'POST',
@@ -3842,19 +3815,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 mainimage: mainimage,
                 validate: validatekey,
             },
-            success: applyServerResult,
+            success: function(response) {
+                handleRealtimeWarningResponse(
+                    parseProctoringAjaxResponse(response),
+                    popupmessage,
+                    cmid,
+                    attemptid
+                );
+            },
             error: function(xhr) {
-                var payload = null;
-                if (xhr && xhr.responseJSON) {
-                    payload = xhr.responseJSON;
-                } else if (xhr && xhr.responseText) {
-                    try {
-                        payload = JSON.parse(xhr.responseText);
-                    } catch (e) {
-                        payload = null;
-                    }
-                }
-                applyServerResult(payload);
+                handleRealtimeWarningXhrError(xhr, popupmessage, cmid, attemptid);
             }
         });
     }
@@ -4345,7 +4315,7 @@ function makeDraggable(element) {
  * @return {void}
  */
 function reportOnlineProctoringMediaDisabled(cmid, attemptid, mainimage) {
-    reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+    reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
 }
 
 /**
@@ -4394,7 +4364,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 );
             };
         } else {
-            reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+            reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
         }
     }
 }
@@ -4453,7 +4423,7 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
         }
         tryRelayParentStreamToStudentIframe();
         state.reacquireAttempts = 0;
-        reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+        reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
         return stream;
     }).catch(function() {
         state.reacquiring = false;
@@ -4514,7 +4484,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
             if (Number(enablerecordaudio) && mediaStreamHasLiveAudio(stream)) {
                 startUserAudioRecording(stream, attemptid);
             }
-            reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+            reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
             if (EyeTracking.isActive()) {
                 EyeTracking.start(cmid, attemptid, mainimage, vElement, cElement);
             }
@@ -4529,7 +4499,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
             onlineWebcamSetupPromise = null;
             endMediaAcquire();
             $('.student-iframe-container').css({display: 'none'});
-            reportMissingMediaIfNeeded(cmid, attemptid, mainimage, true);
+            reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
             return null;
         });
 
