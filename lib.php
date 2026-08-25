@@ -348,7 +348,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     }
     $studenthexstring = get_config('quizaccess_quizproctoring', 'quizproctoringhexstring');
     if (!empty($quizaproctoring->enablerecordaudio)) {
-        $PAGE->requires->js('/mod/quiz/accessrule/quizproctoring/libraries/js/audiorecord.min.js', true);
+        $PAGE->requires->js('/mod/quiz/accessrule/quizproctoring/libraries/js/audiorecord.js', true);
     }
     $warningemailthreshold = isset($quizaproctoring->warning_email_threshold) ? (int)$quizaproctoring->warning_email_threshold : 0;
     $PAGE->requires->js_init_call('M.util.js_pending', [true], true);

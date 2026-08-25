@@ -20,6 +20,91 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     transition: none;
 }
 
+/* Wrapper receives hover/drag so Safari never paints a pause control on the <video>. */
+.proctorlink-video-wrap {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    left: auto;
+    z-index: 9999999;
+    width: 240px;
+    height: 180px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: hidden;
+}
+
+.proctorlink-video-wrap.video-dragging {
+    cursor: grabbing;
+    /* stylelint-disable-next-line declaration-no-important */
+    will-change: left, top;
+}
+
+.proctorlink-video-wrap.video-drag-positioned {
+    bottom: auto;
+    right: auto;
+}
+
+.proctorlink-video-wrap video.quizaccess_quizproctoring-video,
+.proctorlink-video-wrap #video {
+    /* stylelint-disable declaration-no-important */
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    bottom: auto !important;
+    right: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    pointer-events: none !important;
+    /* stylelint-enable declaration-no-important */
+    object-fit: cover;
+    cursor: inherit;
+}
+
+/* Safari draws native play/pause chrome on hover even without controls. */
+.quizaccess_quizproctoring-video::-webkit-media-controls,
+.quizaccess_quizproctoring-video::-webkit-media-controls-enclosure,
+.quizaccess_quizproctoring-video::-webkit-media-controls-overlay-enclosure,
+.quizaccess_quizproctoring-video::-webkit-media-controls-panel,
+.quizaccess_quizproctoring-video::-webkit-media-controls-start-playback-button,
+.quizaccess_quizproctoring-video::-webkit-media-controls-overlay-play-button,
+.quizaccess_quizproctoring-video::-webkit-media-controls-play-button,
+.quizaccess_quizproctoring-video::-webkit-media-controls-pause-button,
+.quizaccess_quizproctoring-video::-webkit-media-controls-mute-button,
+.quizaccess_quizproctoring-video::-webkit-media-controls-fullscreen-button,
+.quizaccess_quizproctoring-video::-webkit-media-controls-toggle-closed-captions-button,
+#video::-webkit-media-controls,
+#video::-webkit-media-controls-enclosure,
+#video::-webkit-media-controls-overlay-enclosure,
+#video::-webkit-media-controls-panel,
+#video::-webkit-media-controls-start-playback-button,
+#video::-webkit-media-controls-overlay-play-button,
+#video::-webkit-media-controls-play-button,
+#video::-webkit-media-controls-pause-button,
+#video::-webkit-media-controls-mute-button,
+#video::-webkit-media-controls-fullscreen-button,
+#video::-webkit-media-controls-toggle-closed-captions-button {
+    /* stylelint-disable declaration-no-important */
+    display: none !important;
+    /* stylelint-enable declaration-no-important */
+    -webkit-appearance: none;
+    appearance: none;
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+    width: 0;
+    height: 0;
+}
+
+.moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video {
+    pointer-events: none;
+}
+
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-dragging,
 body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video.video-dragging {
     cursor: grabbing;
@@ -762,9 +847,34 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: grab;
-    /* stylelint-disable-next-line declaration-no-important */
-    pointer-events: auto !important;
     transition: none;
+}
+
+body.proctorlink-attempt-shell .proctorlink-video-wrap {
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    left: auto;
+    z-index: 9999999;
+    width: 240px;
+    height: 180px;
+    cursor: grab;
+}
+
+body.proctorlink-attempt-shell .proctorlink-video-wrap video.quizaccess_quizproctoring-video,
+body.proctorlink-attempt-shell .proctorlink-video-wrap #video {
+    /* stylelint-disable declaration-no-important */
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    bottom: auto !important;
+    right: auto !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100% !important;
+    max-height: 100% !important;
+    pointer-events: none !important;
+    /* stylelint-enable declaration-no-important */
 }
 
 #page-mod-quiz-attempt .student-iframe-container iframe {
@@ -916,7 +1026,10 @@ body.proctorlink-attempt-shell #proctorlink-quiz-in-if {
 
 body.proctorlink-attempt-shell.proctorlink-on-summary video.quizaccess_quizproctoring-video,
 body.proctorlink-attempt-shell.proctorlink-on-view video.quizaccess_quizproctoring-video,
-body.proctorlink-on-view video.quizaccess_quizproctoring-video {
+body.proctorlink-on-view video.quizaccess_quizproctoring-video,
+body.proctorlink-attempt-shell.proctorlink-on-summary .proctorlink-video-wrap,
+body.proctorlink-attempt-shell.proctorlink-on-view .proctorlink-video-wrap,
+body.proctorlink-on-view .proctorlink-video-wrap {
     /* stylelint-disable-next-line declaration-no-important */
     display: none !important;
 }
@@ -1116,6 +1229,7 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     #page-mod-quiz-attempt .quizaccess_quizproctoring-video,
     body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video,
     body.quizproctoring-phone video.quizaccess_quizproctoring-video,
+    body.quizproctoring-phone .proctorlink-video-wrap,
     .student-iframe-container {
         display: none !important;
     }

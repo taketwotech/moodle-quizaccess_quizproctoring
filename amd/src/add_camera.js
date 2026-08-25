@@ -118,8 +118,10 @@ try {
         styleEl.id = 'quizproctoring-video-pos-style';
         (document.head || document.documentElement).appendChild(styleEl);
     }
-    styleEl.textContent = '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
+    styleEl.textContent = '#page-mod-quiz-attempt .proctorlink-video-wrap,' +
+        '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
         '#page-mod-quiz-attempt .quizaccess_quizproctoring-video,' +
+        'body.proctorlink-attempt-shell .proctorlink-video-wrap,' +
         'body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video,' +
         'body.proctorlink-attempt-shell .quizaccess_quizproctoring-video{' +
         'position:fixed !important;' +
@@ -2646,11 +2648,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         if (!videoEl || !stream) {
             return;
         }
-        videoEl.muted = true;
-        videoEl.defaultMuted = true;
-        videoEl.setAttribute('muted', 'true');
-        videoEl.setAttribute('playsinline', 'true');
-        videoEl.setAttribute('autoplay', 'autoplay');
+        configureLivePreviewVideo(videoEl);
+        ensureAttemptVideoWrap(videoEl);
         videoEl.srcObject = stream;
         var playVideo = function() {
             var playPromise = videoEl.play();
@@ -2669,6 +2668,107 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             };
             playVideo();
         }
+    }
+
+    /**
+     * Configure a live webcam <video> so Safari does not treat it as a player.
+     *
+     * @param {HTMLVideoElement} videoEl
+     * @return {void}
+     */
+    function configureLivePreviewVideo(videoEl) {
+        if (!videoEl) {
+            return;
+        }
+        videoEl.muted = true;
+        videoEl.defaultMuted = true;
+        videoEl.controls = false;
+        videoEl.playsInline = true;
+        videoEl.disablePictureInPicture = true;
+        if ('disableRemotePlayback' in videoEl) {
+            videoEl.disableRemotePlayback = true;
+        }
+        videoEl.setAttribute('muted', 'true');
+        videoEl.setAttribute('playsinline', 'true');
+        videoEl.setAttribute('webkit-playsinline', 'true');
+        videoEl.setAttribute('autoplay', 'autoplay');
+        videoEl.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback noplaybackrate');
+        videoEl.removeAttribute('controls');
+        if (videoEl.controlsList && typeof videoEl.controlsList.add === 'function') {
+            try {
+                videoEl.controlsList.add('nodownload');
+                videoEl.controlsList.add('nofullscreen');
+                videoEl.controlsList.add('noremoteplayback');
+            } catch (e) {
+                // Ignore.
+            }
+        }
+        keepLivePreviewPlaying(videoEl);
+    }
+
+    /**
+     * Safari hover/click can pause the live preview. Resume without showing controls.
+     *
+     * @param {HTMLVideoElement} videoEl
+     * @return {void}
+     */
+    function keepLivePreviewPlaying(videoEl) {
+        if (!videoEl || videoEl.dataset.proctorlinkKeepPlaying === '1') {
+            return;
+        }
+        videoEl.dataset.proctorlinkKeepPlaying = '1';
+        var resumeIfLive = function() {
+            if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                return;
+            }
+            var stream = videoEl.srcObject;
+            if (!stream || typeof stream.getTracks !== 'function') {
+                return;
+            }
+            var live = stream.getTracks().some(function(track) {
+                return track.readyState === 'live';
+            });
+            if (!live || (!videoEl.paused && !videoEl.ended)) {
+                return;
+            }
+            var playPromise = videoEl.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(function() {
+                    // Ignore.
+                });
+            }
+        };
+        videoEl.addEventListener('pause', resumeIfLive, true);
+        ['pointerdown', 'mousedown', 'touchstart', 'click'].forEach(function(type) {
+            videoEl.addEventListener(type, function(event) {
+                event.preventDefault();
+                resumeIfLive();
+            }, true);
+        });
+    }
+
+    /**
+     * Put the webcam inside a wrapper so hover never hits the <video> (Safari pause glyph).
+     *
+     * @param {HTMLVideoElement} videoEl
+     * @return {HTMLElement|null}
+     */
+    function ensureAttemptVideoWrap(videoEl) {
+        if (!videoEl) {
+            return null;
+        }
+        if (videoEl.parentElement && videoEl.parentElement.classList.contains('proctorlink-video-wrap')) {
+            return videoEl.parentElement;
+        }
+        var wrap = document.createElement('div');
+        wrap.className = 'proctorlink-video-wrap';
+        if (videoEl.parentNode) {
+            videoEl.parentNode.insertBefore(wrap, videoEl);
+        } else {
+            document.body.appendChild(wrap);
+        }
+        wrap.appendChild(videoEl);
+        return wrap;
     }
 
     /**
@@ -3128,7 +3228,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 if (verifyduringattempt) {
                     if (ismobiledevice()) {
                         document.body.classList.add('quizproctoring-phone');
-                        $('video.quizaccess_quizproctoring-video, #video').each(function() {
+                        $('video.quizaccess_quizproctoring-video, #video, .proctorlink-video-wrap').each(function() {
                             this.style.setProperty('display', 'none', 'important');
                         });
                         $('.student-iframe-container').css({display: 'none'});
@@ -3721,7 +3821,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             track.enabled = true;
         });
         if (typeof window.useraudiorecord === 'function') {
-            window.useraudiorecord(stream);
+            window.useraudiorecord(stream, attemptid);
             if (liveProctoringParentActive) {
                 window.proctorlinkLiveAudioParent = true;
             }
@@ -3985,8 +4085,10 @@ function applyStoredVideoPositionStyle(left, top) {
         styleEl.id = 'quizproctoring-video-pos-style';
         (document.head || document.documentElement).appendChild(styleEl);
     }
-    styleEl.textContent = '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
+    styleEl.textContent = '#page-mod-quiz-attempt .proctorlink-video-wrap,' +
+        '#page-mod-quiz-attempt video.quizaccess_quizproctoring-video,' +
         '#page-mod-quiz-attempt .quizaccess_quizproctoring-video,' +
+        'body.proctorlink-attempt-shell .proctorlink-video-wrap,' +
         'body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video,' +
         'body.proctorlink-attempt-shell .quizaccess_quizproctoring-video {' +
         'position:fixed !important;' +
@@ -4008,7 +4110,17 @@ function resetVideoPositionToDefault() {
         styleEl.parentNode.removeChild(styleEl);
     }
     var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
-    if (videoEl) {
+    var wrap = videoEl && videoEl.parentElement &&
+        videoEl.parentElement.classList.contains('proctorlink-video-wrap') ?
+        videoEl.parentElement : videoEl;
+    if (wrap) {
+        wrap.classList.remove('video-drag-positioned');
+        wrap.style.removeProperty('left');
+        wrap.style.removeProperty('top');
+        wrap.style.removeProperty('bottom');
+        wrap.style.removeProperty('right');
+    }
+    if (videoEl && wrap !== videoEl) {
         videoEl.classList.remove('video-drag-positioned');
         videoEl.style.removeProperty('left');
         videoEl.style.removeProperty('top');
@@ -4046,12 +4158,25 @@ function appendAttemptVideo(enablestudentvideo) {
         }).appendTo('body');
         videoEl = getAttemptVideoElement();
     }
+    if (videoEl) {
+        configureLivePreviewVideo(videoEl);
+        ensureAttemptVideoWrap(videoEl);
+    }
+    var wrap = videoEl && videoEl.parentElement &&
+        videoEl.parentElement.classList.contains('proctorlink-video-wrap') ?
+        videoEl.parentElement : videoEl;
     if (!enablestudentvideo || (typeof ismobiledevice === 'function' && ismobiledevice())) {
+        if (wrap) {
+            wrap.style.setProperty('display', 'none', 'important');
+        }
         videoEl.style.setProperty('display', 'none', 'important');
     } else {
+        if (wrap) {
+            wrap.style.setProperty('display', 'block', 'important');
+        }
         videoEl.style.setProperty('display', 'block', 'important');
     }
-    bindVideoDrag(videoEl);
+    bindVideoDrag(wrap || videoEl);
     return videoEl;
 }
 
@@ -4078,7 +4203,9 @@ function applyDraggedVideoPosition(element, left, top, persistStyleSheet) {
     element.style.setProperty('bottom', 'auto', 'important');
     element.style.setProperty('right', 'auto', 'important');
     element.style.setProperty('z-index', '9999999', 'important');
-    element.style.setProperty('pointer-events', 'auto', 'important');
+    if (element.tagName !== 'VIDEO') {
+        element.style.setProperty('pointer-events', 'auto', 'important');
+    }
     element.style.setProperty('cursor', 'move', 'important');
     element.classList.add('video-drag-positioned');
 }
@@ -4108,12 +4235,12 @@ function persistVideoPosition(left, top) {
     let posLeft = left;
     let posTop = top;
     if (posLeft === undefined || posTop === undefined) {
-        const element = getAttemptVideoElement();
-        if (!element) {
+        const wrap = document.querySelector('.proctorlink-video-wrap') || getAttemptVideoElement();
+        if (!wrap) {
             return;
         }
-        posLeft = parseInt(element.style.left, 10);
-        posTop = parseInt(element.style.top, 10);
+        posLeft = parseInt(wrap.style.left, 10);
+        posTop = parseInt(wrap.style.top, 10);
     }
     if (Number.isNaN(posLeft) || Number.isNaN(posTop)) {
         return;
@@ -4151,12 +4278,17 @@ function bindVideoDrag(element) {
     if (!element) {
         return;
     }
-    restoreVideoPosition(element);
-    if (element.dataset.quizproctoringDraggable === '1') {
+    var dragEl = element;
+    if (element.tagName === 'VIDEO') {
+        configureLivePreviewVideo(element);
+        dragEl = ensureAttemptVideoWrap(element) || element;
+    }
+    restoreVideoPosition(dragEl);
+    if (dragEl.dataset.quizproctoringDraggable === '1') {
         return;
     }
-    element.dataset.quizproctoringDraggable = '1';
-    makeDraggable(element);
+    dragEl.dataset.quizproctoringDraggable = '1';
+    makeDraggable(dragEl);
 }
 
 /**

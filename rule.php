@@ -252,7 +252,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $detectionval = get_user_preferences('eye_detection_global', null, $USER->id);
         }
         if (!empty($proctoringdata->enablerecordaudio)) {
-            $PAGE->requires->js('/mod/quiz/accessrule/quizproctoring/libraries/js/audiorecord.min.js', true);
+            $PAGE->requires->js('/mod/quiz/accessrule/quizproctoring/libraries/js/audiorecord.js', true);
         }
         $PAGE->requires->js_call_amd(
             'quizaccess_quizproctoring/add_camera',

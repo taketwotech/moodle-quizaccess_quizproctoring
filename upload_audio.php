@@ -91,7 +91,9 @@ foreach ($_FILES as $key => $file) {
     $index = (int) $matches[1];
     $capturetime = isset($timestamps[$index]) ? (int) $timestamps[$index] : time();
 
-    $filename = 'audio_' . $USER->id . '_' . $attemptid . '_' . $index . '_' . $capturetime . '.webm';
+    $clientname = isset($file['name']) ? strtolower(pathinfo($file['name'], PATHINFO_EXTENSION)) : '';
+    $safeext = in_array($clientname, ['webm', 'm4a', 'ogg', 'mp4', 'aac'], true) ? $clientname : 'webm';
+    $filename = 'audio_' . $USER->id . '_' . $attemptid . '_' . $index . '_' . $capturetime . '.' . $safeext;
     $filename = clean_param($filename, PARAM_FILE);
     if ($filename === '') {
         continue;
