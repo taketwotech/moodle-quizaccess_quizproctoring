@@ -243,8 +243,10 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         const takePictureButton = $('#' + this.takepictureid);
         takePictureButton.prop('disabled', true);
         const cameraInstance = this;
-        const wantAudio = !cameraInstance.mainimage && ASK_AUDIO;
-        const requireAudio = wantAudio && USE_AUDIO;
+        // Ask for the mic during identity capture too so iOS/Android can grant it
+        // on the Start tap; the attempt page cannot show that prompt later.
+        const wantAudio = ASK_AUDIO;
+        const requireAudio = wantAudio && USE_AUDIO && !cameraInstance.mainimage;
         beginMediaAcquire(cameraInstance.cmid, cameraInstance.attemptid, cameraInstance.mainimage, requireAudio);
         const mediaPromise = existingStream ?
             Promise.resolve(existingStream) :
@@ -621,6 +623,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
     var mobileAudioPermissionSettled = true;
+    var mobileAudioAcquireInFlight = false;
+    var userAudioHookStarted = false;
+    var mobileAudioGestureRetryBound = false;
     var quizTerminationInProgress = false;
     var suppressRealtimePopupUntil = 0;
     var tabSwitchListenerBound = false;
@@ -2567,6 +2572,96 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
     }
 
     /**
+     * Add a dedicated mic stream when the camera stream has no live audio (common on phones).
+     *
+     * @param {MediaStream} stream
+     * @return {Promise<MediaStream>}
+     */
+    function ensureMicrophoneOnStream(stream) {
+        if (!stream) {
+            return requestMicrophoneOnly();
+        }
+        if (mediaStreamHasLiveAudio(stream)) {
+            return Promise.resolve(stream);
+        }
+        return requestMicrophoneOnly().then(function(audioStream) {
+            try {
+                audioStream.getAudioTracks().forEach(function(track) {
+                    stream.addTrack(track);
+                });
+            } catch (e) {
+                // Ignore — fall through to the dedicated mic stream.
+            }
+            if (mediaStreamHasLiveAudio(stream)) {
+                return stream;
+            }
+            return audioStream;
+        }).catch(function() {
+            return stream;
+        });
+    }
+
+    /**
+     * Retry mic capture on the first tap. iOS blocks getUserMedia without a user gesture
+     * when the attempt page did not already have microphone permission.
+     *
+     * @param {number|string} attemptid
+     * @param {boolean|number} enablerecordaudio
+     * @param {number} [cmid]
+     * @param {boolean} [mainimage]
+     * @return {void}
+     */
+    function bindMobileAudioGestureRetry(attemptid, enablerecordaudio, cmid, mainimage) {
+        if (mobileAudioGestureRetryBound || !Number(enablerecordaudio)) {
+            return;
+        }
+        if (typeof ismobiledevice !== 'function' || !ismobiledevice()) {
+            return;
+        }
+        mobileAudioGestureRetryBound = true;
+        var retry = function() {
+            if (!USE_AUDIO || quizTerminationInProgress) {
+                return;
+            }
+            if (mediaStreamHasLiveAudio(localMediaStream)) {
+                startUserAudioRecording(localMediaStream, attemptid);
+                return;
+            }
+            if (mediaStreamHasLiveVideo(localMediaStream)) {
+                ensureMicrophoneOnStream(localMediaStream).then(function(withAudio) {
+                    localMediaStream = withAudio || localMediaStream;
+                    if (mediaStreamHasLiveAudio(localMediaStream)) {
+                        userAudioHookStarted = false;
+                        startUserAudioRecording(localMediaStream, attemptid);
+                    }
+                });
+                return;
+            }
+            startMobileLiveAudioRecording(attemptid, enablerecordaudio, cmid, mainimage);
+        };
+        ['touchstart', 'click'].forEach(function(evt) {
+            document.addEventListener(evt, retry, {passive: true});
+        });
+        var bindIframe = function() {
+            try {
+                var iframe = document.querySelector('iframe[name="proctorlink-quiz-in-if"]') ||
+                    document.getElementById('proctorlink-quiz-in-if');
+                if (!iframe || !iframe.contentDocument || iframe.dataset.proctorlinkMicRetry === '1') {
+                    return;
+                }
+                ['touchstart', 'click'].forEach(function(evt) {
+                    iframe.contentDocument.addEventListener(evt, retry, {passive: true});
+                });
+                iframe.dataset.proctorlinkMicRetry = '1';
+            } catch (e) {
+                // Cross-origin or not ready.
+            }
+        };
+        bindIframe();
+        window.setInterval(bindIframe, 2000);
+    }
+
+    /**
      * Live proctoring on phones uses the external iframe for video; still record mic locally.
      *
      * @param {number|string} attemptid
@@ -2580,8 +2675,18 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             mobileAudioPermissionSettled = true;
             return Promise.resolve(null);
         }
+        if (mediaStreamHasLiveAudio(localMediaStream)) {
+            mobileAudioPermissionSettled = true;
+            startUserAudioRecording(localMediaStream, attemptid);
+            return Promise.resolve(localMediaStream);
+        }
+        if (mobileAudioAcquireInFlight) {
+            return Promise.resolve(null);
+        }
+        mobileAudioAcquireInFlight = true;
         mobileAudioPermissionSettled = false;
         return requestMicrophoneOnly().then(function(stream) {
+            userAudioHookStarted = false;
             localMediaStream = stream;
             mobileAudioPermissionSettled = true;
             startUserAudioRecording(stream, attemptid);
@@ -2597,6 +2702,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 reportMissingMediaIfNeeded(cmid, attemptid, mainimage, {assumeVideo: true});
             }
             return null;
+        }).finally(function() {
+            mobileAudioAcquireInFlight = false;
         });
     }
 
@@ -3341,6 +3448,14 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             storeallimages: Number(storeallimages),
                             setinterval: setinterval
                         };
+                        if (Number(enablerecordaudio)) {
+                            startMobileLiveAudioRecording(
+                                attemptid, enablerecordaudio, cmid, mainimage
+                            );
+                            bindMobileAudioGestureRetry(
+                                attemptid, enablerecordaudio, cmid, mainimage
+                            );
+                        }
                     } else {
                         document.body.classList.remove('quizproctoring-phone');
                         attemptMediaResume = {
@@ -3396,13 +3511,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 iframeReady = true;
                                 liveStudentIframeReady = true;
                                 tryRelayParentStreamToStudentIframe();
-                                if (ismobiledevice() && Number(enablerecordaudio)) {
-                                    mobileAudioPermissionSettled = false;
-                                    window.setTimeout(function() {
-                                        startMobileLiveAudioRecording(
-                                            attemptid, enablerecordaudio, cmid, mainimage
-                                        );
-                                    }, 1500);
+                                if (ismobiledevice() && Number(enablerecordaudio) &&
+                                        !mediaStreamHasLiveAudio(localMediaStream)) {
+                                    startMobileLiveAudioRecording(
+                                        attemptid, enablerecordaudio, cmid, mainimage
+                                    );
                                 }
                             } else if (data.type === 'proctoring_image') {
                                 if (useParentLiveStream) {
@@ -3615,6 +3728,12 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 setupLocalMedia(cmid, mainimage, verifyduringattempt, attemptid,
                     teacher, enablestudentvideo, enablerecordaudio, setinterval,
                     quizid);
+                if (typeof ismobiledevice === 'function' && ismobiledevice() &&
+                        Number(enablerecordaudio)) {
+                    bindMobileAudioGestureRetry(
+                        attemptid, enablerecordaudio, cmid, mainimage
+                    );
+                }
             }
             registerVideoPositionSave();
         }
@@ -3685,10 +3804,18 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             height: '240', 'style': 'display: none;'}).appendTo('body');
                         appendAttemptVideo(enablestudentvideo);
                         if (Number(enablerecordaudio)) {
-                            if (mediaStreamHasLiveAudio(stream)) {
-                                startUserAudioRecording(stream, attemptid);
-                            } else if (USE_AUDIO) {
-                                reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+                            ensureMicrophoneOnStream(stream).then(function(withAudio) {
+                                localMediaStream = withAudio || stream;
+                                if (mediaStreamHasLiveAudio(localMediaStream)) {
+                                    startUserAudioRecording(localMediaStream, attemptid);
+                                } else if (USE_AUDIO) {
+                                    reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+                                }
+                            });
+                            if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+                                bindMobileAudioGestureRetry(
+                                    attemptid, enablerecordaudio, cmid, mainimage
+                                );
                             }
                         }
                     }
@@ -3901,6 +4028,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             }
             localMediaStream = null;
         }
+        userAudioHookStarted = false;
     }
 
     /**
@@ -3918,12 +4046,25 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         stream.getAudioTracks().forEach(function(track) {
             track.enabled = true;
         });
-        if (typeof window.useraudiorecord === 'function') {
-            window.useraudiorecord(stream, attemptid);
-            if (liveProctoringParentActive) {
-                window.proctorlinkLiveAudioParent = true;
+        var tryStart = function(triesLeft) {
+            if (userAudioHookStarted) {
+                return;
             }
-        }
+            if (typeof window.useraudiorecord === 'function') {
+                window.useraudiorecord(stream, attemptid);
+                userAudioHookStarted = true;
+                if (liveProctoringParentActive) {
+                    window.proctorlinkLiveAudioParent = true;
+                }
+                return;
+            }
+            if (triesLeft > 0) {
+                window.setTimeout(function() {
+                    tryStart(triesLeft - 1);
+                }, 200);
+            }
+        };
+        tryStart(15);
     }
 
     /**
@@ -4653,6 +4794,7 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
             stream, vElement, cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state
         );
         if (Number(enablerecordaudio) && mediaStreamHasLiveAudio(stream)) {
+            userAudioHookStarted = false;
             startUserAudioRecording(stream, attemptid);
         }
         tryRelayParentStreamToStudentIframe();

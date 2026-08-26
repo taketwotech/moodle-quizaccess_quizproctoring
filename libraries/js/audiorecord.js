@@ -275,6 +275,31 @@
     }
 
     /**
+     * Safari, iOS Chrome, and iPadOS (including desktop-mode iPad).
+     *
+     * @return {boolean}
+     */
+    function isAppleWebKit() {
+        const ua = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod/i.test(ua) || /FxiOS/i.test(ua) || /CriOS/i.test(ua)) {
+            return true;
+        }
+        if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) {
+            return true;
+        }
+        return isSafariBrowser();
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function isMobileBrowser() {
+        const ua = navigator.userAgent || '';
+        return /Mobi|Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(ua) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    /**
      * Browsers keep AudioContext "suspended" until resume() — analyser then sees
      * silence and MediaRecorder never starts. Also unlock from the quiz iframe.
      *
@@ -292,8 +317,9 @@
                 });
             }
         };
-        ['click', 'touchstart', 'keydown'].forEach(function(evt) {
-            document.addEventListener(evt, unlock, {passive: true});
+        ['click', 'touchstart', 'touchend', 'keydown'].forEach(function(evt) {
+            document.addEventListener(evt, unlock, {passive: true, capture: true});
+            window.addEventListener(evt, unlock, {passive: true, capture: true});
         });
         document.addEventListener('visibilitychange', function() {
             if (document.visibilityState === 'visible') {
@@ -307,7 +333,7 @@
                 if (!iframe || !iframe.contentDocument || iframe.dataset.proctorlinkAudioUnlock === '1') {
                     return;
                 }
-                ['click', 'touchstart', 'keydown'].forEach(function(evt) {
+                ['click', 'touchstart', 'touchend', 'keydown'].forEach(function(evt) {
                     iframe.contentDocument.addEventListener(evt, unlock, true);
                 });
                 iframe.dataset.proctorlinkAudioUnlock = '1';
@@ -578,11 +604,15 @@
             crest <= SPEECH.maxCrestFactorForUnvoiced &&
             highFreqRatio <= SPEECH.maxHighFreqEnergyRatioForUnvoiced &&
             peakiness <= SPEECH.maxSpeechBandPeakinessForUnvoiced;
-        const safariSpeech = isSafariBrowser() &&
+        const safariSpeech = isAppleWebKit() &&
             energy >= Math.max(0.008, 1.2 * dynamicFloor) &&
             speechRatio >= 0.25 &&
             zcr <= SPEECH.maxZeroCrossingRate;
-        const speechLike = voiced.isVoiced || unvoicedSpeech || safariSpeech;
+        const mobileSpeech = isMobileBrowser() &&
+            energy >= Math.max(0.006, 1.1 * dynamicFloor) &&
+            speechRatio >= 0.2 &&
+            zcr <= SPEECH.maxZeroCrossingRate;
+        const speechLike = voiced.isVoiced || unvoicedSpeech || safariSpeech || mobileSpeech;
 
         const transientLike = !recordingStarted && !voiced.isVoiced &&
             crest >= SPEECH.transientMinCrestFactor &&
@@ -754,14 +784,21 @@
         });
     }
 
-    // Determine the best supported audio MIME type (Safari needs mp4, others webm).
-    const PREFERRED_MIME_TYPES = [
+    // Safari/iOS need mp4; Android Chrome/Firefox need webm.
+    const APPLE_MIME_TYPES = [
         'audio/mp4',
         'audio/mp4;codecs=mp4a.40.2',
         'audio/aac',
         'audio/webm;codecs=opus',
+        'audio/webm'
+    ];
+    const OTHER_MIME_TYPES = [
+        'audio/webm;codecs=opus',
         'audio/webm',
-        'audio/ogg;codecs=opus'
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/aac'
     ];
 
     /**
@@ -771,7 +808,8 @@
         if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
             return '';
         }
-        const found = PREFERRED_MIME_TYPES.find(function(type) {
+        const list = isAppleWebKit() ? APPLE_MIME_TYPES : OTHER_MIME_TYPES;
+        const found = list.find(function(type) {
             try {
                 return MediaRecorder.isTypeSupported(type);
             } catch (e) {
@@ -786,8 +824,14 @@
      * @return {string}
      */
     function getRecordingExt(mime) {
-        return (mime && mime.indexOf('mp4') !== -1) || (mime && mime.indexOf('aac') !== -1) ?
-            '.m4a' : '.webm';
+        const t = mime || '';
+        if (t.indexOf('mp4') !== -1 || t.indexOf('aac') !== -1 || t.indexOf('m4a') !== -1) {
+            return '.m4a';
+        }
+        if (isAppleWebKit() && t.indexOf('webm') === -1) {
+            return '.m4a';
+        }
+        return '.webm';
     }
 
     const RECORDING_MIME = getRecordingMime();
@@ -914,6 +958,13 @@
 
     function stopRecording() {
         if (mediaRecorder && mediaRecorder.state === 'recording') {
+            try {
+                if (typeof mediaRecorder.requestData === 'function') {
+                    mediaRecorder.requestData();
+                }
+            } catch (e) {
+                // Ignore — stop() still flushes on most browsers.
+            }
             mediaRecorder.stop();
         }
     }
@@ -979,9 +1030,18 @@
     }
 
     function saveToIndexedDB(blob, timestamp, attemptid, ownerKey) {
+        const fallbackUpload = function() {
+            return uploadMultipleBlobs([{
+                blob: blob,
+                mimeType: (blob && blob.type) ? blob.type : (RECORDING_MIME || ''),
+                timestamp: timestamp,
+                attemptid: resolveAttemptId(attemptid),
+                ownerKey: ownerKey || getOwnerKey() || ''
+            }], false);
+        };
         return blobToArrayBuffer(blob).then(function(buffer) {
             if (!db || !buffer) {
-                return;
+                return fallbackUpload();
             }
             clearIndexedDbIfOwnerChanged();
             return new Promise(function(resolve) {
@@ -995,7 +1055,11 @@
                 });
                 request.onerror = function(e) {
                     console.error('IndexedDB error:', e.target.error);
-                    resolve();
+                    fallbackUpload().then(function() {
+                        resolve();
+                    }).catch(function() {
+                        resolve();
+                    });
                 };
                 transaction.oncomplete = function() {
                     console.log('Audio chunk with timestamp saved to IndexedDB');
@@ -1004,11 +1068,16 @@
                 };
                 transaction.onerror = function(e) {
                     console.error('IndexedDB error:', e.target.error);
-                    resolve();
+                    fallbackUpload().then(function() {
+                        resolve();
+                    }).catch(function() {
+                        resolve();
+                    });
                 };
             });
         }).catch(function(err) {
             console.error('IndexedDB error:', err);
+            return fallbackUpload();
         });
     }
 
