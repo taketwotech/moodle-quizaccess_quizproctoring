@@ -71,6 +71,41 @@ if ($attempt->state === \mod_quiz\quiz_attempt::FINISHED) {
 $dest = $CFG->dataroot . '/quizproctoring/audio/';
 check_dir_exists($dest, true, true);
 
+/**
+ * True when the file is a complete WebM, Ogg, or MP4/M4A container.
+ *
+ * @param string $pathname Temp upload path
+ * @return bool
+ */
+function quizproctoring_upload_audio_is_playable($pathname) {
+    if (!is_readable($pathname)) {
+        return false;
+    }
+    $size = filesize($pathname);
+    if ($size === false || $size < 1024) {
+        return false;
+    }
+    $handle = fopen($pathname, 'rb');
+    if (!$handle) {
+        return false;
+    }
+    $header = fread($handle, 8);
+    fclose($handle);
+    if ($header === false || strlen($header) < 4) {
+        return false;
+    }
+    // WebM / EBML.
+    if (substr($header, 0, 4) === "\x1A\x45\xDF\xA3") {
+        return true;
+    }
+    // Ogg.
+    if (substr($header, 0, 4) === 'OggS') {
+        return true;
+    }
+    // MP4 / M4A ftyp box.
+    return strlen($header) >= 8 && substr($header, 4, 4) === 'ftyp';
+}
+
 $timestampsraw = optional_param('timestamps', '[]', PARAM_RAW);
 $timestamps = json_decode($timestampsraw, true);
 if (!is_array($timestamps)) {
@@ -84,6 +119,9 @@ foreach ($_FILES as $key => $file) {
         continue;
     }
     if (empty($file['tmp_name']) || !is_uploaded_file($file['tmp_name'])) {
+        continue;
+    }
+    if (!quizproctoring_upload_audio_is_playable($file['tmp_name'])) {
         continue;
     }
 

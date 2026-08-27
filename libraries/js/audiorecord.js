@@ -75,6 +75,7 @@
     };
 
     const MIN_UPLOAD_DURATION_MS = 1000;
+    const MIN_UPLOAD_BYTES = 1024;
     const dbName = 'audioRecordingsDB';
     const storeName = 'audioChunks';
     const ownerStorageKey = 'quizproctoring_audio_indexeddb_owner';
@@ -1000,7 +1001,61 @@
     }
 
     /**
-     * Save speech segments that last at least 1 second. Shorter clips are dropped.
+     * Join MediaRecorder blobs from one speech segment into a single playable file.
+     * Continuation clusters without an EBML/ftyp header cannot play on their own.
+     *
+     * @param {Array} chunks
+     * @return {Blob|null}
+     */
+    function mergeRecordingBlobs(chunks) {
+        const blobs = [];
+        (chunks || []).forEach(function(chunk) {
+            if (chunk && chunk.blob && chunk.blob.size > 0) {
+                blobs.push(chunk.blob);
+            }
+        });
+        if (!blobs.length) {
+            return null;
+        }
+        if (blobs.length === 1) {
+            return blobs[0];
+        }
+        const type = blobs[0].type || RECORDING_MIME || 'audio/webm';
+        return new Blob(blobs, {type: type});
+    }
+
+    /**
+     * True when the blob starts with WebM EBML, Ogg, or MP4 ftyp.
+     *
+     * @param {Blob} blob
+     * @return {Promise<boolean>}
+     */
+    function blobHasPlayableHeader(blob) {
+        if (!blob || blob.size < 8) {
+            return Promise.resolve(false);
+        }
+        return blob.slice(0, 8).arrayBuffer().then(function(buf) {
+            const bytes = new Uint8Array(buf);
+            if (bytes.length >= 4 &&
+                    bytes[0] === 0x1A && bytes[1] === 0x45 &&
+                    bytes[2] === 0xDF && bytes[3] === 0xA3) {
+                return true;
+            }
+            if (bytes.length >= 4 &&
+                    bytes[0] === 0x4F && bytes[1] === 0x67 &&
+                    bytes[2] === 0x67 && bytes[3] === 0x53) {
+                return true;
+            }
+            return bytes.length >= 8 &&
+                bytes[4] === 0x66 && bytes[5] === 0x74 &&
+                bytes[6] === 0x79 && bytes[7] === 0x70;
+        }).catch(function() {
+            return false;
+        });
+    }
+
+    /**
+     * Save one complete speech segment of at least 1 second. Fragments are dropped.
      *
      * @param {Array} chunks
      * @return {Promise}
@@ -1010,28 +1065,28 @@
         if (durationMs < MIN_UPLOAD_DURATION_MS) {
             return Promise.resolve();
         }
-        const saves = [];
-        (chunks || []).forEach(function(chunk) {
-            if (!chunk || !chunk.blob) {
-                return;
-            }
-            saves.push(saveToIndexedDB(chunk.blob, chunk.timestamp, chunk.attemptid, chunk.ownerKey));
-        });
-        if (!saves.length) {
+        const merged = mergeRecordingBlobs(chunks);
+        if (!merged || merged.size < MIN_UPLOAD_BYTES) {
             return Promise.resolve();
         }
-        return Promise.all(saves);
+        const first = (chunks || []).find(function(chunk) {
+            return chunk && chunk.blob;
+        }) || {};
+        return blobHasPlayableHeader(merged).then(function(playable) {
+            if (!playable) {
+                return null;
+            }
+            return saveToIndexedDB(
+                merged,
+                first.timestamp || Math.floor(Date.now() / 1000),
+                first.attemptid,
+                first.ownerKey
+            );
+        });
     }
 
     function stopRecording() {
         if (mediaRecorder && mediaRecorder.state === 'recording') {
-            try {
-                if (typeof mediaRecorder.requestData === 'function') {
-                    mediaRecorder.requestData();
-                }
-            } catch (e) {
-                // Ignore — stop() still flushes on most browsers.
-            }
             mediaRecorder.stop();
         }
     }
@@ -1260,14 +1315,16 @@
             return Promise.resolve(null);
         }
 
-        chunks.forEach((chunk, index) => {
+        let uploadIndex = 0;
+        chunks.forEach((chunk) => {
             const audioBlob = chunkToUploadBlob(chunk);
-            if (!audioBlob || !audioBlob.size) {
+            if (!audioBlob || audioBlob.size < MIN_UPLOAD_BYTES) {
                 return;
             }
             const chunkExt = getRecordingExt(audioBlob.type || (chunk.mimeType || RECORDING_MIME));
-            formData.append('audio' + index, audioBlob, 'audio' + index + chunkExt);
+            formData.append('audio' + uploadIndex, audioBlob, 'audio' + uploadIndex + chunkExt);
             timestamps.push(chunk.timestamp);
+            uploadIndex += 1;
         });
 
         if (!timestamps.length) {
