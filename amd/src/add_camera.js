@@ -996,6 +996,7 @@ function($, str, ModalFactory, EyeTracking) {
         lastMediaDisabledAlertAt = 0;
         liveStudentIframeReady = false;
         onlineWebcamSetupPromise = null;
+        userAudioHookStarted = false;
 
         var releaseMedia = function() {
             if (localMediaStream) {
@@ -1117,12 +1118,48 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Restart speech recording after summary/view → attempt.
+     *
+     * @return {void}
+     */
+    function restartAttemptAudioRecording() {
+        if (!attemptMediaResume || !Number(attemptMediaResume.enableRecordAudio)) {
+            return;
+        }
+        userAudioHookStarted = false;
+        startUserAudioRecording(localMediaStream, attemptMediaResume.attemptid);
+    }
+
+    /**
      * Re-open the parent webcam after Return / Continue from summary or view.
      *
      * @return {void}
      */
     function resumeParentCameraKeepShell() {
         document.body.classList.remove('proctorlink-on-view');
+        document.body.classList.remove('proctorlink-on-summary');
+        userAudioHookStarted = false;
+
+        var beginResume = function() {
+            resumeParentCameraKeepShellNow();
+        };
+        if (window.__proctorlinkCameraStopping) {
+            Promise.resolve(window.__proctorlinkCameraStopping)
+                .catch(function() {
+                    return null;
+                })
+                .then(beginResume);
+            return;
+        }
+        beginResume();
+    }
+
+    /**
+     * @return {void}
+     */
+    function resumeParentCameraKeepShellNow() {
+        document.body.classList.remove('proctorlink-on-view');
+        document.body.classList.remove('proctorlink-on-summary');
         if (pausedStudentIframeSrc) {
             var container = document.querySelector('.student-iframe-container');
             if (!container) {
@@ -1168,6 +1205,7 @@ function($, str, ModalFactory, EyeTracking) {
             if (typeof liveProctorPollingResume === 'function') {
                 liveProctorPollingResume();
             }
+            restartAttemptAudioRecording();
             return;
         }
         if (!attemptMediaResume) {
