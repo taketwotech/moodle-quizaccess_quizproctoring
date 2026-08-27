@@ -182,8 +182,9 @@ try {
     }
 })();
 
-define(['jquery', 'core/str', 'core/modal_factory', 'quizaccess_quizproctoring/eye_tracking', 'core/modal_events'],
-function($, str, ModalFactory, EyeTracking, ModalEvents) {
+define(['jquery', 'core/str', 'quizaccess_quizproctoring/modal', 'quizaccess_quizproctoring/eye_tracking'],
+function($, str, ModalFactory, EyeTracking) {
+    var ModalEvents = ModalFactory.events;
     applyStoredVideoPositionStyle();
 
     $('.quizstartbuttondiv [type=submit]').prop("disabled", true);
@@ -844,6 +845,60 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             stream.getAudioTracks().some(function(track) {
                 return track && track.readyState === 'live';
             }));
+    }
+
+    /**
+     * Desktop Mac (Safari, Chrome, Firefox). Not iPhone/iPad.
+     *
+     * @return {boolean}
+     */
+    function isMacDesktop() {
+        var ua = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod/i.test(ua)) {
+            return false;
+        }
+        if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) {
+            return false;
+        }
+        return /Macintosh|Mac OS X/i.test(ua);
+    }
+
+    /**
+     * Merge mic tracks onto the camera stream. Clone when addTrack fails
+     * (Safari/Firefox Mac often reject a track already owned by another stream).
+     *
+     * @param {MediaStream} videoStream
+     * @param {MediaStream} audioStream
+     * @return {MediaStream}
+     */
+    function addMacAudioTracks(videoStream, audioStream) {
+        if (!videoStream || !audioStream) {
+            return videoStream;
+        }
+        audioStream.getAudioTracks().forEach(function(track) {
+            if (!track || track.readyState === 'ended') {
+                return;
+            }
+            track.enabled = true;
+            var already = videoStream.getAudioTracks().some(function(existing) {
+                return existing.id === track.id;
+            });
+            if (already) {
+                return;
+            }
+            try {
+                videoStream.addTrack(track);
+            } catch (e) {
+                try {
+                    if (typeof track.clone === 'function') {
+                        videoStream.addTrack(track.clone());
+                    }
+                } catch (err) {
+                    // Ignore.
+                }
+            }
+        });
+        return videoStream;
     }
 
     /**
@@ -2517,7 +2572,16 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             });
         };
 
-        return tryNext(0).then(verifyBothTracks);
+        return tryNext(0).then(verifyBothTracks).then(function(stream) {
+            if (!audio || mediaStreamHasLiveAudio(stream)) {
+                return stream;
+            }
+            if (strict) {
+                stopStream(stream);
+                return Promise.reject(new Error('Both camera and microphone are required'));
+            }
+            return ensureMicrophoneOnStream(stream);
+        });
     }
 
     /**
@@ -2585,17 +2649,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
             return Promise.resolve(stream);
         }
         return requestMicrophoneOnly().then(function(audioStream) {
-            try {
-                audioStream.getAudioTracks().forEach(function(track) {
-                    stream.addTrack(track);
-                });
-            } catch (e) {
-                // Ignore — fall through to the dedicated mic stream.
-            }
+            addMacAudioTracks(stream, audioStream);
             if (mediaStreamHasLiveAudio(stream)) {
                 return stream;
             }
-            return audioStream;
+            return mediaStreamHasLiveAudio(audioStream) ? audioStream : stream;
         }).catch(function() {
             return stream;
         });
@@ -2615,7 +2673,8 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         if (mobileAudioGestureRetryBound || !Number(enablerecordaudio)) {
             return;
         }
-        if (typeof ismobiledevice !== 'function' || !ismobiledevice()) {
+        var needsGesture = (typeof ismobiledevice === 'function' && ismobiledevice()) || isMacDesktop();
+        if (!needsGesture) {
             return;
         }
         mobileAudioGestureRetryBound = true;
@@ -3500,6 +3559,11 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                             }
                             tryRelayParentStreamToStudentIframe();
                         });
+                        if (Number(enablerecordaudio)) {
+                            bindMobileAudioGestureRetry(
+                                attemptid, enablerecordaudio, cmid, mainimage
+                            );
+                        }
                     }
                     let iframeReady = false;
                     let responseReceived = true;
@@ -3511,7 +3575,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                 iframeReady = true;
                                 liveStudentIframeReady = true;
                                 tryRelayParentStreamToStudentIframe();
-                                if (ismobiledevice() && Number(enablerecordaudio) &&
+                                if (Number(enablerecordaudio) &&
                                         !mediaStreamHasLiveAudio(localMediaStream)) {
                                     startMobileLiveAudioRecording(
                                         attemptid, enablerecordaudio, cmid, mainimage
@@ -3728,8 +3792,7 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 setupLocalMedia(cmid, mainimage, verifyduringattempt, attemptid,
                     teacher, enablestudentvideo, enablerecordaudio, setinterval,
                     quizid);
-                if (typeof ismobiledevice === 'function' && ismobiledevice() &&
-                        Number(enablerecordaudio)) {
+                if (Number(enablerecordaudio)) {
                     bindMobileAudioGestureRetry(
                         attemptid, enablerecordaudio, cmid, mainimage
                     );
@@ -3769,6 +3832,23 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                 return;
             }
             if (localMediaStream !== null) {
+                if (verifyduringattempt && Number(enablerecordaudio)) {
+                    var existingVideo = document.querySelector('video.quizaccess_quizproctoring-video');
+                    if (!existingVideo) {
+                        $('<canvas>').attr({id: 'canvas', width: '280',
+                            height: '240', 'style': 'display: none;'}).appendTo('body');
+                        appendAttemptVideo(enablestudentvideo);
+                        var attemptVideo = getAttemptVideoElement();
+                        if (attemptVideo) {
+                            attachStreamToVideoElement(attemptVideo, localMediaStream);
+                        }
+                    }
+                    ensureMicrophoneOnStream(localMediaStream).then(function(withAudio) {
+                        localMediaStream = withAudio || localMediaStream;
+                        startUserAudioRecording(localMediaStream, attemptid);
+                    });
+                    bindMobileAudioGestureRetry(attemptid, enablerecordaudio, cmid, mainimage);
+                }
                 if (callback) {
                     callback();
                 }
@@ -3812,11 +3892,9 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
                                     reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
                                 }
                             });
-                            if (typeof ismobiledevice === 'function' && ismobiledevice()) {
-                                bindMobileAudioGestureRetry(
-                                    attemptid, enablerecordaudio, cmid, mainimage
-                                );
-                            }
+                            bindMobileAudioGestureRetry(
+                                attemptid, enablerecordaudio, cmid, mainimage
+                            );
                         }
                     }
                     let allowproctoring = true;
@@ -4040,31 +4118,46 @@ function($, str, ModalFactory, EyeTracking, ModalEvents) {
         if (attemptid) {
             syncProctorlinkAttemptAudioOwner(attemptid);
         }
-        if (!stream || typeof stream.getAudioTracks !== 'function' || stream.getAudioTracks().length === 0) {
+        var begin = function(audioSource) {
+            if (!audioSource || typeof audioSource.getAudioTracks !== 'function') {
+                return;
+            }
+            audioSource.getAudioTracks().forEach(function(track) {
+                if (track) {
+                    track.enabled = true;
+                }
+            });
+            var tryStart = function(triesLeft) {
+                if (userAudioHookStarted) {
+                    return;
+                }
+                if (typeof window.useraudiorecord === 'function') {
+                    window.useraudiorecord(audioSource, attemptid);
+                    userAudioHookStarted = true;
+                    if (liveProctoringParentActive) {
+                        window.proctorlinkLiveAudioParent = true;
+                    }
+                    return;
+                }
+                if (triesLeft > 0) {
+                    window.setTimeout(function() {
+                        tryStart(triesLeft - 1);
+                    }, 200);
+                }
+            };
+            tryStart(15);
+        };
+        if (mediaStreamHasLiveAudio(stream)) {
+            begin(stream);
             return;
         }
-        stream.getAudioTracks().forEach(function(track) {
-            track.enabled = true;
+        ensureMicrophoneOnStream(stream || localMediaStream).then(function(withAudio) {
+            localMediaStream = withAudio || stream || localMediaStream;
+            if (mediaStreamHasLiveAudio(localMediaStream)) {
+                userAudioHookStarted = false;
+                begin(localMediaStream);
+            }
         });
-        var tryStart = function(triesLeft) {
-            if (userAudioHookStarted) {
-                return;
-            }
-            if (typeof window.useraudiorecord === 'function') {
-                window.useraudiorecord(stream, attemptid);
-                userAudioHookStarted = true;
-                if (liveProctoringParentActive) {
-                    window.proctorlinkLiveAudioParent = true;
-                }
-                return;
-            }
-            if (triesLeft > 0) {
-                window.setTimeout(function() {
-                    tryStart(triesLeft - 1);
-                }, 200);
-            }
-        };
-        tryStart(15);
     }
 
     /**
@@ -4445,7 +4538,7 @@ function applyDraggedVideoPosition(element, left, top, persistStyleSheet) {
     if (element.tagName !== 'VIDEO') {
         element.style.setProperty('pointer-events', 'auto', 'important');
     }
-    element.style.setProperty('cursor', 'move', 'important');
+    element.style.setProperty('cursor', 'grab', 'important');
     element.classList.add('video-drag-positioned');
 }
 
@@ -4551,11 +4644,49 @@ function makeDraggable(element) {
     let pendingY = 0;
     let lastLeft = 0;
     let lastTop = 0;
+    let originLeft = 0;
+    let originTop = 0;
+    let activePointerId = null;
+    const usePointer = typeof window.PointerEvent === 'function';
 
     element.style.setProperty('cursor', 'grab', 'important');
     element.style.setProperty('z-index', '9999999', 'important');
     element.style.setProperty('pointer-events', 'auto', 'important');
     element.style.setProperty('touch-action', 'none', 'important');
+    element.style.setProperty('user-select', 'none', 'important');
+    element.style.setProperty('-webkit-user-select', 'none', 'important');
+    element.style.setProperty('-webkit-user-drag', 'none');
+    element.setAttribute('draggable', 'false');
+
+    /**
+     * @param {boolean} on Whether a drag is active
+     * @return {void}
+     */
+    function setDraggingUi(on) {
+        if (on) {
+            document.body.classList.add('proctorlink-video-is-dragging');
+        } else {
+            document.body.classList.remove('proctorlink-video-is-dragging');
+        }
+    }
+
+    /**
+     * @return {void}
+     */
+    function releasePointer() {
+        if (activePointerId === null) {
+            return;
+        }
+        try {
+            if (element.releasePointerCapture &&
+                    (!element.hasPointerCapture || element.hasPointerCapture(activePointerId))) {
+                element.releasePointerCapture(activePointerId);
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        activePointerId = null;
+    }
 
     /**
      * @param {number} clientX
@@ -4591,15 +4722,23 @@ function makeDraggable(element) {
         }
         lastLeft = newLeft;
         lastTop = newTop;
-        applyDraggedVideoPosition(element, newLeft, newTop, false);
+        element.style.setProperty(
+            'transform',
+            'translate3d(' + (newLeft - originLeft) + 'px, ' + (newTop - originTop) + 'px, 0)',
+            'important'
+        );
     }
 
     /**
      * @param {number} clientX
      * @param {number} clientY
+     * @param {number|null} [pointerId]
      * @return {void}
      */
-    function beginDrag(clientX, clientY) {
+    function beginDrag(clientX, clientY, pointerId) {
+        if (isDragging) {
+            return;
+        }
         const rect = element.getBoundingClientRect();
         isDragging = true;
         offsetX = clientX - rect.left;
@@ -4608,14 +4747,29 @@ function makeDraggable(element) {
         dragHeight = rect.height;
         lastLeft = rect.left;
         lastTop = rect.top;
+        originLeft = rect.left;
+        originTop = rect.top;
         element.classList.add('video-dragging');
         element.style.setProperty('cursor', 'grabbing', 'important');
         element.style.setProperty('z-index', '9999999', 'important');
-        element.style.setProperty('will-change', 'left, top', 'important');
+        element.style.setProperty('will-change', 'transform', 'important');
+        element.style.setProperty('transform', 'translate3d(0, 0, 0)', 'important');
+        setDraggingUi(true);
+        if (pointerId !== undefined && pointerId !== null && element.setPointerCapture) {
+            try {
+                element.setPointerCapture(pointerId);
+                activePointerId = pointerId;
+            } catch (e) {
+                activePointerId = pointerId;
+            }
+        }
     }
 
     /**
      * End drag and persist position once.
+     *
+     * Moodle secure-window halt()s mouseup at body, so release must not rely
+     * on a bubbling document mouseup listener.
      *
      * @return {void}
      */
@@ -4629,55 +4783,108 @@ function makeDraggable(element) {
             rafId = 0;
             moveElement(pendingX, pendingY);
         }
+        releasePointer();
         element.classList.remove('video-dragging');
         element.style.setProperty('cursor', 'grab', 'important');
         element.style.removeProperty('will-change');
+        element.style.removeProperty('transform');
+        setDraggingUi(false);
+        applyDraggedVideoPosition(element, lastLeft, lastTop, false);
         persistVideoPosition(lastLeft, lastTop);
     }
 
-    element.addEventListener('mousedown', function(e) {
-        if (e.button !== 0) {
-            return;
-        }
+    /**
+     * @param {PointerEvent} e
+     * @return {boolean}
+     */
+    function isActivePointer(e) {
+        return activePointerId === null || e.pointerId === activePointerId;
+    }
+
+    element.addEventListener('dragstart', function(e) {
         e.preventDefault();
         e.stopPropagation();
-        beginDrag(e.clientX, e.clientY);
     });
 
-    document.addEventListener('mousemove', function(e) {
-        if (!isDragging) {
-            return;
+    if (usePointer) {
+        element.addEventListener('pointerdown', function(e) {
+            if (e.isPrimary === false) {
+                return;
+            }
+            if (e.pointerType === 'mouse' && e.button !== 0) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            beginDrag(e.clientX, e.clientY, e.pointerId);
+        });
+        element.addEventListener('pointermove', function(e) {
+            if (!isDragging || !isActivePointer(e)) {
+                return;
+            }
+            e.preventDefault();
+            queueMove(e.clientX, e.clientY);
+        });
+        const stopPointer = function(e) {
+            if (!isActivePointer(e)) {
+                return;
+            }
+            endDrag();
+        };
+        element.addEventListener('pointerup', stopPointer);
+        element.addEventListener('pointercancel', stopPointer);
+        element.addEventListener('lostpointercapture', function() {
+            endDrag();
+        });
+        window.addEventListener('pointerup', stopPointer, true);
+        window.addEventListener('pointercancel', stopPointer, true);
+    } else {
+        element.addEventListener('mousedown', function(e) {
+            if (e.button !== 0) {
+                return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            beginDrag(e.clientX, e.clientY);
+        });
+        window.addEventListener('mousemove', function(e) {
+            if (!isDragging) {
+                return;
+            }
+            e.preventDefault();
+            queueMove(e.clientX, e.clientY);
+        }, true);
+        window.addEventListener('mouseup', function() {
+            endDrag();
+        }, true);
+        element.addEventListener('touchstart', function(e) {
+            if (!e.touches || !e.touches.length) {
+                return;
+            }
+            const touch = e.touches[0];
+            beginDrag(touch.clientX, touch.clientY);
+        }, {passive: true});
+        window.addEventListener('touchmove', function(e) {
+            if (!isDragging || !e.touches || !e.touches.length) {
+                return;
+            }
+            e.preventDefault();
+            const touch = e.touches[0];
+            queueMove(touch.clientX, touch.clientY);
+        }, {passive: false, capture: true});
+        window.addEventListener('touchend', function() {
+            endDrag();
+        }, true);
+        window.addEventListener('touchcancel', function() {
+            endDrag();
+        }, true);
+    }
+
+    window.addEventListener('blur', endDrag);
+    document.addEventListener('visibilitychange', function() {
+        if (document.hidden) {
+            endDrag();
         }
-        e.preventDefault();
-        queueMove(e.clientX, e.clientY);
-    });
-
-    document.addEventListener('mouseup', function() {
-        endDrag();
-    });
-
-    element.addEventListener('touchstart', function(e) {
-        if (!e.touches || !e.touches.length) {
-            return;
-        }
-        const touch = e.touches[0];
-        beginDrag(touch.clientX, touch.clientY);
-    }, {passive: true});
-
-    document.addEventListener('touchmove', function(e) {
-        if (!isDragging || !e.touches || !e.touches.length) {
-            return;
-        }
-        e.preventDefault();
-        const touch = e.touches[0];
-        queueMove(touch.clientX, touch.clientY);
-    }, {passive: false});
-
-    document.addEventListener('touchend', function() {
-        endDrag();
-    });
-    document.addEventListener('touchcancel', function() {
-        endDrag();
     });
 }
 
@@ -4793,7 +5000,7 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
         bindOnlineProctoringTrackHandlers(
             stream, vElement, cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state
         );
-        if (Number(enablerecordaudio) && mediaStreamHasLiveAudio(stream)) {
+        if (Number(enablerecordaudio)) {
             userAudioHookStarted = false;
             startUserAudioRecording(stream, attemptid);
         }
@@ -4857,7 +5064,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
                 stream, vElement, cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state
             );
 
-            if (Number(enablerecordaudio) && mediaStreamHasLiveAudio(stream)) {
+            if (Number(enablerecordaudio)) {
                 startUserAudioRecording(stream, attemptid);
             }
             reportMissingMediaIfNeeded(cmid, attemptid, mainimage);

@@ -16,6 +16,7 @@
     let audioChunks = [];
     let audioContext, analyser, source;
     let recordingStarted = false;
+    let recordingStartedAt = 0;
     let silenceTimer = null;
     let recordingMaxTimer = null;
     let recordingSaved = false;
@@ -73,6 +74,7 @@
         maxSpeechBandPeakinessForUnvoiced: 14
     };
 
+    const MIN_UPLOAD_DURATION_MS = 1000;
     const dbName = 'audioRecordingsDB';
     const storeName = 'audioChunks';
     const ownerStorageKey = 'quizproctoring_audio_indexeddb_owner';
@@ -288,6 +290,22 @@
             return true;
         }
         return isSafariBrowser();
+    }
+
+    /**
+     * Desktop Mac (Safari, Chrome, Firefox). Not iPhone/iPad.
+     *
+     * @return {boolean}
+     */
+    function isMacDesktop() {
+        const ua = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod/i.test(ua)) {
+            return false;
+        }
+        if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) {
+            return false;
+        }
+        return /Macintosh|Mac OS X/i.test(ua);
     }
 
     /**
@@ -608,11 +626,15 @@
             energy >= Math.max(0.008, 1.2 * dynamicFloor) &&
             speechRatio >= 0.25 &&
             zcr <= SPEECH.maxZeroCrossingRate;
+        const macSpeech = isMacDesktop() &&
+            energy >= Math.max(0.008, 1.2 * dynamicFloor) &&
+            speechRatio >= 0.22 &&
+            zcr <= SPEECH.maxZeroCrossingRate;
         const mobileSpeech = isMobileBrowser() &&
             energy >= Math.max(0.006, 1.1 * dynamicFloor) &&
             speechRatio >= 0.2 &&
             zcr <= SPEECH.maxZeroCrossingRate;
-        const speechLike = voiced.isVoiced || unvoicedSpeech || safariSpeech || mobileSpeech;
+        const speechLike = voiced.isVoiced || unvoicedSpeech || safariSpeech || macSpeech || mobileSpeech;
 
         const transientLike = !recordingStarted && !voiced.isVoiced &&
             crest >= SPEECH.transientMinCrestFactor &&
@@ -655,6 +677,13 @@
     }
 
     function useraudiorecord(stream, attemptid) {
+        if (stream && typeof stream.getAudioTracks === 'function') {
+            stream.getAudioTracks().forEach(function(track) {
+                if (track) {
+                    track.enabled = true;
+                }
+            });
+        }
         if (!streamHasLiveAudio(stream)) {
             console.warn('No live audio tracks — skipping audio monitoring');
             return;
@@ -911,6 +940,7 @@
         audioChunks = [];
         recordingSaved = false;
         recordingStarted = true;
+        recordingStartedAt = 0;
 
         // No timeslice — one complete WebM (EBML header) per speech segment (standard behaviour).
         mediaRecorder.ondataavailable = function (e) {
@@ -919,20 +949,20 @@
                     blob: e.data,
                     timestamp: Math.floor(Date.now() / 1000),
                     attemptid: resolveAttemptId(),
-                    ownerKey: getOwnerKey() || ''
+                    ownerKey: getOwnerKey() || '',
+                    durationMs: getRecordingDurationMs()
                 });
             }
         };
 
         mediaRecorder.onstop = function () {
             if (!recordingSaved) {
-                for (const chunk of audioChunks) {
-                    saveToIndexedDB(chunk.blob, chunk.timestamp, chunk.attemptid, chunk.ownerKey);
-                }
+                persistRecordedChunks(audioChunks);
                 recordingSaved = true;
                 audioChunks = [];
             }
             recordingStarted = false;
+            recordingStartedAt = 0;
             silenceTimer = null;
             clearTimeout(recordingMaxTimer);
         };
@@ -944,6 +974,7 @@
 
         try {
             mediaRecorder.start();
+            recordingStartedAt = Date.now();
         } catch (err) {
             console.error('MediaRecorder start failed:', err);
             recordingStarted = false;
@@ -954,6 +985,42 @@
             console.log('Max duration reached — stopping recording');
             stopRecording();
         }, 60000);
+    }
+
+    /**
+     * Wall-clock length of the current MediaRecorder segment.
+     *
+     * @return {number}
+     */
+    function getRecordingDurationMs() {
+        if (!recordingStartedAt) {
+            return 0;
+        }
+        return Date.now() - recordingStartedAt;
+    }
+
+    /**
+     * Save speech segments that last at least 1 second. Shorter clips are dropped.
+     *
+     * @param {Array} chunks
+     * @return {Promise}
+     */
+    function persistRecordedChunks(chunks) {
+        const durationMs = getRecordingDurationMs();
+        if (durationMs < MIN_UPLOAD_DURATION_MS) {
+            return Promise.resolve();
+        }
+        const saves = [];
+        (chunks || []).forEach(function(chunk) {
+            if (!chunk || !chunk.blob) {
+                return;
+            }
+            saves.push(saveToIndexedDB(chunk.blob, chunk.timestamp, chunk.attemptid, chunk.ownerKey));
+        });
+        if (!saves.length) {
+            return Promise.resolve();
+        }
+        return Promise.all(saves);
     }
 
     function stopRecording() {
@@ -1262,20 +1329,15 @@
     function stopAndPersistCurrentRecording() {
         return new Promise((resolve) => {
             const persistPendingChunks = function() {
-                const saves = [];
-                if (!recordingSaved && audioChunks.length) {
-                    for (const chunk of audioChunks) {
-                        saves.push(saveToIndexedDB(
-                            chunk.blob, chunk.timestamp, chunk.attemptid, chunk.ownerKey
-                        ));
-                    }
-                    recordingSaved = true;
-                    audioChunks = [];
-                }
+                const savePromise = (!recordingSaved && audioChunks.length) ?
+                    persistRecordedChunks(audioChunks) : Promise.resolve();
+                recordingSaved = true;
+                audioChunks = [];
                 recordingStarted = false;
+                recordingStartedAt = 0;
                 silenceTimer = null;
                 clearTimeout(recordingMaxTimer);
-                Promise.all(saves).then(() => setTimeout(resolve, 150)).catch(() => resolve());
+                savePromise.then(() => setTimeout(resolve, 150)).catch(() => resolve());
             };
 
             if (!mediaRecorder || mediaRecorder.state !== 'recording') {
@@ -1599,12 +1661,12 @@
             console.log('Page is refreshing — stopping current recording and saving...');
             mediaRecorder.onstop = function () {
                 if (!recordingSaved) {
-                    for (const chunk of audioChunks) {
-                        saveToIndexedDB(chunk.blob, chunk.timestamp, chunk.attemptid, chunk.ownerKey);
-                    }
+                    persistRecordedChunks(audioChunks);
                     recordingSaved = true;
                     audioChunks = [];
                 }
+                recordingStarted = false;
+                recordingStartedAt = 0;
                 setTimeout(function () {
                     checkAndUploadChunks(true, true);
                 }, 100);

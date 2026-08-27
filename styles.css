@@ -15,6 +15,9 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     cursor: grab;
     touch-action: none;
     user-select: none;
+    -webkit-user-select: none;
+    /* stylelint-disable-next-line property-no-vendor-prefix */
+    -webkit-user-drag: none;
     transition: none;
 }
 
@@ -35,13 +38,15 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+    /* stylelint-disable-next-line property-no-vendor-prefix */
+    -webkit-user-drag: none;
     overflow: hidden;
 }
 
 .proctorlink-video-wrap.video-dragging {
     cursor: grabbing;
     /* stylelint-disable-next-line declaration-no-important */
-    will-change: left, top;
+    will-change: transform;
 }
 
 .proctorlink-video-wrap.video-drag-positioned {
@@ -70,6 +75,8 @@ body.proctorlink-attempt-shell .proctorlink-video-wrap #video {
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: inherit;
+    /* stylelint-disable-next-line property-no-vendor-prefix */
+    -webkit-user-drag: none;
 }
 
 video.quizaccess_quizproctoring-video:fullscreen,
@@ -163,7 +170,21 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video.video-dragg
     cursor: grabbing;
     transition: none;
     /* stylelint-disable-next-line declaration-no-important */
-    will-change: left, top;
+    will-change: transform;
+}
+
+/* Secure-window / quiz iframe otherwise swallows mouseup and the preview stays stuck. */
+body.proctorlink-video-is-dragging {
+    cursor: grabbing;
+    /* stylelint-disable declaration-no-important */
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    /* stylelint-enable declaration-no-important */
+}
+
+body.proctorlink-video-is-dragging iframe {
+    /* stylelint-disable-next-line declaration-no-important */
+    pointer-events: none !important;
 }
 
 #page-mod-quiz-attempt .quizaccess_quizproctoring-video.video-drag-positioned,
@@ -900,6 +921,11 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    /* stylelint-disable-next-line property-no-vendor-prefix */
+    -webkit-user-drag: none;
     transition: none;
 }
 
@@ -916,6 +942,11 @@ body.proctorlink-attempt-shell .proctorlink-video-wrap {
     max-height: 180px !important;
     /* stylelint-enable declaration-no-important */
     cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    /* stylelint-disable-next-line property-no-vendor-prefix */
+    -webkit-user-drag: none;
     overflow: hidden;
 }
 
