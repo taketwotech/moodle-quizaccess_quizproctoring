@@ -158,8 +158,21 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
      *
      */
     public function is_preflight_check_required($attemptid) {
-        global $SESSION, $DB, $USER;
+        global $SESSION, $DB, $USER, $SCRIPT;
         $attemptid = $attemptid ? $attemptid : 0;
+
+        // Only skip a second identity form inside the browser-security popup.
+        // With security "none", startattempt.php must still run validate_preflight_check
+        // so image_status is promoted from I to M as before.
+        if (!empty($SESSION->proctoringcheckedquizzes[$this->quiz->id])
+                && !empty($this->quiz->browsersecurity)
+                && $this->quiz->browsersecurity === 'securewindow') {
+            $onstartattempt = is_string($SCRIPT) && strpos($SCRIPT, 'startattempt.php') !== false;
+            if ($onstartattempt || $attemptid) {
+                return false;
+            }
+        }
+
         if (
             $DB->record_exists('quizaccess_main_proctor', [
                 'quizid' => $this->quiz->id,
@@ -372,7 +385,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $button = html_writer::tag(
             'button',
             get_string('takepicture', 'quizaccess_quizproctoring'),
-            ['class' => 'btn btn-primary', 'id' => 'takepicture']
+            ['class' => 'btn btn-primary', 'id' => 'takepicture', 'type' => 'button']
         );
         $html .= html_writer::div($button, 'col-md-9');
         $html .= html_writer::end_tag('div');
@@ -383,7 +396,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $button = html_writer::tag(
             'button',
             get_string('retake', 'quizaccess_quizproctoring'),
-            ['class' => 'btn btn-primary hidden', 'id' => 'retake']
+            ['class' => 'btn btn-primary hidden', 'id' => 'retake', 'type' => 'button']
         );
         $html .= html_writer::div($button, 'col-md-9');
         $html .= html_writer::end_tag('div');

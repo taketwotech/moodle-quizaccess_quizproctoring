@@ -566,6 +566,10 @@ function($, str, ModalFactory, EyeTracking) {
         if (!camera || typeof camera.startcamera !== 'function') {
             return;
         }
+        if (camera.preflightStartPending || camera.preflightStarted) {
+            return;
+        }
+        camera.preflightStartPending = true;
         var tries = 0;
         var maxTries = 50;
         var tick = function() {
@@ -574,12 +578,16 @@ function($, str, ModalFactory, EyeTracking) {
                 camera.video = video;
                 camera.canvas = document.getElementById(camera.canvasid) ||
                     document.getElementById('canvas');
+                camera.preflightStarted = true;
+                camera.preflightStartPending = false;
                 camera.startcamera();
                 return;
             }
             tries += 1;
             if (tries < maxTries) {
                 window.setTimeout(tick, 100);
+            } else {
+                camera.preflightStartPending = false;
             }
         };
         tick();
@@ -3318,6 +3326,10 @@ function($, str, ModalFactory, EyeTracking) {
         }
         proctorTimeIntervalMs = intervalSeconds * 1000;
         if (!verifyduringattempt) {
+            if (window.__proctorlinkPreflightInit) {
+                return;
+            }
+            window.__proctorlinkPreflightInit = true;
             localStorage.removeItem('eyecheckoff');
             if (document.readyState === 'complete') {
                 $('.quizstartbuttondiv [type=submit]').prop("disabled", false);
@@ -3327,16 +3339,22 @@ function($, str, ModalFactory, EyeTracking) {
                 });
             }
             camera = new Camera(cmid, mainimage, attemptid, quizid);
-            setupPreflightLiveAttemptShell([
-                cmid, false, true, attemptid, teacher, quizid, enableeyecheckreal,
-                studenthexstring, onlinestudent, securewindow, userfullname,
-                enablestudentvideo, enablerecordaudio, enableobjectdetect, setinterval,
-                warnings, userid, usergroup, detectionval, warningEmailThreshold, storeallimages
-            ]);
-            $('.quizstartbuttondiv [type=submit]').on('click', function() {
-                resetVideoPositionToDefault();
-                startPreflightCameraWhenReady(camera);
-            });
+            // Browser security already opens startattempt.php in a fullscreen popup.
+            // Do not also retarget that submit into the plugin iframe or the identity
+            // capture loads twice (modal on view.php + form in the popup/iframe).
+            if (securewindow !== 'securewindow') {
+                setupPreflightLiveAttemptShell([
+                    cmid, false, true, attemptid, teacher, quizid, enableeyecheckreal,
+                    studenthexstring, onlinestudent, securewindow, userfullname,
+                    enablestudentvideo, enablerecordaudio, enableobjectdetect, setinterval,
+                    warnings, userid, usergroup, detectionval, warningEmailThreshold, storeallimages
+                ]);
+            }
+            $('.quizstartbuttondiv [type=submit]').off('click.proctorlinkPreflight')
+                .on('click.proctorlinkPreflight', function() {
+                    resetVideoPositionToDefault();
+                    startPreflightCameraWhenReady(camera);
+                });
             $('#' + camera.takepictureid).on('click', function(e) {
                 e.preventDefault();
                 camera.takepicture();

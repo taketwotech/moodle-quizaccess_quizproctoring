@@ -119,7 +119,7 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
     }
 
     // Identity photo is stored with attemptid=0 until the attempt page binds it.
-    // The iframe shell early-return used to skip that bind — recover here.
+    // Capture AJAX writes image_status=I; validate_preflight_check promotes it to M.
     $main = $DB->get_record('quizaccess_main_proctor', [
         'userid' => $userid,
         'quizid' => $quizid,
@@ -127,6 +127,18 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
         'image_status' => 'M',
         'deleted' => 0,
     ]);
+    if (!$main) {
+        $main = $DB->get_record('quizaccess_main_proctor', [
+            'userid' => $userid,
+            'quizid' => $quizid,
+            'attemptid' => 0,
+            'image_status' => 'I',
+            'deleted' => 0,
+        ]);
+        if ($main) {
+            $main->image_status = 'M';
+        }
+    }
     if ($main) {
         $main->attemptid = $attemptid;
         $DB->update_record('quizaccess_main_proctor', $main);
@@ -282,14 +294,24 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $usergroup = $DB->get_field_sql($sql, ['groupingid' => $proctoringgrouping->id, 'userid' => $USER->id]);
     }
 
-    if (
+    $proctoreddata = $DB->get_record('quizaccess_main_proctor', [
+        'userid' => $user->id,
+        'quizid' => $quizid,
+        'image_status' => 'M',
+        'attemptid' => 0,
+    ]);
+    if (!$proctoreddata) {
         $proctoreddata = $DB->get_record('quizaccess_main_proctor', [
             'userid' => $user->id,
             'quizid' => $quizid,
-            'image_status' => 'M',
+            'image_status' => 'I',
             'attemptid' => 0,
-        ])
-    ) {
+        ]);
+        if ($proctoreddata) {
+            $proctoreddata->image_status = 'M';
+        }
+    }
+    if ($proctoreddata) {
         $proctoreddata->attemptid = $attemptid;
         $warningsleft = $quizaproctoring->warning_threshold;
         $DB->update_record('quizaccess_main_proctor', $proctoreddata);

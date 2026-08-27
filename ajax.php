@@ -27,6 +27,7 @@ define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 require_login();
+global $SESSION, $USER, $DB, $CFG, $PAGE;
 
 $img = optional_param('imgBase64', '', PARAM_RAW);
 $cmid = required_param('cmid', PARAM_INT);
@@ -429,6 +430,12 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             'message' => get_string('verificationunavailable', 'quizaccess_quizproctoring'),
         ]);
     } else {
+        if ($mainimage) {
+            if (empty($SESSION->proctoringcheckedquizzes) || !is_array($SESSION->proctoringcheckedquizzes)) {
+                $SESSION->proctoringcheckedquizzes = [];
+            }
+            $SESSION->proctoringcheckedquizzes[$cm->instance] = true;
+        }
         echo json_encode(['status' => 'true']);
     }
     die();
