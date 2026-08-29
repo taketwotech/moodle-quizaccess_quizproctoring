@@ -250,8 +250,10 @@ function($, str, ModalFactory, EyeTracking) {
         const requireAudio = wantAudio && USE_AUDIO && !cameraInstance.mainimage;
         beginMediaAcquire(cameraInstance.cmid, cameraInstance.attemptid, cameraInstance.mainimage, requireAudio);
         const mediaPromise = existingStream ?
-            Promise.resolve(existingStream) :
-            requestPreferredUserMediaWithRetry(wantAudio, false);
+            ensureStreamIsFrontCamera(existingStream, wantAudio) :
+            preparePopupCameraAccess().then(function() {
+                return requestPreferredUserMediaWithRetry(wantAudio, false);
+            });
         return mediaPromise
             .then(function(stream) {
                 endMediaAcquire();
@@ -263,7 +265,10 @@ function($, str, ModalFactory, EyeTracking) {
                 if (videoElement) {
                     attachStreamToVideoElement(videoElement, stream);
                     localMediaStream = stream;
-                    if (!USE_AUDIO || mediaStreamHasLiveAudio(stream)) {
+                    startFrontCameraGuard();
+                    if (mediaStreamHasLiveAudio(stream)) {
+                        audioPermissionSettled = true;
+                        mobileAudioPermissionSettled = true;
                         clearMediaDisabledAlertState();
                     }
                     $(videoElement).show();
@@ -289,6 +294,8 @@ function($, str, ModalFactory, EyeTracking) {
                     if (USE_AUDIO) {
                         const audioTrack = stream.getAudioTracks()[0];
                         if (audioTrack) {
+                            audioPermissionSettled = true;
+                            mobileAudioPermissionSettled = true;
                             audioTrack.onended = function() {
                                 if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
                                     return;
@@ -299,12 +306,6 @@ function($, str, ModalFactory, EyeTracking) {
                                     cameraInstance.mainimage
                                 );
                             };
-                        } else if (!cameraInstance.mainimage) {
-                            reportMissingMediaIfNeeded(
-                                cameraInstance.cmid,
-                                cameraInstance.attemptid,
-                                cameraInstance.mainimage
-                            );
                         }
                     }
                     if (cameraInstance.attemptid &&
@@ -632,6 +633,7 @@ function($, str, ModalFactory, EyeTracking) {
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
     var mobileAudioPermissionSettled = true;
+    var audioPermissionSettled = true;
     var mobileAudioAcquireInFlight = false;
     var userAudioHookStarted = false;
     var mobileAudioGestureRetryBound = false;
@@ -646,6 +648,137 @@ function($, str, ModalFactory, EyeTracking) {
     var mediaAcquireInProgress = false;
     var mediaAcquireTimeoutId = null;
     var MEDIA_ACQUIRE_TIMEOUT_MS = 12000;
+
+    /**
+     * Permission prompts and Android camera hand-off into Moodle's popup
+     * need longer than 12s or we fire a false "camera is disabled" warning.
+     *
+     * @return {number}
+     */
+    function getMediaAcquireTimeoutMs() {
+        try {
+            if (window.opener && !window.opener.closed && window.opener !== window) {
+                return 45000;
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+            return 30000;
+        }
+        return MEDIA_ACQUIRE_TIMEOUT_MS;
+    }
+
+    /**
+     * Stop every local camera/mic track. The opener must release the hardware
+     * before the secure-window popup can open the front camera on Android.
+     *
+     * @return {void}
+     */
+    function releaseAllLocalMediaTracks() {
+        stopFrontCameraGuard();
+        if (localMediaStream) {
+            try {
+                localMediaStream.getTracks().forEach(function(track) {
+                    try {
+                        track.onended = null;
+                    } catch (e2) {
+                        // Ignore.
+                    }
+                    track.stop();
+                });
+            } catch (e) {
+                // Ignore.
+            }
+            localMediaStream = null;
+        }
+        document.querySelectorAll('video').forEach(function(videoEl) {
+            if (!videoEl.srcObject) {
+                return;
+            }
+            try {
+                videoEl.srcObject.getTracks().forEach(function(track) {
+                    try {
+                        track.onended = null;
+                    } catch (e2) {
+                        // Ignore.
+                    }
+                    track.stop();
+                });
+            } catch (e) {
+                // Ignore.
+            }
+            videoEl.srcObject = null;
+        });
+    }
+
+    window.__proctorlinkReleaseCamera = releaseAllLocalMediaTracks;
+
+    /**
+     * Ask the quiz view window to drop the camera, then wait so Android can
+     * hand the device to this popup.
+     *
+     * @return {Promise<void>}
+     */
+    function preparePopupCameraAccess() {
+        try {
+            if (window.opener && !window.opener.closed &&
+                    typeof window.opener.__proctorlinkReleaseCamera === 'function') {
+                window.opener.__proctorlinkReleaseCamera();
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        var fromPopup = false;
+        try {
+            fromPopup = Boolean(window.opener && !window.opener.closed && window.opener !== window);
+        } catch (e2) {
+            fromPopup = false;
+        }
+        if (!fromPopup) {
+            return Promise.resolve();
+        }
+        var wait = 400;
+        if (isAndroidPhone() || (typeof ismobiledevice === 'function' && ismobiledevice())) {
+            wait = 800;
+        }
+        return new Promise(function(resolve) {
+            window.setTimeout(resolve, wait);
+        });
+    }
+
+    /**
+     * Release the identity-capture camera when the quiz starts in a popup.
+     * Keep it if the form is retargeted into the plugin iframe shell.
+     *
+     * @return {void}
+     */
+    function bindOpenerCameraRelease() {
+        if (window.__proctorlinkReleaseBound) {
+            return;
+        }
+        window.__proctorlinkReleaseBound = true;
+        $(document).on('click.proctorlinkReleaseCam', '#id_submitbutton', function() {
+            var form = this.form || $(this).closest('form')[0];
+            var target = form ? (form.target || form.getAttribute('target') || '') : '';
+            if (target === QUIZ_ATTEMPT_IFRAME_NAME) {
+                return;
+            }
+            releaseAllLocalMediaTracks();
+        });
+        $(document).on('submit.proctorlinkReleaseCam', 'form', function() {
+            var target = this.target || this.getAttribute('target') || '';
+            if (target === QUIZ_ATTEMPT_IFRAME_NAME) {
+                return;
+            }
+            if (!$(this).find('#id_submitbutton').length) {
+                return;
+            }
+            releaseAllLocalMediaTracks();
+        });
+    }
+
+    bindOpenerCameraRelease();
     const DETECTION_FRAME_WIDTH = 640;
     const DETECTION_FRAME_HEIGHT = 480;
     var QUIZ_ATTEMPT_IFRAME_NAME = 'proctorlink-quiz-in-if';
@@ -692,6 +825,11 @@ function($, str, ModalFactory, EyeTracking) {
      */
     function beginMediaAcquire(cmid, attemptid, mainimage, requireAudio) {
         mediaAcquireInProgress = true;
+        if (requireAudio) {
+            audioPermissionSettled = false;
+            mobileAudioPermissionSettled = false;
+        }
+        clearMediaDisabledAlertState();
         clearMediaAcquireTimeout();
         mediaAcquireTimeoutId = window.setTimeout(function() {
             mediaAcquireTimeoutId = null;
@@ -713,8 +851,14 @@ function($, str, ModalFactory, EyeTracking) {
             if (hasLiveVideo && (!requireAudio || hasLiveAudio)) {
                 return;
             }
+            if (mainimage) {
+                return;
+            }
+            if (hasLiveVideo && requireAudio && !hasLiveAudio) {
+                return;
+            }
             reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
-        }, MEDIA_ACQUIRE_TIMEOUT_MS);
+        }, getMediaAcquireTimeoutMs());
     }
 
     /**
@@ -923,6 +1067,9 @@ function($, str, ModalFactory, EyeTracking) {
         var hasVideo = assumeVideo || mediaStreamHasLiveVideo(localMediaStream);
         var hasAudio = mediaStreamHasLiveAudio(localMediaStream);
         var needAudio = ASK_AUDIO;
+        if (needAudio && !hasAudio && !audioPermissionSettled) {
+            return false;
+        }
         if (hasVideo && (!needAudio || hasAudio)) {
             clearMediaDisabledAlertState();
             return false;
@@ -972,6 +1119,7 @@ function($, str, ModalFactory, EyeTracking) {
         if (options && options.isView) {
             document.body.classList.add('proctorlink-on-view');
         }
+        stopFrontCameraGuard();
         try {
             EyeTracking.stop(false);
         } catch (e) {
@@ -2521,9 +2669,463 @@ function($, str, ModalFactory, EyeTracking) {
         return iframe;
     }
 
+    var FRONT_CAMERA_STORAGE_KEY = 'quizproctoring_front_cam_v4';
+    var preferredFrontCameraDeviceId = null;
+    var frontCameraGuardTimer = null;
+    var frontCameraGuardInFlight = false;
+
+    /**
+     * Stop every track on a MediaStream.
+     *
+     * @param {MediaStream} stream
+     * @return {void}
+     */
+    function stopMediaStream(stream) {
+        if (!stream || !stream.getTracks) {
+            return;
+        }
+        try {
+            stream.getTracks().forEach(function(track) {
+                try {
+                    track.onended = null;
+                } catch (e2) {
+                    // Ignore.
+                }
+                track.stop();
+            });
+        } catch (e) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function isAndroidPhone() {
+        return /Android/i.test(navigator.userAgent || '');
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function isIosPhone() {
+        var ua = navigator.userAgent || '';
+        return /iPhone|iPad|iPod/i.test(ua) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function isPhoneCameraDevice() {
+        return isAndroidPhone() || isIosPhone() ||
+            (typeof ismobiledevice === 'function' && ismobiledevice());
+    }
+
+    /**
+     * @param {string} label
+     * @return {string} front|rear|unknown
+     */
+    function classifyCameraLabel(label) {
+        var text = String(label || '').toLowerCase();
+        if (!text) {
+            return 'unknown';
+        }
+        if (/facing[\s:_-]*(back|environment)|back camera|rear camera|environment|world facing/.test(text) &&
+                !/front/.test(text)) {
+            return 'rear';
+        }
+        if (/facing[\s:_-]*front|front camera|front-facing|user facing|selfie|前置|전면/.test(text) ||
+                ((/front|face|user/.test(text)) && !/back|rear|environment|world/.test(text))) {
+            return 'front';
+        }
+        if (/back|rear|environment|world/.test(text)) {
+            return 'rear';
+        }
+        return 'unknown';
+    }
+
+    /**
+     * @param {MediaStreamTrack} track
+     * @return {string}
+     */
+    function getTrackDeviceId(track) {
+        if (!track) {
+            return '';
+        }
+        try {
+            return String((track.getSettings() || {}).deviceId || '');
+        } catch (e) {
+            return '';
+        }
+    }
+
+    /**
+     * @param {MediaStreamTrack} track
+     * @return {string} front|rear|unknown
+     */
+    function classifyVideoTrack(track) {
+        if (!track) {
+            return 'unknown';
+        }
+        var mode = '';
+        try {
+            mode = String((track.getSettings() || {}).facingMode || '').toLowerCase();
+        } catch (e) {
+            mode = '';
+        }
+        if (mode === 'user') {
+            return 'front';
+        }
+        if (mode === 'environment' || mode === 'left' || mode === 'right') {
+            return 'rear';
+        }
+        try {
+            var caps = typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+            var modes = caps && caps.facingMode ? [].concat(caps.facingMode) : [];
+            modes = modes.map(function(item) {
+                return String(item).toLowerCase();
+            });
+            if (modes.indexOf('user') !== -1 && modes.indexOf('environment') === -1) {
+                return 'front';
+            }
+            if (modes.indexOf('environment') !== -1 && modes.indexOf('user') === -1) {
+                return 'rear';
+            }
+        } catch (e2) {
+            // Ignore.
+        }
+        return classifyCameraLabel(track.label);
+    }
+
+    /**
+     * @param {MediaStream} stream
+     * @return {string} front|rear|unknown
+     */
+    function classifyStreamCamera(stream) {
+        var track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+        return classifyVideoTrack(track);
+    }
+
+    /**
+     * @return {string|null}
+     */
+    function getStoredFrontCameraDeviceId() {
+        if (preferredFrontCameraDeviceId) {
+            return preferredFrontCameraDeviceId;
+        }
+        try {
+            var stored = window.localStorage.getItem(FRONT_CAMERA_STORAGE_KEY);
+            if (stored) {
+                preferredFrontCameraDeviceId = stored;
+                return stored;
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        return null;
+    }
+
+    /**
+     * @return {void}
+     */
+    function clearStoredFrontCameraDeviceId() {
+        preferredFrontCameraDeviceId = null;
+        try {
+            window.localStorage.removeItem(FRONT_CAMERA_STORAGE_KEY);
+            window.localStorage.removeItem('quizproctoring_front_cam_v3');
+            window.localStorage.removeItem('quizproctoring_front_camera_device');
+            window.localStorage.removeItem('quizproctoring_front_cam_v2');
+        } catch (e) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * Lock the current lens for the rest of the attempt. Android often omits
+     * facingMode even for the selfie camera — still persist that device id so
+     * later getUserMedia calls do not fall back to the rear camera.
+     *
+     * @param {MediaStream} stream
+     * @return {void}
+     */
+    function rememberFrontCameraFromStream(stream) {
+        if (classifyStreamCamera(stream) === 'rear') {
+            return;
+        }
+        var track = stream.getVideoTracks()[0];
+        var deviceId = getTrackDeviceId(track);
+        if (!deviceId) {
+            return;
+        }
+        preferredFrontCameraDeviceId = deviceId;
+        try {
+            window.localStorage.setItem(FRONT_CAMERA_STORAGE_KEY, deviceId);
+        } catch (e) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * Drop any video tracks from a mic-only request. Some Android browsers
+     * treat {audio: true} as "default camera + mic" and attach the rear lens.
+     *
+     * @param {MediaStream} stream
+     * @return {void}
+     */
+    function stripVideoTracksFromStream(stream) {
+        if (!stream || !stream.getVideoTracks) {
+            return;
+        }
+        stream.getVideoTracks().forEach(function(track) {
+            try {
+                stream.removeTrack(track);
+            } catch (e) {
+                // Ignore.
+            }
+            try {
+                track.stop();
+            } catch (e2) {
+                // Ignore.
+            }
+        });
+    }
+
+    /**
+     * @return {Promise<MediaDeviceInfo[]>}
+     */
+    function listVideoInputDevices() {
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+            return Promise.resolve([]);
+        }
+        return navigator.mediaDevices.enumerateDevices().then(function(devices) {
+            return devices.filter(function(device) {
+                return device.kind === 'videoinput' && device.deviceId;
+            });
+        }).catch(function() {
+            return [];
+        });
+    }
+
+    /**
+     * Pick a front-camera device id. On Android the first listed camera is the
+     * rear lens; extra rear modules sit in the middle; the selfie lens is last
+     * or labelled "facing front".
+     *
+     * @param {MediaStream} currentStream
+     * @param {string[]} [skipIds]
+     * @return {Promise<string|null>}
+     */
+    function pickFrontCameraDeviceId(currentStream, skipIds) {
+        skipIds = skipIds || [];
+        var currentTrack = currentStream && currentStream.getVideoTracks ?
+            currentStream.getVideoTracks()[0] : null;
+        var currentId = getTrackDeviceId(currentTrack);
+        return listVideoInputDevices().then(function(inputs) {
+            var eligible = inputs.filter(function(device) {
+                return skipIds.indexOf(device.deviceId) === -1 &&
+                    device.deviceId !== currentId &&
+                    classifyCameraLabel(device.label) !== 'rear';
+            });
+            var labelledFront = eligible.filter(function(device) {
+                return classifyCameraLabel(device.label) === 'front';
+            });
+            if (labelledFront.length) {
+                return labelledFront[0].deviceId;
+            }
+            var stored = getStoredFrontCameraDeviceId();
+            if (stored && skipIds.indexOf(stored) === -1 && stored !== currentId) {
+                var storedInfo = inputs.filter(function(device) {
+                    return device.deviceId === stored;
+                })[0];
+                if (!storedInfo || classifyCameraLabel(storedInfo.label) !== 'rear') {
+                    return stored;
+                }
+            }
+            if (isAndroidPhone() && inputs.length >= 2) {
+                var backId = inputs[0].deviceId;
+                eligible = eligible.filter(function(device) {
+                    return device.deviceId !== backId;
+                });
+            }
+            if (eligible.length) {
+                return eligible[eligible.length - 1].deviceId;
+            }
+            return null;
+        });
+    }
+
+    /**
+     * True when this stream is the rear camera. Empty facingMode is NOT rear —
+     * Android often leaves it blank for the selfie lens too.
+     *
+     * @param {MediaStream} stream
+     * @param {MediaDeviceInfo[]} inputs
+     * @return {boolean}
+     */
+    function isProvenRearCamera(stream, inputs) {
+        var kind = classifyStreamCamera(stream);
+        if (kind === 'rear') {
+            return true;
+        }
+        if (kind === 'front') {
+            return false;
+        }
+        var currentId = getTrackDeviceId(stream.getVideoTracks()[0]);
+        if (!currentId || !inputs || !inputs.length) {
+            return false;
+        }
+        var info = inputs.filter(function(device) {
+            return device.deviceId === currentId;
+        })[0];
+        if (info && classifyCameraLabel(info.label) === 'rear') {
+            return true;
+        }
+        if (info && classifyCameraLabel(info.label) === 'front') {
+            return false;
+        }
+        return isAndroidPhone() && inputs.length >= 2 && inputs[0].deviceId === currentId;
+    }
+
+    /**
+     * Reopen the camera on a specific device. Request mic in the same call so
+     * Android does not open a second (rear) camera for audio.
+     *
+     * @param {MediaStream} oldStream
+     * @param {boolean} wantAudio
+     * @param {string|null} deviceId
+     * @return {Promise<MediaStream>}
+     */
+    function reopenFrontCamera(oldStream, wantAudio, deviceId) {
+        stopMediaStream(oldStream);
+        var wait = isAndroidPhone() ? 600 : 150;
+        var audio = Boolean(wantAudio);
+        return new Promise(function(resolve) {
+            window.setTimeout(resolve, wait);
+        }).then(function() {
+            var constraints = deviceId ?
+                {video: {deviceId: {exact: deviceId}}, audio: audio} :
+                {video: {facingMode: {exact: 'user'}}, audio: audio};
+            return navigator.mediaDevices.getUserMedia(constraints).catch(function() {
+                var fallback = deviceId ?
+                    {video: {deviceId: {ideal: deviceId}, facingMode: {ideal: 'user'}}, audio: audio} :
+                    {video: {facingMode: {ideal: 'user'}}, audio: audio};
+                return navigator.mediaDevices.getUserMedia(fallback).catch(function(err) {
+                    if (!audio) {
+                        return Promise.reject(err);
+                    }
+                    fallback.audio = false;
+                    return navigator.mediaDevices.getUserMedia(fallback);
+                });
+            });
+        });
+    }
+
+    /**
+     * Switch only when the stream is proven to be the rear camera.
+     *
+     * @param {MediaStream} stream
+     * @param {boolean} wantAudio
+     * @param {string[]} [skipIds]
+     * @return {Promise<MediaStream>}
+     */
+    function ensureStreamIsFrontCamera(stream, wantAudio, skipIds) {
+        if (!stream || !mediaStreamHasLiveVideo(stream)) {
+            return Promise.resolve(stream);
+        }
+        skipIds = skipIds ? skipIds.slice() : [];
+        var currentId = getTrackDeviceId(stream.getVideoTracks()[0]);
+        if (classifyStreamCamera(stream) === 'front') {
+            rememberFrontCameraFromStream(stream);
+            return Promise.resolve(stream);
+        }
+        if (preferredFrontCameraDeviceId && currentId === preferredFrontCameraDeviceId &&
+                classifyStreamCamera(stream) !== 'rear') {
+            return Promise.resolve(stream);
+        }
+        if (skipIds.length >= 3) {
+            rememberFrontCameraFromStream(stream);
+            return Promise.resolve(stream);
+        }
+        return listVideoInputDevices().then(function(inputs) {
+            if (!isProvenRearCamera(stream, inputs)) {
+                rememberFrontCameraFromStream(stream);
+                return stream;
+            }
+            if (currentId && currentId === getStoredFrontCameraDeviceId()) {
+                clearStoredFrontCameraDeviceId();
+            }
+            if (currentId) {
+                skipIds.push(currentId);
+            }
+            return pickFrontCameraDeviceId(stream, skipIds).then(function(frontId) {
+                return reopenFrontCamera(stream, wantAudio, frontId || null).then(function(nextStream) {
+                    return listVideoInputDevices().then(function(nextInputs) {
+                        if (isProvenRearCamera(nextStream, nextInputs)) {
+                            return ensureStreamIsFrontCamera(nextStream, wantAudio, skipIds);
+                        }
+                        rememberFrontCameraFromStream(nextStream);
+                        return nextStream;
+                    });
+                }).catch(function() {
+                    return Promise.reject(new Error('Front camera unavailable'));
+                });
+            });
+        });
+    }
+
+    /**
+     * @return {void}
+     */
+    function stopFrontCameraGuard() {
+        if (frontCameraGuardTimer) {
+            window.clearInterval(frontCameraGuardTimer);
+            frontCameraGuardTimer = null;
+        }
+        frontCameraGuardInFlight = false;
+    }
+
+    /**
+     * Keep the attempt preview on the front camera if Android later swaps to the rear lens.
+     *
+     * @return {void}
+     */
+    function startFrontCameraGuard() {
+        if (!isPhoneCameraDevice() || frontCameraGuardTimer) {
+            return;
+        }
+        frontCameraGuardTimer = window.setInterval(function() {
+            if (frontCameraGuardInFlight || quizTerminationInProgress ||
+                    shouldSuppressMediaAlerts() || mediaAcquireInProgress) {
+                return;
+            }
+            if (!mediaStreamHasLiveVideo(localMediaStream)) {
+                return;
+            }
+            frontCameraGuardInFlight = true;
+            listVideoInputDevices().then(function(inputs) {
+                if (!isProvenRearCamera(localMediaStream, inputs)) {
+                    return null;
+                }
+                return ensureStreamIsFrontCamera(localMediaStream, ASK_AUDIO).then(function(stream) {
+                    localMediaStream = stream;
+                    document.querySelectorAll('video#video, video.quizaccess_quizproctoring-video')
+                        .forEach(function(videoEl) {
+                            attachStreamToVideoElement(videoEl, stream);
+                        });
+                    return stream;
+                });
+            }).catch(function() {
+                return null;
+            }).finally(function() {
+                frontCameraGuardInFlight = false;
+            });
+        }, 2000);
+    }
+
     /**
      * Open camera preferring the front (user-facing) lens.
-     * Falls back through softer constraints for phones that reject exact facingMode.
+     * Never start with unconstrained {video: true} — that is the rear camera on Android.
      *
      * @param {boolean} wantAudio whether to include microphone
      * @param {boolean} [strictBoth] when true with wantAudio, never fall back to camera-only
@@ -2532,25 +3134,6 @@ function($, str, ModalFactory, EyeTracking) {
     function requestPreferredUserMedia(wantAudio, strictBoth) {
         const audio = Boolean(wantAudio);
         const strict = Boolean(strictBoth);
-        const attempts = [
-            {video: true, audio: audio},
-            {video: {facingMode: {ideal: 'user'}}, audio: audio},
-            {video: {facingMode: 'user'}, audio: audio},
-            {video: {facingMode: {exact: 'user'}}, audio: audio},
-        ];
-
-        const stopStream = function(stream) {
-            if (!stream || !stream.getTracks) {
-                return;
-            }
-            try {
-                stream.getTracks().forEach(function(track) {
-                    track.stop();
-                });
-            } catch (e) {
-                // Ignore.
-            }
-        };
 
         const verifyBothTracks = function(stream) {
             if (!strict || !audio) {
@@ -2565,15 +3148,16 @@ function($, str, ModalFactory, EyeTracking) {
             if (hasVideo && hasAudio) {
                 return stream;
             }
-            stopStream(stream);
+            stopMediaStream(stream);
             return Promise.reject(new Error('Both camera and microphone are required'));
         };
 
-        const openVideoThenAudio = function() {
-            return navigator.mediaDevices.getUserMedia({video: true, audio: false})
+        const openVideoThenAudio = function(videoConstraints) {
+            return navigator.mediaDevices.getUserMedia({video: videoConstraints, audio: false})
                 .then(function(videoStream) {
                     return navigator.mediaDevices.getUserMedia({audio: true, video: false})
                         .then(function(audioStream) {
+                            stripVideoTracksFromStream(audioStream);
                             audioStream.getAudioTracks().forEach(function(track) {
                                 videoStream.addTrack(track);
                             });
@@ -2581,7 +3165,7 @@ function($, str, ModalFactory, EyeTracking) {
                         })
                         .catch(function(audioErr) {
                             if (strict) {
-                                stopStream(videoStream);
+                                stopMediaStream(videoStream);
                                 return Promise.reject(audioErr);
                             }
                             return videoStream;
@@ -2589,44 +3173,97 @@ function($, str, ModalFactory, EyeTracking) {
                 });
         };
 
-        const tryNext = function(index) {
-            if (index >= attempts.length) {
-                if (audio) {
-                    return openVideoThenAudio().catch(function(seqErr) {
-                        if (!strict) {
-                            return requestPreferredUserMedia(false);
-                        }
-                        return Promise.reject(seqErr || new Error('getUserMedia failed for all constraints'));
-                    });
-                }
-                return Promise.reject(new Error('getUserMedia failed for all constraints'));
+        const buildAttempts = function(inputs) {
+            var attempts = [];
+            var frontIds = [];
+            var storedId = getStoredFrontCameraDeviceId();
+            if (storedId) {
+                frontIds.push(storedId);
             }
-            return navigator.mediaDevices.getUserMedia(attempts[index]).catch(function(err) {
-                if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError' ||
-                        err.name === 'ConstraintNotSatisfiedError')) {
-                    return tryNext(index + 1);
+            inputs.filter(function(device) {
+                return classifyCameraLabel(device.label) === 'front';
+            }).forEach(function(device) {
+                if (frontIds.indexOf(device.deviceId) === -1) {
+                    frontIds.push(device.deviceId);
                 }
-                if (audio && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
-                    if (strict) {
-                        return Promise.reject(err);
-                    }
-                    return requestPreferredUserMedia(false).catch(function() {
-                        throw err;
-                    });
-                }
-                return tryNext(index + 1);
             });
+            if (!frontIds.length && isAndroidPhone() && inputs.length >= 2) {
+                var second = inputs[1];
+                if (second && classifyCameraLabel(second.label) !== 'rear') {
+                    frontIds.push(second.deviceId);
+                }
+            }
+            frontIds.forEach(function(id) {
+                attempts.push({video: {deviceId: {exact: id}}, audio: audio});
+                attempts.push({
+                    video: {deviceId: {ideal: id}, facingMode: {ideal: 'user'}},
+                    audio: audio
+                });
+            });
+            attempts.push({video: {facingMode: {exact: 'user'}}, audio: audio});
+            attempts.push({video: {facingMode: 'user'}, audio: audio});
+            attempts.push({video: {facingMode: {ideal: 'user'}}, audio: audio});
+            if (!isPhoneCameraDevice()) {
+                attempts.push({video: true, audio: audio});
+            }
+            return attempts;
         };
 
-        return tryNext(0).then(verifyBothTracks).then(function(stream) {
+        const tryConstraints = function(attempts) {
+            const tryNext = function(index) {
+                if (index >= attempts.length) {
+                    if (audio) {
+                        return openVideoThenAudio({facingMode: {ideal: 'user'}}).catch(function(seqErr) {
+                            if (!strict) {
+                                return requestPreferredUserMedia(false);
+                            }
+                            return Promise.reject(seqErr || new Error('getUserMedia failed for all constraints'));
+                        });
+                    }
+                    return Promise.reject(new Error('getUserMedia failed for all constraints'));
+                }
+                return navigator.mediaDevices.getUserMedia(attempts[index]).catch(function(err) {
+                    var errName = err && err.name ? err.name : '';
+                    if (errName === 'OverconstrainedError' || errName === 'NotFoundError' ||
+                            errName === 'ConstraintNotSatisfiedError') {
+                        return tryNext(index + 1);
+                    }
+                    if (errName === 'NotReadableError' || errName === 'AbortError') {
+                        return Promise.reject(err);
+                    }
+                    if (audio && (errName === 'NotAllowedError' || errName === 'PermissionDeniedError')) {
+                        if (strict) {
+                            return Promise.reject(err);
+                        }
+                        return requestPreferredUserMedia(false).catch(function() {
+                            throw err;
+                        });
+                    }
+                    return tryNext(index + 1);
+                });
+            };
+            return tryNext(0);
+        };
+
+        return listVideoInputDevices().then(function(inputs) {
+            return tryConstraints(buildAttempts(inputs));
+        }).then(verifyBothTracks).then(function(stream) {
+            return ensureStreamIsFrontCamera(stream, audio);
+        }).then(function(stream) {
             if (!audio || mediaStreamHasLiveAudio(stream)) {
+                audioPermissionSettled = true;
+                mobileAudioPermissionSettled = true;
                 return stream;
             }
             if (strict) {
-                stopStream(stream);
+                stopMediaStream(stream);
                 return Promise.reject(new Error('Both camera and microphone are required'));
             }
-            return ensureMicrophoneOnStream(stream);
+            return ensureMicrophoneOnStream(stream).then(function(withAudio) {
+                audioPermissionSettled = true;
+                mobileAudioPermissionSettled = true;
+                return withAudio;
+            });
         });
     }
 
@@ -2640,16 +3277,26 @@ function($, str, ModalFactory, EyeTracking) {
      */
     function requestPreferredUserMediaWithRetry(wantAudio, strictBoth, retriesLeft) {
         if (typeof retriesLeft !== 'number') {
-            retriesLeft = 3;
+            var fromPopup = false;
+            try {
+                fromPopup = Boolean(window.opener && !window.opener.closed && window.opener !== window);
+            } catch (e) {
+                fromPopup = false;
+            }
+            retriesLeft = (fromPopup || isAndroidPhone()) ? 10 : 3;
         }
         return requestPreferredUserMedia(wantAudio, strictBoth).catch(function(err) {
             if (retriesLeft <= 0) {
+                audioPermissionSettled = true;
+                mobileAudioPermissionSettled = true;
                 return Promise.reject(err);
             }
             var name = err && err.name ? err.name : '';
             var msg = err && err.message ? String(err.message) : '';
             if (name === 'NotAllowedError' || name === 'PermissionDeniedError' ||
                     name === 'SecurityError') {
+                audioPermissionSettled = true;
+                mobileAudioPermissionSettled = true;
                 return Promise.reject(err);
             }
             var retryable = name === 'NotReadableError' || name === 'AbortError' ||
@@ -2659,8 +3306,9 @@ function($, str, ModalFactory, EyeTracking) {
             if (!retryable) {
                 return Promise.reject(err);
             }
+            var delay = (name === 'NotReadableError' || name === 'AbortError') ? 900 : 700;
             return new Promise(function(resolve) {
-                window.setTimeout(resolve, 700);
+                window.setTimeout(resolve, delay);
             }).then(function() {
                 return requestPreferredUserMediaWithRetry(wantAudio, strictBoth, retriesLeft - 1);
             });
@@ -2676,13 +3324,12 @@ function($, str, ModalFactory, EyeTracking) {
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
             return Promise.reject(new Error('getUserMedia unavailable'));
         }
-        return navigator.mediaDevices.getUserMedia({audio: true, video: false}).catch(function() {
-            return navigator.mediaDevices.getUserMedia({audio: true});
-        });
+        return navigator.mediaDevices.getUserMedia({audio: true, video: false});
     }
 
     /**
      * Add a dedicated mic stream when the camera stream has no live audio (common on phones).
+     * Never adopt the mic MediaStream as the camera — Android may attach the rear lens.
      *
      * @param {MediaStream} stream
      * @return {Promise<MediaStream>}
@@ -2695,11 +3342,9 @@ function($, str, ModalFactory, EyeTracking) {
             return Promise.resolve(stream);
         }
         return requestMicrophoneOnly().then(function(audioStream) {
+            stripVideoTracksFromStream(audioStream);
             addMacAudioTracks(stream, audioStream);
-            if (mediaStreamHasLiveAudio(stream)) {
-                return stream;
-            }
-            return mediaStreamHasLiveAudio(audioStream) ? audioStream : stream;
+            return stream;
         }).catch(function() {
             return stream;
         });
@@ -2732,13 +3377,19 @@ function($, str, ModalFactory, EyeTracking) {
                 startUserAudioRecording(localMediaStream, attemptid);
                 return;
             }
+            if (mobileAudioAcquireInFlight) {
+                return;
+            }
             if (mediaStreamHasLiveVideo(localMediaStream)) {
+                mobileAudioAcquireInFlight = true;
                 ensureMicrophoneOnStream(localMediaStream).then(function(withAudio) {
                     localMediaStream = withAudio || localMediaStream;
                     if (mediaStreamHasLiveAudio(localMediaStream)) {
                         userAudioHookStarted = false;
                         startUserAudioRecording(localMediaStream, attemptid);
                     }
+                }).finally(function() {
+                    mobileAudioAcquireInFlight = false;
                 });
                 return;
             }
@@ -2785,27 +3436,41 @@ function($, str, ModalFactory, EyeTracking) {
             startUserAudioRecording(localMediaStream, attemptid);
             return Promise.resolve(localMediaStream);
         }
+        if (mediaStreamHasLiveVideo(localMediaStream)) {
+            return ensureMicrophoneOnStream(localMediaStream).then(function(withAudio) {
+                localMediaStream = withAudio || localMediaStream;
+                mobileAudioPermissionSettled = true;
+                if (mediaStreamHasLiveAudio(localMediaStream)) {
+                    userAudioHookStarted = false;
+                    startUserAudioRecording(localMediaStream, attemptid);
+                }
+                return localMediaStream;
+            });
+        }
         if (mobileAudioAcquireInFlight) {
             return Promise.resolve(null);
         }
         mobileAudioAcquireInFlight = true;
         mobileAudioPermissionSettled = false;
         return requestMicrophoneOnly().then(function(stream) {
+            stripVideoTracksFromStream(stream);
             userAudioHookStarted = false;
-            localMediaStream = stream;
+            if (mediaStreamHasLiveVideo(localMediaStream)) {
+                addMacAudioTracks(localMediaStream, stream);
+                stream = localMediaStream;
+            } else {
+                localMediaStream = stream;
+            }
             mobileAudioPermissionSettled = true;
+            audioPermissionSettled = true;
             startUserAudioRecording(stream, attemptid);
             if (mediaStreamHasLiveAudio(stream)) {
                 clearMediaDisabledAlertState();
-            } else if (cmid && attemptid) {
-                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, {assumeVideo: true});
             }
             return stream;
         }).catch(function() {
             mobileAudioPermissionSettled = true;
-            if (cmid && attemptid) {
-                reportMissingMediaIfNeeded(cmid, attemptid, mainimage, {assumeVideo: true});
-            }
+            audioPermissionSettled = true;
             return null;
         }).finally(function() {
             mobileAudioAcquireInFlight = false;
@@ -3329,6 +3994,7 @@ function($, str, ModalFactory, EyeTracking) {
     };
 
     Camera.prototype.stopcamera = function() {
+        stopFrontCameraGuard();
         EyeTracking.stop(false);
         if (localMediaStream) {
             localMediaStream.getTracks().forEach(function(track) {
@@ -3919,7 +4585,10 @@ function($, str, ModalFactory, EyeTracking) {
                     navigator.msGetUserMedia
                 );
                 beginMediaAcquire(cmid, attemptid, mainimage, USE_AUDIO);
-                void requestPreferredUserMediaWithRetry(ASK_AUDIO, false)
+                void preparePopupCameraAccess()
+                .then(function() {
+                    return requestPreferredUserMediaWithRetry(ASK_AUDIO, false);
+                })
                 .then(function(stream) {
                     endMediaAcquire();
                     if (shouldSuppressMediaAlerts() || quizTerminationInProgress) {
@@ -3940,12 +4609,15 @@ function($, str, ModalFactory, EyeTracking) {
                             height: '240', 'style': 'display: none;'}).appendTo('body');
                         appendAttemptVideo(enablestudentvideo);
                         if (Number(enablerecordaudio)) {
+                            audioPermissionSettled = false;
+                            mobileAudioPermissionSettled = false;
                             ensureMicrophoneOnStream(stream).then(function(withAudio) {
                                 localMediaStream = withAudio || stream;
+                                audioPermissionSettled = true;
+                                mobileAudioPermissionSettled = true;
                                 if (mediaStreamHasLiveAudio(localMediaStream)) {
                                     startUserAudioRecording(localMediaStream, attemptid);
-                                } else if (USE_AUDIO) {
-                                    reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+                                    clearMediaDisabledAlertState();
                                 }
                             });
                             bindMobileAudioGestureRetry(
@@ -5002,7 +5674,8 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 );
             };
         } else {
-            reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+            audioPermissionSettled = true;
+            mobileAudioPermissionSettled = true;
         }
     }
 }
@@ -5053,6 +5726,7 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
         if (vElement) {
             attachStreamToVideoElement(vElement, stream);
         }
+        startFrontCameraGuard();
         bindOnlineProctoringTrackHandlers(
             stream, vElement, cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state
         );
@@ -5062,7 +5736,11 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
         }
         tryRelayParentStreamToStudentIframe();
         state.reacquireAttempts = 0;
-        reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+        if (mediaStreamHasLiveAudio(stream)) {
+            audioPermissionSettled = true;
+            mobileAudioPermissionSettled = true;
+            clearMediaDisabledAlertState();
+        }
         return stream;
     }).catch(function() {
         state.reacquiring = false;
@@ -5100,11 +5778,15 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
 
     const wantBoth = Boolean(requireaudiopermission);
     beginMediaAcquire(cmid, attemptid, mainimage, wantBoth);
-    onlineWebcamSetupPromise = requestPreferredUserMediaWithRetry(wantBoth, false)
+    onlineWebcamSetupPromise = preparePopupCameraAccess()
+        .then(function() {
+            return requestPreferredUserMediaWithRetry(wantBoth, false);
+        })
         .then((stream) => {
             endMediaAcquire();
             localMediaStream = stream;
             attachStreamToVideoElement(vElement, stream);
+            startFrontCameraGuard();
             if (attemptMediaResume && Number(attemptMediaResume.enableStudentVideo) &&
                     !(typeof ismobiledevice === 'function' && ismobiledevice())) {
                 vElement.style.setProperty('display', 'block', 'important');
@@ -5123,7 +5805,14 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
             if (Number(enablerecordaudio)) {
                 startUserAudioRecording(stream, attemptid);
             }
-            reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+            if (mediaStreamHasLiveAudio(stream)) {
+                audioPermissionSettled = true;
+                mobileAudioPermissionSettled = true;
+                clearMediaDisabledAlertState();
+            } else {
+                audioPermissionSettled = true;
+                mobileAudioPermissionSettled = true;
+            }
             if (EyeTracking.isActive()) {
                 EyeTracking.start(cmid, attemptid, mainimage, vElement, cElement);
             }
