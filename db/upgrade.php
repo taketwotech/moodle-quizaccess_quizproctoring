@@ -849,7 +849,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
                 $signature = hash_hmac('sha256', $canonical, $key);
 
                 $curl = new \curl();
-                $url = 'https://app-dev.proctorlink.com/create';
+                $url = 'https://api.proctorlink.com/create';
                 $headers = [
                     'Content-Type: application/json',
                     'x-proctorlink-timestamp: ' . $timestamp,
