@@ -2811,54 +2811,345 @@ function($, str, ModalFactory, EyeTracking) {
         });
     }
 
+    var FRONT_CAMERA_STORAGE_KEY = 'proctorlinkFrontCameraId';
+
     /**
-     * Keep the current stream unless it is explicitly the rear camera.
-     * Do not reopen on empty facingMode — that flipped phones to the back camera.
+     * @param {string} label
+     * @return {boolean}
+     */
+    function cameraLabelLooksRear(label) {
+        var l = String(label || '').toLowerCase();
+        if (!l) {
+            return false;
+        }
+        if (/front|user|selfie/.test(l) && !/back|rear|environment/.test(l)) {
+            return false;
+        }
+        return /facing[\s:_-]*(back|environment)|back camera|rear camera|\brear\b|\bback\b|environment/.test(l);
+    }
+
+    /**
+     * @param {string} label
+     * @return {boolean}
+     */
+    function cameraLabelLooksFront(label) {
+        var l = String(label || '').toLowerCase();
+        if (!l || cameraLabelLooksRear(l)) {
+            return false;
+        }
+        return /front|user|face|selfie|facing[\s:_-]*(user|front)/.test(l);
+    }
+
+    /**
+     * @return {string}
+     */
+    function getStoredFrontCameraId() {
+        try {
+            return localStorage.getItem(FRONT_CAMERA_STORAGE_KEY) || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    /**
+     * @param {string} deviceId
+     * @return {void}
+     */
+    function storeFrontCameraId(deviceId) {
+        if (!deviceId) {
+            return;
+        }
+        try {
+            localStorage.setItem(FRONT_CAMERA_STORAGE_KEY, deviceId);
+        } catch (e) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * @param {MediaStream} stream
+     * @return {{mode: string, deviceId: string, label: string}|null}
+     */
+    function getPhoneVideoTrackInfo(stream) {
+        if (!stream || !stream.getVideoTracks) {
+            return null;
+        }
+        var track = stream.getVideoTracks()[0];
+        if (!track) {
+            return null;
+        }
+        var settings = {};
+        try {
+            settings = track.getSettings() || {};
+        } catch (e) {
+            settings = {};
+        }
+        return {
+            mode: String(settings.facingMode || '').toLowerCase(),
+            deviceId: String(settings.deviceId || ''),
+            label: String(track.label || '')
+        };
+    }
+
+    /**
+     * @param {MediaStream} stream
+     * @return {boolean}
+     */
+    function streamIsRearCamera(stream) {
+        var info = getPhoneVideoTrackInfo(stream);
+        if (!info) {
+            return false;
+        }
+        if (info.mode === 'environment') {
+            return true;
+        }
+        if (info.mode === 'user') {
+            return false;
+        }
+        return cameraLabelLooksRear(info.label);
+    }
+
+    /**
+     * @param {MediaStream} stream
+     * @return {boolean}
+     */
+    function streamIsFrontCamera(stream) {
+        var info = getPhoneVideoTrackInfo(stream);
+        if (!info) {
+            return false;
+        }
+        if (info.mode === 'user') {
+            return true;
+        }
+        if (info.mode === 'environment') {
+            return false;
+        }
+        if (cameraLabelLooksFront(info.label)) {
+            return true;
+        }
+        if (cameraLabelLooksRear(info.label)) {
+            return false;
+        }
+        var stored = getStoredFrontCameraId();
+        return Boolean(stored && info.deviceId && stored === info.deviceId);
+    }
+
+    /**
+     * @param {MediaStream} stream
+     * @return {void}
+     */
+    function rememberFrontCameraFromStream(stream) {
+        if (!streamIsFrontCamera(stream)) {
+            return;
+        }
+        var info = getPhoneVideoTrackInfo(stream);
+        if (info && info.deviceId) {
+            storeFrontCameraId(info.deviceId);
+        }
+    }
+
+    /**
+     * @param {Error|*} err
+     * @return {boolean}
+     */
+    function isFatalGetUserMediaError(err) {
+        var name = err && err.name ? err.name : '';
+        return name === 'NotAllowedError' || name === 'PermissionDeniedError' ||
+            name === 'SecurityError';
+    }
+
+    /**
+     * @return {Promise<MediaDeviceInfo[]>}
+     */
+    function listVideoInputDevices() {
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') {
+            return Promise.resolve([]);
+        }
+        return navigator.mediaDevices.enumerateDevices().then(function(devices) {
+            var videos = [];
+            (devices || []).forEach(function(device) {
+                if (device && device.kind === 'videoinput' && device.deviceId) {
+                    videos.push(device);
+                }
+            });
+            return videos;
+        }).catch(function() {
+            return [];
+        });
+    }
+
+    /**
+     * Labeled front cameras first. Never include a rear-labeled lens.
+     * If labels are empty (common Android), skip the current default device —
+     * that lens is almost always the back camera.
+     *
+     * @param {MediaDeviceInfo[]} videos
+     * @param {string} currentDeviceId
+     * @param {boolean} currentIsRear
+     * @return {string[]}
+     */
+    function frontCandidateDeviceIds(videos, currentDeviceId, currentIsRear) {
+        var frontIds = [];
+        var otherIds = [];
+        (videos || []).forEach(function(device) {
+            if (!device || !device.deviceId) {
+                return;
+            }
+            if (cameraLabelLooksFront(device.label)) {
+                frontIds.push(device.deviceId);
+                return;
+            }
+            if (cameraLabelLooksRear(device.label)) {
+                return;
+            }
+            otherIds.push(device.deviceId);
+        });
+        if (frontIds.length) {
+            return frontIds;
+        }
+        if (currentDeviceId && (currentIsRear || otherIds.length > 1)) {
+            otherIds = otherIds.filter(function(id) {
+                return id !== currentDeviceId;
+            });
+        }
+        // Android enumerates back camera first; the last unlabeled lens is usually front.
+        otherIds.reverse();
+        return otherIds;
+    }
+
+    /**
+     * @param {boolean} audio
+     * @param {Object|boolean} videoConstraints
+     * @return {Promise<MediaStream>}
+     */
+    function openCameraWithConstraints(audio, videoConstraints) {
+        return navigator.mediaDevices.getUserMedia({
+            video: videoConstraints,
+            audio: Boolean(audio)
+        });
+    }
+
+    /**
+     * @param {string[]} ids
+     * @param {boolean} audio
+     * @param {number} index
+     * @return {Promise<MediaStream>}
+     */
+    function tryPhoneCameraDeviceIds(ids, audio, index) {
+        if (index >= ids.length) {
+            return Promise.reject(new Error('Front camera unavailable'));
+        }
+        return openCameraWithConstraints(audio, {deviceId: {exact: ids[index]}}).then(function(stream) {
+            if (streamIsRearCamera(stream)) {
+                stopMediaStream(stream);
+                return tryPhoneCameraDeviceIds(ids, audio, index + 1);
+            }
+            rememberFrontCameraFromStream(stream);
+            var info = getPhoneVideoTrackInfo(stream);
+            if (info && info.deviceId) {
+                storeFrontCameraId(info.deviceId);
+            }
+            return stream;
+        }).catch(function(err) {
+            if (isFatalGetUserMediaError(err)) {
+                return Promise.reject(err);
+            }
+            return tryPhoneCameraDeviceIds(ids, audio, index + 1);
+        });
+    }
+
+    /**
+     * After permission, labels are usually available. Drop a rear/default stream
+     * and reopen the front lens by deviceId.
+     *
+     * @param {MediaStream} stream
+     * @param {boolean} audio
+     * @return {Promise<MediaStream>}
+     */
+    function switchPhoneStreamToFrontCamera(stream, audio) {
+        if (!stream || !mediaStreamHasLiveVideo(stream)) {
+            return Promise.reject(new Error('Front camera unavailable'));
+        }
+        if (streamIsFrontCamera(stream) && !streamIsRearCamera(stream)) {
+            rememberFrontCameraFromStream(stream);
+            return Promise.resolve(stream);
+        }
+        return listVideoInputDevices().then(function(videos) {
+            var info = getPhoneVideoTrackInfo(stream) || {deviceId: '', mode: '', label: ''};
+            var currentIsRear = streamIsRearCamera(stream);
+            var candidates = frontCandidateDeviceIds(videos, info.deviceId, currentIsRear);
+            if (info.deviceId && candidates.indexOf(info.deviceId) !== -1 &&
+                    !currentIsRear && streamIsFrontCamera(stream)) {
+                rememberFrontCameraFromStream(stream);
+                return stream;
+            }
+            if (!candidates.length) {
+                if (currentIsRear || videos.length > 1) {
+                    stopMediaStream(stream);
+                    return Promise.reject(new Error('Front camera unavailable'));
+                }
+                return stream;
+            }
+            if (info.deviceId && candidates.length === 1 && candidates[0] === info.deviceId &&
+                    !currentIsRear) {
+                return stream;
+            }
+            stopMediaStream(stream);
+            return tryPhoneCameraDeviceIds(candidates, audio, 0);
+        });
+    }
+
+    /**
+     * Phones: never keep a rear stream. Switch onto a proven or labeled front lens.
      *
      * @param {MediaStream} stream
      * @param {boolean} wantAudio
      * @return {Promise<MediaStream>}
      */
     function ensureStreamIsFrontCamera(stream, wantAudio) {
-        if (!stream || !mediaStreamHasLiveVideo(stream)) {
+        if (!stream || !mediaStreamHasLiveVideo(stream) || !isPhoneCameraDevice()) {
             return Promise.resolve(stream);
         }
-        if (!isPhoneCameraDevice()) {
-            return Promise.resolve(stream);
+        return switchPhoneStreamToFrontCamera(stream, Boolean(wantAudio));
+    }
+
+    /**
+     * Mandatory front camera on phones. Never fall back to the rear lens.
+     *
+     * @param {boolean} audio
+     * @return {Promise<MediaStream>}
+     */
+    function requestPhoneFrontCamera(audio) {
+        if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+            return Promise.reject(new Error('getUserMedia unavailable'));
         }
-        var track = stream.getVideoTracks()[0];
-        var mode = '';
-        try {
-            mode = String((track.getSettings() || {}).facingMode || '').toLowerCase();
-        } catch (e) {
-            mode = '';
+        var stored = getStoredFrontCameraId();
+        var attempts = [];
+        if (stored) {
+            attempts.push({deviceId: {exact: stored}});
         }
-        var label = String(track.label || '').toLowerCase();
-        var isRear = mode === 'environment' ||
-            (/facing[\s:_-]*(back|environment)|back camera|rear camera/.test(label) && !/front/.test(label));
-        if (!isRear) {
-            return Promise.resolve(stream);
-        }
-        var keepAudio = Boolean(wantAudio);
-        stopMediaStream(stream);
-        var frontConstraints = [
-            {video: {facingMode: {exact: 'user'}}, audio: keepAudio},
-            {video: {facingMode: {ideal: 'user'}}, audio: keepAudio},
-            {video: {facingMode: 'user'}, audio: keepAudio}
-        ];
-        var tryFront = function(index) {
-            if (index >= frontConstraints.length) {
-                return Promise.reject(new Error('Front camera unavailable'));
+        attempts.push({facingMode: {exact: 'user'}});
+        attempts.push({facingMode: 'user'});
+        var tryConstraint = function(index) {
+            if (index >= attempts.length) {
+                return listVideoInputDevices().then(function(videos) {
+                    var ids = frontCandidateDeviceIds(videos, '', true);
+                    if (!ids.length) {
+                        return Promise.reject(new Error('Front camera unavailable'));
+                    }
+                    return tryPhoneCameraDeviceIds(ids, audio, 0);
+                });
             }
-            return navigator.mediaDevices.getUserMedia(frontConstraints[index]).catch(function(err) {
-                var name = err && err.name ? err.name : '';
-                if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+            return openCameraWithConstraints(audio, attempts[index]).then(function(stream) {
+                return switchPhoneStreamToFrontCamera(stream, audio);
+            }).catch(function(err) {
+                if (isFatalGetUserMediaError(err)) {
                     return Promise.reject(err);
                 }
-                return tryFront(index + 1);
+                return tryConstraint(index + 1);
             });
         };
-        return tryFront(0);
+        return tryConstraint(0);
     }
 
     /**
@@ -2883,7 +3174,7 @@ function($, str, ModalFactory, EyeTracking) {
 
     /**
      * Open camera preferring the front (user-facing) lens.
-     * Never start with unconstrained {video: true} — that is the rear camera on Android.
+     * Phones never use unconstrained {video: true} and never keep a rear stream.
      *
      * @param {boolean} wantAudio whether to include microphone
      * @param {boolean} [strictBoth] when true with wantAudio, never fall back to camera-only
@@ -2892,39 +3183,44 @@ function($, str, ModalFactory, EyeTracking) {
     function requestPreferredUserMedia(wantAudio, strictBoth) {
         const audio = Boolean(wantAudio);
         const strict = Boolean(strictBoth);
-        const attempts = [
-            {video: {facingMode: {ideal: 'user'}}, audio: audio},
-            {video: {facingMode: 'user'}, audio: audio},
-            {video: {facingMode: {exact: 'user'}}, audio: audio}
-        ];
-        if (!isPhoneCameraDevice()) {
-            attempts.push({video: true, audio: audio});
-        }
 
-        const tryNext = function(index) {
-            if (index >= attempts.length) {
-                return Promise.reject(new Error('getUserMedia failed for all constraints'));
+        const openMedia = function() {
+            if (isPhoneCameraDevice()) {
+                return requestPhoneFrontCamera(audio);
             }
-            return navigator.mediaDevices.getUserMedia(attempts[index]).catch(function(err) {
-                var errName = err && err.name ? err.name : '';
-                if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' ||
-                        errName === 'SecurityError') {
-                    if (audio && !strict && (errName === 'NotAllowedError' || errName === 'PermissionDeniedError')) {
-                        return requestPreferredUserMedia(false).catch(function() {
-                            throw err;
-                        });
+            const attempts = [
+                {video: {facingMode: {ideal: 'user'}}, audio: audio},
+                {video: {facingMode: 'user'}, audio: audio},
+                {video: {facingMode: {exact: 'user'}}, audio: audio},
+                {video: true, audio: audio}
+            ];
+            const tryNext = function(index) {
+                if (index >= attempts.length) {
+                    return Promise.reject(new Error('getUserMedia failed for all constraints'));
+                }
+                return navigator.mediaDevices.getUserMedia(attempts[index]).catch(function(err) {
+                    var errName = err && err.name ? err.name : '';
+                    if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' ||
+                            errName === 'SecurityError') {
+                        return Promise.reject(err);
                     }
-                    return Promise.reject(err);
-                }
-                if (errName === 'NotReadableError' || errName === 'AbortError') {
-                    return Promise.reject(err);
-                }
-                return tryNext(index + 1);
-            });
+                    if (errName === 'NotReadableError' || errName === 'AbortError') {
+                        return Promise.reject(err);
+                    }
+                    return tryNext(index + 1);
+                });
+            };
+            return tryNext(0);
         };
 
-        return tryNext(0).then(function(stream) {
-            return ensureStreamIsFrontCamera(stream, audio);
+        return openMedia().catch(function(err) {
+            var errName = err && err.name ? err.name : '';
+            if (audio && !strict && (errName === 'NotAllowedError' || errName === 'PermissionDeniedError')) {
+                return requestPreferredUserMedia(false).catch(function() {
+                    throw err;
+                });
+            }
+            return Promise.reject(err);
         }).then(function(stream) {
             if (!audio || mediaStreamHasLiveAudio(stream)) {
                 audioPermissionSettled = true;
@@ -2972,7 +3268,8 @@ function($, str, ModalFactory, EyeTracking) {
             var retryable = name === 'NotReadableError' || name === 'AbortError' ||
                 name === 'NotFoundError' || name === 'OverconstrainedError' ||
                 msg.indexOf('failed for all constraints') !== -1 ||
-                msg.indexOf('Both camera and microphone') !== -1;
+                msg.indexOf('Both camera and microphone') !== -1 ||
+                msg.indexOf('Front camera unavailable') !== -1;
             if (!retryable) {
                 return Promise.reject(err);
             }
