@@ -1397,7 +1397,7 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
 @media only screen and (min-width: 768px) {
     #page-mod-quiz-attempt .quizaccess_quizproctoring-video,
     body.proctorlink-attempt-shell:not(.quizproctoring-phone):not(.proctorlink-on-view):not(.proctorlink-on-summary)
-        video.quizaccess_quizproctoring-video {
+    video.quizaccess_quizproctoring-video {
         display: block;
     }
 }
