@@ -1152,15 +1152,60 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Hide the student webcam immediately. Inline display:block !important
+     * otherwise beats the summary-page CSS hide rule.
+     *
+     * @return {void}
+     */
+    function hideAttemptVideoUi() {
+        document.body.classList.remove('quizproctoring-show-video');
+        document.querySelectorAll(
+            'video.quizaccess_quizproctoring-video, video#video, .proctorlink-video-wrap'
+        ).forEach(function(el) {
+            el.style.removeProperty('display');
+            el.style.removeProperty('visibility');
+            el.style.removeProperty('opacity');
+            el.style.removeProperty('z-index');
+            el.style.setProperty('display', 'none', 'important');
+            el.setAttribute('aria-hidden', 'true');
+        });
+        var studentContainer = document.querySelector('.student-iframe-container');
+        if (studentContainer) {
+            studentContainer.style.setProperty('display', 'none', 'important');
+        }
+    }
+
+    /**
+     * True when the quiz iframe (or this window) is on attempt.php.
+     *
+     * @return {boolean}
+     */
+    function isQuizIframeOnAttemptPage() {
+        try {
+            var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+            if (iframe && iframe.contentWindow) {
+                var iframePath = iframe.contentWindow.location.pathname || '';
+                return /\/mod\/quiz\/attempt\.php$/i.test(iframePath);
+            }
+        } catch (e) {
+            return false;
+        }
+        return /\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname || '');
+    }
+
+    /**
      * @param {string} pathname
      * @return {void}
      */
     function syncAttemptVideoForIframePath(pathname) {
-        if (isSummaryPath(pathname) || isViewPath(pathname)) {
-            stopParentCameraKeepShell({isView: isViewPath(pathname)});
+        if (isSummaryPath(pathname) || isViewPath(pathname) || isReviewPath(pathname)) {
+            hideAttemptVideoUi();
+            stopParentCameraKeepShell({isView: isViewPath(pathname) || isReviewPath(pathname)});
             return;
         }
-        document.body.classList.remove('proctorlink-on-summary');
+        if (!/\/mod\/quiz\/attempt\.php$/i.test(pathname || '')) {
+            return;
+        }
         resumeParentCameraKeepShell();
     }
 
@@ -1173,6 +1218,7 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {Promise}
      */
     function stopParentCameraKeepShell(options) {
+        hideAttemptVideoUi();
         if (window.__proctorlinkCameraStopping) {
             return window.__proctorlinkCameraStopping;
         }
@@ -1275,6 +1321,43 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Programmatic summary submit must include finishattempt/timeup. form.submit()
+     * omits the clicked button, so Moodle treats it as "return to attempt".
+     *
+     * @param {HTMLFormElement} form
+     * @return {void}
+     */
+    function submitSummaryFinishForm(form) {
+        if (!form) {
+            return;
+        }
+        var submitter = form.querySelector(
+            'button[name="finishattempt"], input[name="finishattempt"], input[name="timeup"]'
+        );
+        if (submitter && submitter.type !== 'hidden' &&
+                !form.querySelector('input[type="hidden"][name="' + submitter.name + '"]')) {
+            var hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = submitter.name;
+            hidden.value = submitter.value || '1';
+            form.appendChild(hidden);
+        }
+        try {
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit(submitter || undefined);
+                return;
+            }
+        } catch (e) {
+            // Fall through to form.submit().
+        }
+        try {
+            HTMLFormElement.prototype.submit.call(form);
+        } catch (e2) {
+            form.submit();
+        }
+    }
+
+    /**
      * Flush audio chunks before final quiz submit from the summary page.
      * Shell mode disables audiorecord's automatic form-submit flush.
      *
@@ -1286,13 +1369,10 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
         form.dataset.proctorlinkAudioFlushed = '1';
+        hideAttemptVideoUi();
         showOpaqueLeaveCover();
         var finishSubmit = function() {
-            try {
-                HTMLFormElement.prototype.submit.call(form);
-            } catch (e) {
-                form.submit();
-            }
+            submitSummaryFinishForm(form);
         };
         var timedOut = false;
         var timer = window.setTimeout(function() {
@@ -1300,17 +1380,17 @@ function($, str, ModalFactory, EyeTracking) {
             finishSubmit();
         }, 8000);
         flushProctorlinkAudioUpload(true).then(function() {
-            if (timedOut) {
-                return;
+            if (!timedOut) {
+                window.clearTimeout(timer);
+                finishSubmit();
             }
-            window.clearTimeout(timer);
-            finishSubmit();
+            return null;
         }).catch(function() {
-            if (timedOut) {
-                return;
+            if (!timedOut) {
+                window.clearTimeout(timer);
+                finishSubmit();
             }
-            window.clearTimeout(timer);
-            finishSubmit();
+            return null;
         });
     }
 
@@ -1345,11 +1425,15 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {void}
      */
     function resumeParentCameraKeepShell() {
-        document.body.classList.remove('proctorlink-on-view');
-        document.body.classList.remove('proctorlink-on-summary');
+        if (!isQuizIframeOnAttemptPage()) {
+            return;
+        }
         userAudioHookStarted = false;
 
         var beginResume = function() {
+            if (!isQuizIframeOnAttemptPage()) {
+                return;
+            }
             resumeParentCameraKeepShellNow();
         };
         if (window.__proctorlinkCameraStopping) {
@@ -1357,7 +1441,10 @@ function($, str, ModalFactory, EyeTracking) {
                 .catch(function() {
                     return null;
                 })
-                .then(beginResume);
+                .then(beginResume)
+                .catch(function() {
+                    return null;
+                });
             return;
         }
         beginResume();
