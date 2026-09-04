@@ -88,6 +88,247 @@ try {
 } catch (e) {
 }
 
+/**
+ * Moodle JS-security Start attempt uses openpopup({windowname: 'quizpopup'}),
+ * but core openpopup() reads args.name and defaults to _blank. Reuse one
+ * named window so a second Start attempt does not spawn another quiz tab
+ * (closing a duplicate tab also drops the teacher's live video).
+ */
+(function() {
+    if (window.__proctorlinkQuizPopupPatched) {
+        return;
+    }
+    window.__proctorlinkQuizPopupPatched = true;
+
+    var quizPopupName = 'quizpopup';
+    var launchLockUntil = 0;
+
+    /**
+     * @param {string} url
+     * @return {boolean}
+     */
+    function isQuizAttemptPopupUrl(url) {
+        if (!url) {
+            return false;
+        }
+        return /\/mod\/quiz\/(?:startattempt|attempt|summary)\.php/i.test(String(url));
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function isSecureQuizPopup() {
+        try {
+            return Boolean(window.opener && !window.opener.closed && window.opener !== window);
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * @return {Window|null}
+     */
+    function getExistingQuizPopup() {
+        try {
+            var win = window.__proctorlinkQuizPopupWin;
+            if (win && !win.closed && win !== window) {
+                return win;
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        try {
+            if (window.opener && !window.opener.closed) {
+                var fromOpener = window.opener.__proctorlinkQuizPopupWin;
+                if (fromOpener && fromOpener !== window && !fromOpener.closed) {
+                    return fromOpener;
+                }
+            }
+        } catch (e2) {
+            // Ignore.
+        }
+        return null;
+    }
+
+    /**
+     * @param {Window} win
+     * @return {void}
+     */
+    function rememberQuizPopup(win) {
+        if (!win || win === window) {
+            return;
+        }
+        try {
+            if (win.closed) {
+                return;
+            }
+        } catch (e) {
+            return;
+        }
+        window.__proctorlinkQuizPopupWin = win;
+        try {
+            if (window.opener && !window.opener.closed) {
+                window.opener.__proctorlinkQuizPopupWin = win;
+            }
+        } catch (e2) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * @param {Window} win
+     * @return {void}
+     */
+    function focusQuizPopup(win) {
+        if (!win) {
+            return;
+        }
+        try {
+            win.focus();
+        } catch (e) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * @return {void}
+     */
+    function registerThisAsQuizPopup() {
+        if (!isSecureQuizPopup()) {
+            return;
+        }
+        try {
+            if (!window.name || window.name === '_blank') {
+                window.name = quizPopupName;
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        try {
+            if (window.opener && !window.opener.closed) {
+                window.opener.__proctorlinkQuizPopupWin = window;
+            }
+        } catch (e2) {
+            // Ignore.
+        }
+    }
+
+    var originalOpen = window.open;
+    if (typeof originalOpen === 'function') {
+        window.open = function(url, name, specs) {
+            var urlStr = url ? String(url) : '';
+            if (isQuizAttemptPopupUrl(urlStr)) {
+                var existing = getExistingQuizPopup();
+                if (existing) {
+                    focusQuizPopup(existing);
+                    return existing;
+                }
+                name = quizPopupName;
+            }
+            var win = originalOpen.call(this, url, name, specs);
+            if (isQuizAttemptPopupUrl(urlStr) && win) {
+                rememberQuizPopup(win);
+                launchLockUntil = 0;
+            }
+            return win;
+        };
+    }
+
+    /**
+     * @return {boolean}
+     */
+    function patchOpenPopup() {
+        if (typeof window.openpopup !== 'function' || window.openpopup.__proctorlinkPatched) {
+            return typeof window.openpopup === 'function' && window.openpopup.__proctorlinkPatched;
+        }
+        var originalPopup = window.openpopup;
+        var wrappedPopup = function(event, args) {
+            var popupUrl = args && args.url ? String(args.url) : '';
+            if (isQuizAttemptPopupUrl(popupUrl)) {
+                var existingPopup = getExistingQuizPopup();
+                if (existingPopup) {
+                    if (event) {
+                        if (event.preventDefault) {
+                            event.preventDefault();
+                        }
+                        if (event.halt) {
+                            event.halt();
+                        }
+                    }
+                    focusQuizPopup(existingPopup);
+                    return false;
+                }
+                if (args) {
+                    args.name = quizPopupName;
+                    args.windowname = quizPopupName;
+                }
+            }
+            return originalPopup.call(this, event, args);
+        };
+        wrappedPopup.__proctorlinkPatched = true;
+        window.openpopup = wrappedPopup;
+        return true;
+    }
+
+    if (!patchOpenPopup()) {
+        document.addEventListener('DOMContentLoaded', patchOpenPopup);
+        var tries = 0;
+        var timer = window.setInterval(function() {
+            tries += 1;
+            if (patchOpenPopup() || tries > 40) {
+                window.clearInterval(timer);
+            }
+        }, 50);
+    }
+
+    document.addEventListener('click', function(e) {
+        var target = e.target;
+        if (!target || !target.closest) {
+            return;
+        }
+        var startInPopup = target.closest('#id_submitbutton');
+        var attemptQuizBtn = target.closest('.quizstartbuttondiv [type=submit]');
+        if (!startInPopup && !attemptQuizBtn) {
+            return;
+        }
+        if (attemptQuizBtn && !startInPopup) {
+            var existingFromView = getExistingQuizPopup();
+            if (existingFromView) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                focusQuizPopup(existingFromView);
+            }
+            return;
+        }
+        var form = startInPopup.form || startInPopup.closest('form');
+        var action = '';
+        if (form) {
+            action = form.getAttribute('action') || form.action || '';
+        }
+        if (!isQuizAttemptPopupUrl(action)) {
+            return;
+        }
+        if (isSecureQuizPopup()) {
+            e.stopImmediatePropagation();
+            return;
+        }
+        var existingSubmit = getExistingQuizPopup();
+        if (existingSubmit || Date.now() < launchLockUntil) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            focusQuizPopup(existingSubmit);
+            return;
+        }
+        launchLockUntil = Date.now() + 2500;
+    }, true);
+
+    registerThisAsQuizPopup();
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', registerThisAsQuizPopup);
+    }
+    window.addEventListener('load', registerThisAsQuizPopup);
+})();
+
 (function() {
     var left = null;
     var top = null;
@@ -838,6 +1079,89 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     bindOpenerCameraRelease();
+
+    var LIVE_STREAM_OWNER_KEY = 'proctorlinkLiveStreamOwner';
+    var liveStreamOwnerId = null;
+    var liveStreamHeartbeatTimer = null;
+
+    /**
+     * @return {Object|null}
+     */
+    function readLiveStreamOwner() {
+        try {
+            var raw = localStorage.getItem(LIVE_STREAM_OWNER_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * True when another tab/window is already publishing this attempt
+     * to the teacher. A second publisher replaces the first on the
+     * streaming server, so closing either window drops the teacher's feed.
+     *
+     * @param {number|string} quizid
+     * @param {number|string} attemptid
+     * @return {boolean}
+     */
+    function isOtherWindowPublishingLive(quizid, attemptid) {
+        var owner = readLiveStreamOwner();
+        if (!owner || !owner.id) {
+            return false;
+        }
+        if (liveStreamOwnerId && owner.id === liveStreamOwnerId) {
+            return false;
+        }
+        if (String(owner.quizid) !== String(quizid) ||
+                String(owner.attemptid) !== String(attemptid)) {
+            return false;
+        }
+        return (Date.now() - Number(owner.ts || 0)) < 8000;
+    }
+
+    /**
+     * @param {number|string} quizid
+     * @param {number|string} attemptid
+     * @return {void}
+     */
+    function claimLiveStreamOwnership(quizid, attemptid) {
+        liveStreamOwnerId = 'w' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+        var write = function() {
+            try {
+                localStorage.setItem(LIVE_STREAM_OWNER_KEY, JSON.stringify({
+                    id: liveStreamOwnerId,
+                    quizid: quizid,
+                    attemptid: attemptid,
+                    ts: Date.now()
+                }));
+            } catch (e) {
+                // Ignore.
+            }
+        };
+        write();
+        if (liveStreamHeartbeatTimer) {
+            window.clearInterval(liveStreamHeartbeatTimer);
+        }
+        liveStreamHeartbeatTimer = window.setInterval(write, 2000);
+        if (!window.__proctorlinkLiveOwnerPagehide) {
+            window.__proctorlinkLiveOwnerPagehide = true;
+            window.addEventListener('pagehide', function() {
+                var owner = readLiveStreamOwner();
+                if (owner && liveStreamOwnerId && owner.id === liveStreamOwnerId) {
+                    try {
+                        localStorage.removeItem(LIVE_STREAM_OWNER_KEY);
+                    } catch (e) {
+                        // Ignore.
+                    }
+                }
+                if (liveStreamHeartbeatTimer) {
+                    window.clearInterval(liveStreamHeartbeatTimer);
+                    liveStreamHeartbeatTimer = null;
+                }
+            });
+        }
+    }
     const DETECTION_FRAME_WIDTH = 640;
     const DETECTION_FRAME_HEIGHT = 480;
     var QUIZ_ATTEMPT_IFRAME_NAME = 'proctorlink-quiz-in-if';
@@ -4342,7 +4666,10 @@ function($, str, ModalFactory, EyeTracking) {
                 room = `${studenthexstring}_${quizid}_${usergroup}`;
             }
 
-            if (Number(onlinestudent)) {
+            if (Number(onlinestudent) && isOtherWindowPublishingLive(quizid, attemptid)) {
+                liveProctoringParentActive = false;
+            } else if (Number(onlinestudent)) {
+                claimLiveStreamOwnership(quizid, attemptid);
                 setupTopLevelAttemptShell(attemptid, cmid);
                 liveProctoringParentActive = true;
                 window.proctorlinkLiveAudioParent = true;
