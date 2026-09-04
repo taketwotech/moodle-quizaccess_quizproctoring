@@ -34,6 +34,10 @@ $cmid = required_param('cmid', PARAM_INT);
 $attemptid = required_param('attemptid', PARAM_INT);
 $mainimage = optional_param('mainimage', false, PARAM_BOOL);
 $tab = optional_param('tab', false, PARAM_BOOL);
+// Screenshot of the shared screen, captured at the moment of a tab switch.
+$screenimg = optional_param('screenimg', '', PARAM_RAW);
+// A screen-sharing lifecycle event with no image of its own.
+$screenevent = optional_param('screenevent', '', PARAM_ALPHA);
 $deviceinfo = optional_param('deviceinfo', '', PARAM_TEXT);
 
 $domainblockedresponse = function() use ($mainimage, $attemptid, $img, $cmid) {
@@ -102,6 +106,26 @@ if (!$mainimage) {
 $tmpdir = $CFG->dataroot . '/proctorlink';
 $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
 if (!$mainentry || empty($mainentry->isautosubmit)) {
+    if (!$img && !$tab && $screenevent !== '') {
+        try {
+            if (in_array($screenevent, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
+                quizproctoring_storeimage(
+                    '',
+                    $cmid,
+                    $attemptid,
+                    $cm->instance,
+                    $mainimage,
+                    $screenevent,
+                    ''
+                );
+            }
+            echo json_encode(['success' => 1]);
+        } catch (moodle_exception $e) {
+            echo json_encode(['success' => 1]);
+        }
+        die();
+    }
+
     if (!$img && !$tab) {
         try {
             quizproctoring_storeimage(
@@ -125,8 +149,16 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
 
     if (!$img && $tab) {
         try {
+            // A shared screen gives the reviewer what the candidate switched to,
+            // which the webcam cannot show. Stored on the same tab-switch record
+            // so the evidence and the event stay together. Deliberately not sent
+            // for face analysis -- it is a desktop, not a face.
+            $tabimage = '';
+            if ($screenimg !== '' && preg_match('#^data:image/(png|jpeg|jpg);base64,#i', $screenimg)) {
+                $tabimage = $screenimg;
+            }
             quizproctoring_storeimage(
-                $img,
+                $tabimage,
                 $cmid,
                 $attemptid,
                 $cm->instance,

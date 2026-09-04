@@ -297,6 +297,18 @@ $string['warning_email_threshold'] = 'Email notification trigger threshold';
 $string['warning_email_threshold_help'] = 'Applies only when warning threshold is set to Unlimited. Sends a notification email when a student\'s warnings reach this number. Set to Disabled to turn off email notifications.';
 $string['warning_email_trigger_role'] = 'Notification recipient role';
 $string['warning_email_trigger_role_help'] = 'Select the course role that receives the notification email when the warning email threshold is reached.';
+$string['screensharestopped'] = 'Screen sharing stopped';
+$string['screensharestarted'] = 'Screen sharing started';
+$string['pagereloaded'] = 'Page reloaded during attempt';
+$string['enablescreenshare'] = 'Enable screen sharing';
+$string['enablescreenshare_help'] = 'Require students to share their screen before they can start the attempt. The shared screen is visible in the live proctoring room.
+
+This is independent of live proctoring. Live proctoring supplies the camera and microphone; screen sharing supplies the screen. You can enable either, both, or neither.
+
+Students choose what to share and can stop at any time, so this is a monitoring aid rather than a restriction.';
+$string['screenshareprompt'] = 'Share your screen';
+$string['screensharesharing'] = 'Screen shared';
+$string['screensharestopped'] = 'Screen sharing stopped';
 $string['warning_threshold'] = 'Warning threshold during proctored quiz';
 $string['warning_threshold_help'] = 'Set the maximum number of warnings a user may receive before being disqualified from the proctored quiz.';
 $string['warningaws'] = 'Please complete <a href="{$a}">AWS configuration</a> to continue with quiz.';

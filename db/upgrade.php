@@ -849,7 +849,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
                 $signature = hash_hmac('sha256', $canonical, $key);
 
                 $curl = new \curl();
-                $url = 'https://api.proctorlink.com/create';
+                $url = 'https://app-dev.proctorlink.com/create';
                 $headers = [
                     'Content-Type: application/json',
                     'x-proctorlink-timestamp: ' . $timestamp,
@@ -876,6 +876,36 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         }
 
         upgrade_plugin_savepoint(true, 2026082500, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026090401) {
+        $table = new xmldb_table('quizaccess_quizproctoring');
+
+        // Screen sharing is a plain yes/no and is independent of live
+        // proctoring. Existing quizzes default to 0, so upgrading never turns it
+        // on for a quiz that was already running without it.
+        $field = new xmldb_field(
+            'enablescreenshare',
+            XMLDB_TYPE_INTEGER,
+            '1',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'enableobjectdetect'
+        );
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        // Drop the short-lived three-way column this replaces. Only present on
+        // sites that installed the interim build.
+        $old = new xmldb_field('screensharemode');
+        if ($dbman->field_exists($table, $old)) {
+            $dbman->drop_field($table, $old);
+        }
+
+        upgrade_plugin_savepoint(true, 2026090401, 'quizaccess', 'quizproctoring');
     }
 
     return true;

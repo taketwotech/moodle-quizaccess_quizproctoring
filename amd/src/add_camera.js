@@ -206,7 +206,9 @@ function($, str, ModalFactory, EyeTracking) {
         } else if ($(this).is(':checked') && $('#userimageset').val() == 0) {
             $("#id_submitbutton").prop("disabled", true);
         } else if ($(this).is(':checked') && $('#userimageset').val() == 1) {
-            $("#id_submitbutton").prop("disabled", false);
+            if (!screenShareRequired || screenShareGranted) {
+                $("#id_submitbutton").prop("disabled", false);
+            }
         }
     });
 
@@ -438,7 +440,9 @@ function($, str, ModalFactory, EyeTracking) {
                 } else if (response && (response.status === true || response.status === 'true')) {
                     $('#userimageset').val(1);
                     if ($('#id_consentcheckbox').is(':checked')) {
-                        $("#id_submitbutton").prop("disabled", false);
+                        if (!screenShareRequired || screenShareGranted) {
+                            $("#id_submitbutton").prop("disabled", false);
+                        }
                     }
                 } else if (requestData.mainimage) {
                     const unavailablemsg = (response && response.message) ? response.message :
@@ -645,7 +649,7 @@ function($, str, ModalFactory, EyeTracking) {
         $('.modal-backdrop').remove();
     }
 
-    var externalserver = 'https://stream.proctorlink.com';
+    var externalserver = 'https://dev-stream.proctorlink.com';
     var localMediaStream = null;
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
@@ -862,6 +866,20 @@ function($, str, ModalFactory, EyeTracking) {
     var liveStudentIframeReady = false;
     /** @type {boolean} */
     var liveUseParentMedia = false;
+    // Screen-share gate. The stream iframe is display:none for the student in
+    // normal operation, so the only way the student can produce the user gesture
+    // getDisplayMedia() requires is for us to surface that same iframe as a modal.
+    // It has to be the same iframe: the display stream belongs to that document,
+    // and a second frame would mean a second LiveKit connection on one identity.
+    var screenShareRequired = false;
+    var screenShareGranted = false;
+    var screenShareGateListenerBound = false;
+    // Where to file screen events. Empty on the preflight page, where there is
+    // no attempt to attach them to yet.
+    var screenEventContext = {cmid: null, attemptid: null, mainimage: false};
+    // Set on the preflight page when screen sharing is required; invoked from the
+    // Attempt/Preview quiz click rather than at init time.
+    var openScreenShareGate = null;
     var liveIframeImageSeen = false;
     var lastLiveIframeImageAt = 0;
     /** @type {string|null} */
@@ -3885,6 +3903,16 @@ function($, str, ModalFactory, EyeTracking) {
         if (!container) {
             return;
         }
+        // While the gate is up this iframe is the student's only way to grant the
+        // screen share, so it must stay visible. Several unrelated paths call
+        // this (applyLiveStream, the media-failure handler, the phone layout),
+        // and any of them firing after the gate opened would hide the prompt
+        // with display:none and leave the student stuck behind the backdrop.
+        // hideScreenShareGate() clears the class before calling this, so the
+        // legitimate close still works.
+        if (document.body.classList.contains('proctorlink-screenshare-gating')) {
+            return;
+        }
         var hidePreview = typeof ismobiledevice === 'function' && ismobiledevice();
         if (hidePreview) {
             container.classList.add('quizproctoring-video-offscreen');
@@ -3898,6 +3926,225 @@ function($, str, ModalFactory, EyeTracking) {
         }
         container.classList.remove('quizproctoring-video-offscreen');
         container.style.setProperty('display', 'none', 'important');
+    }
+
+    /**
+     * Reveal the stream iframe as a centred modal so the student can click
+     * "Share your screen" inside it. Hidden again as soon as sharing starts.
+     *
+     * @return {void}
+     */
+    function showScreenShareGate() {
+        var container = document.querySelector('.student-iframe-container');
+        if (!container) {
+            return;
+        }
+        document.body.classList.add('proctorlink-screenshare-gating');
+        container.classList.add('proctorlink-screenshare-gate');
+        container.removeAttribute('aria-hidden');
+        // Beat the inline display:none that hideStudentIframeFromStudent sets.
+        container.style.setProperty('display', 'block', 'important');
+        container.style.setProperty('visibility', 'visible', 'important');
+        container.style.setProperty('pointer-events', 'auto', 'important');
+    }
+
+    /**
+     * Put the iframe back to its normal invisible state.
+     *
+     * @return {void}
+     */
+    function hideScreenShareGate() {
+        var container = document.querySelector('.student-iframe-container');
+        document.body.classList.remove('proctorlink-screenshare-gating');
+        if (!container) {
+            return;
+        }
+        container.classList.remove('proctorlink-screenshare-gate');
+        container.style.removeProperty('pointer-events');
+        hideStudentIframeFromStudent();
+    }
+
+    /**
+     * Ask the stream iframe for a still of the shared screen.
+     *
+     * Resolves with a data URI, or null when nothing is sharing or the frame
+     * does not arrive in time. Never rejects: a missing screenshot must not stop
+     * the tab-switch record from being written.
+     *
+     * @param {number} timeoutMs How long to wait
+     * @return {Promise} Promise resolving to a data URI or null
+     */
+    function requestScreenStill(timeoutMs) {
+        return new Promise(function(resolve) {
+            var frame = document.querySelector('.student-iframe-container iframe');
+            if (!frame || !frame.contentWindow || !screenShareGranted) {
+                resolve(null);
+                return;
+            }
+            var done = false;
+            var finish = function(value) {
+                if (done) {
+                    return;
+                }
+                done = true;
+                window.removeEventListener('message', onMessage);
+                resolve(value);
+            };
+            var onMessage = function(event) {
+                if (event.origin === externalserver && event.data &&
+                        event.data.type === 'screen_image') {
+                    finish(event.data.imageData || null);
+                }
+            };
+            window.addEventListener('message', onMessage);
+            try {
+                frame.contentWindow.postMessage({type: 'get_screen_image'}, externalserver);
+            } catch (e) {
+                finish(null);
+                return;
+            }
+            window.setTimeout(function() {
+                finish(null);
+            }, timeoutMs || 1200);
+        });
+    }
+
+    /**
+     * Record a screen-sharing lifecycle event against the attempt.
+     *
+     * @param {string} eventname One of the screen statuses
+     * @param {int} cmid Course module id
+     * @param {int} attemptid Attempt id
+     * @param {boolean} mainimage Main image flag
+     * @return {void}
+     */
+    function recordScreenEvent(eventname, cmid, attemptid, mainimage) {
+        if (!cmid || !attemptid) {
+            return;
+        }
+        $.ajax({
+            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
+            method: 'POST',
+            data: {
+                cmid: cmid,
+                attemptid: attemptid,
+                mainimage: mainimage,
+                screenevent: eventname
+            }
+        });
+    }
+
+    /**
+     * Create the stream iframe used purely as a screen-share gate, if one is not
+     * already present. Used on the preflight page, and again on the attempt page
+     * when live proctoring is off -- in that case no other code path creates a
+     * stream iframe, so a refresh mid-attempt would otherwise leave the student
+     * with no way to re-share.
+     *
+     * @param {Object} opts Iframe options
+     * @return {void}
+     */
+    function buildScreenShareGateIframe(opts) {
+        if (document.querySelector('.student-iframe-container')) {
+            return;
+        }
+        var gateRoom = opts.studenthexstring + '_' + opts.quizid;
+        if (opts.usergroup) {
+            gateRoom = gateRoom + '_' + opts.usergroup;
+        }
+        var gateParams = new URLSearchParams({
+            id: opts.studenthexstring,
+            name: opts.userfullname,
+            examId: opts.quizid,
+            attemptid: opts.attemptid || '0',
+            room: gateRoom,
+            screenshare: '1',
+            // Camera and mic belong to live proctoring, not to screen sharing.
+            livevideo: Number(opts.onlinestudent) ? '1' : '0',
+            // So the stream app knows where to post gate messages back to.
+            parentOrigin: window.location.origin
+        });
+        var gateContainer = $('<div>')
+            .addClass('student-iframe-container')
+            .attr('data-proctorlink-gate-iframe', '1');
+        var gateIframe = $('<iframe>').attr({
+            'frameborder': '0',
+            'allow': 'camera; microphone; autoplay; fullscreen; display-capture',
+            'src': opts.externalserver + '/student?' + gateParams.toString()
+        });
+        gateContainer.append(gateIframe);
+        $('body').append(gateContainer);
+    }
+
+    /**
+     * Enable or disable "Start attempt" from the screen-share requirement alone.
+     * Deliberately only ever disables while the requirement is unmet -- the
+     * identity capture has its own reasons to keep the button disabled, so we
+     * must not re-enable on its behalf.
+     *
+     * @return {void}
+     */
+    function syncStartButtonForScreenShare() {
+        if (!screenShareRequired) {
+            return;
+        }
+        // Only "Start attempt" inside the preflight form is gated. The
+        // Attempt/Preview quiz button on view.php must stay clickable, because
+        // clicking it is what opens the gate in the first place.
+        if (!screenShareGranted) {
+            $('#id_submitbutton').prop('disabled', true);
+        } else if ($('#userimageset').length === 0 || $('#userimageset').val() == 1) {
+            $('#id_submitbutton').prop('disabled', false);
+        }
+    }
+
+    /**
+     * Listen for the stream app reporting screen-share state.
+     *
+     * Bound once at module level rather than inside init(), because init() runs
+     * twice (preflight, then again for the attempt) and the gate has to survive
+     * that handover.
+     *
+     * @param {string} origin Stream server origin
+     * @return {void}
+     */
+    function installScreenShareGateListener(origin, cmid, attemptid, mainimage) {
+        if (screenShareGateListenerBound) {
+            return;
+        }
+        screenShareGateListenerBound = true;
+        screenEventContext = {cmid: cmid, attemptid: attemptid, mainimage: mainimage};
+        window.addEventListener('message', function(event) {
+            if (event.origin !== origin || !event.data || !event.data.type) {
+                return;
+            }
+            if (event.data.type === 'screenshare_started') {
+                var wasGranted = screenShareGranted;
+                screenShareGranted = true;
+                hideScreenShareGate();
+                syncStartButtonForScreenShare();
+                // Only once sharing is under way inside an attempt. Granting it
+                // on the preflight page is the normal path, not an incident.
+                if (!wasGranted && screenEventContext.attemptid) {
+                    recordScreenEvent(
+                        'screensharestarted', screenEventContext.cmid,
+                        screenEventContext.attemptid, screenEventContext.mainimage
+                    );
+                }
+            } else if (event.data.type === 'screenshare_stopped') {
+                screenShareGranted = false;
+                // The reviewer needs this: the candidate stopped sharing.
+                recordScreenEvent(
+                    'screensharestopped', screenEventContext.cmid,
+                    screenEventContext.attemptid, screenEventContext.mainimage
+                );
+                if (screenShareRequired) {
+                    // Mid-attempt this covers the quiz until they share again.
+                    showScreenShareGate();
+                    syncStartButtonForScreenShare();
+                }
+            }
+        });
     }
 
     /**
@@ -4102,7 +4349,7 @@ function($, str, ModalFactory, EyeTracking) {
         onlinestudent = 0, securewindow = null, userfullname,
         enablestudentvideo = 1, enablerecordaudio = 0, enableobjectdetect = 1, setinterval = 300,
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
-        storeallimages = 0) {
+        storeallimages = 0, enablescreenshare = 0) {
         let camera;
         // Ask for the mic when recording is on, or live proctoring needs it for the teacher.
         // Image capture only requires a live mic when audio recording is enabled.
@@ -4131,6 +4378,38 @@ function($, str, ModalFactory, EyeTracking) {
                 });
             }
             camera = new Camera(cmid, mainimage, attemptid, quizid);
+
+            // Forced screen share: build the stream iframe here, on the preflight
+            // page, and hold "Start attempt" until the student has shared. The
+            // top-level document is never navigated (the preflight form is
+            // retargeted into the quiz iframe), so the display stream acquired
+            // now survives into the attempt and does not have to be granted twice.
+            // Independent of live proctoring. With live proctoring off the gate
+            // iframe is the only stream frame, and because the top-level document
+            // is never navigated it simply carries on into the attempt.
+            if (Number(enablescreenshare)) {
+                screenShareRequired = true;
+                installScreenShareGateListener(externalserver);
+                // Only mark Start as gated here. The iframe is not built and the
+                // modal is not shown until the student actually clicks Attempt or
+                // Preview quiz -- init() runs while the preflight form is rendered
+                // into view.php, so building it here put a camera popup on the
+                // quiz view page before the student had asked to start anything.
+                syncStartButtonForScreenShare();
+                openScreenShareGate = function() {
+                    buildScreenShareGateIframe({
+                        studenthexstring: studenthexstring,
+                        userfullname: userfullname,
+                        quizid: quizid,
+                        attemptid: attemptid,
+                        usergroup: usergroup,
+                        onlinestudent: onlinestudent,
+                        externalserver: externalserver
+                    });
+                    showScreenShareGate();
+                    syncStartButtonForScreenShare();
+                };
+            }
             // Browser security already opens startattempt.php in a fullscreen popup.
             // Do not also retarget that submit into the plugin iframe or the identity
             // capture loads twice and Start attempt can stop responding on phones.
@@ -4146,6 +4425,11 @@ function($, str, ModalFactory, EyeTracking) {
                 .on('click.proctorlinkPreflight', function() {
                     resetVideoPositionToDefault();
                     startPreflightCameraWhenReady(camera);
+                    // Ask for the screen only once the student has committed to
+                    // starting, so nothing appears on the quiz view page itself.
+                    if (openScreenShareGate) {
+                        openScreenShareGate();
+                    }
                 });
             $('#' + camera.takepictureid).on('click', function(e) {
                 e.preventDefault();
@@ -4263,7 +4547,21 @@ function($, str, ModalFactory, EyeTracking) {
                     resetVideoPositionToDefault();
                 }
 
-                const iframeContainer = $("<div>").addClass("student-iframe-container");
+                // Reuse the iframe the preflight gate already created. It holds the
+                // live display stream, and that stream belongs to that document --
+                // recreating it would silently drop the share the student just
+                // granted, and open a second LiveKit connection on one identity.
+                // Everything downstream (message listener, capture loop) still has
+                // to run, so this rebinds rather than returning early.
+                const existingContainer = document.querySelector('.student-iframe-container');
+                const reusingGateIframe = Boolean(existingContainer &&
+                    existingContainer.dataset.proctorlinkGateIframe === '1');
+                if (reusingGateIframe) {
+                    delete existingContainer.dataset.proctorlinkGateIframe;
+                }
+
+                const iframeContainer = reusingGateIframe ?
+                    $(existingContainer) : $("<div>").addClass("student-iframe-container");
 
                 const baseUrl = `${externalserver}/student`;
                 const params = new URLSearchParams({
@@ -4271,26 +4569,91 @@ function($, str, ModalFactory, EyeTracking) {
                     name: userfullname,
                     examId: quizid,
                     attemptid: attemptid,
-                    room: room
+                    room: room,
+                    // Omitted-means-off: an older plugin that never sends this keeps
+                    // the stream app on camera and mic only.
+                    screenshare: Number(enablescreenshare) ? '1' : '0',
+                    livevideo: '1'
                 });
                 const iframeUrl = `${baseUrl}?${params.toString()}`;
                 const useParentLiveStream = !ismobiledevice() ||
                     mediaStreamHasLiveVideo(localMediaStream);
                 liveUseParentMedia = useParentLiveStream;
-                const iframe = $("<iframe>")
-                    .attr({
-                        'frameborder': '0',
-                        'allow': 'camera; microphone; autoplay; fullscreen',
-                    })
-                    .on('load', function() {
-                        postStudentIframeInit(iframe[0].contentWindow, useParentLiveStream);
-                    });
-                if (!useParentLiveStream) {
-                    iframe.attr('src', iframeUrl);
+                const iframe = reusingGateIframe ? iframeContainer.find('iframe') :
+                    $("<iframe>")
+                        .attr({
+                            'frameborder': '0',
+                            // display-capture lets this iframe call getDisplayMedia().
+                            // Permissions Policy must be delegated at every level, and
+                            // this frame is a direct child of the top-level Moodle page,
+                            // so one hop is enough. Deliberately NOT added to the quiz
+                            // attempt iframe -- only this frame captures.
+                            'allow': 'camera; microphone; autoplay; fullscreen; display-capture',
+                        })
+                        .on('load', function() {
+                            postStudentIframeInit(iframe[0].contentWindow, useParentLiveStream);
+                        });
+                if (!reusingGateIframe) {
+                    if (!useParentLiveStream) {
+                        iframe.attr('src', iframeUrl);
+                    }
+                    iframeContainer.append(iframe);
+                    $('body').append(iframeContainer);
+                } else {
+                    // Already loaded; re-announce so the app re-syncs to attempt mode.
+                    postStudentIframeInit(iframe[0].contentWindow, useParentLiveStream);
                 }
-                iframeContainer.append(iframe);
-                $('body').append(iframeContainer);
                 hideStudentIframeFromStudent();
+
+                // Re-arm the gate on the attempt page. A refresh mid-attempt
+                // destroys the document that owned the display stream, so the
+                // share is genuinely gone and has to be granted again. Module
+                // state resets with the reload, so screenShareGranted is false
+                // here after a refresh and true on the normal preflight handover
+                // -- which is exactly when the modal should and should not show.
+                // Only in the top-level shell. lib.php runs init() on the
+                // attempt page, and with the quiz-in-iframe shell that page IS
+                // the quiz iframe -- gating there renders the modal inside a
+                // frame that is re-rendered moments later, so it flashes up and
+                // vanishes. The real gate belongs in the document that owns the
+                // display stream, which is the shell.
+                if (Number(enablescreenshare) && !isProctorlinkQuizIframe()) {
+                    screenShareRequired = true;
+                    installScreenShareGateListener(externalserver, cmid, attemptid, mainimage);
+                    // Reaching the attempt page with no live share means the
+                    // document was reloaded and the display stream died with it.
+                    // Worth recording: a reload is how a candidate drops sharing
+                    // without touching the browser's Stop button.
+                    if (!screenShareGranted) {
+                        recordScreenEvent('pagereloaded', cmid, attemptid, mainimage);
+                    }
+                    if (!screenShareGranted) {
+                        var openGateWhenReady = function() {
+                            // On desktop the src is set only once the parent
+                            // webcam resolves, so wait for it rather than showing
+                            // an empty modal. Give up after ~10s so a stalled
+                            // webcam cannot suppress the prompt entirely.
+                            var gateWaitTicks = 0;
+                            var gateWait = window.setInterval(function() {
+                                gateWaitTicks++;
+                                if (iframe.attr('src') || gateWaitTicks > 50) {
+                                    window.clearInterval(gateWait);
+                                    if (!screenShareGranted) {
+                                        showScreenShareGate();
+                                    }
+                                }
+                            }, 200);
+                        };
+                        // Wait for a settled page: opening mid-load competes with
+                        // the shell still rearranging the DOM around it.
+                        if (document.readyState === 'complete') {
+                            openGateWhenReady();
+                        } else {
+                            $(window).one('load', openGateWhenReady);
+                        }
+                    }
+                }
+
                 appendAttemptVideo(enablestudentvideo);
 
                 $('<canvas>').attr({
@@ -4582,6 +4945,35 @@ function($, str, ModalFactory, EyeTracking) {
                 }
             } else {
                 setupTopLevelAttemptShell(attemptid, cmid);
+
+                // Live proctoring is off, so nothing else creates a stream
+                // iframe. Without this a refresh mid-attempt would leave a
+                // screen-sharing quiz with no frame to re-share from.
+                if (Number(enablescreenshare) && !isProctorlinkQuizIframe()) {
+                    screenShareRequired = true;
+                    installScreenShareGateListener(externalserver, cmid, attemptid, mainimage);
+                    buildScreenShareGateIframe({
+                        studenthexstring: studenthexstring,
+                        userfullname: userfullname,
+                        quizid: quizid,
+                        attemptid: attemptid,
+                        usergroup: usergroup,
+                        onlinestudent: onlinestudent,
+                        externalserver: externalserver
+                    });
+                    if (!screenShareGranted) {
+                        if (document.readyState === 'complete') {
+                            showScreenShareGate();
+                        } else {
+                            $(window).one('load', function() {
+                                if (!screenShareGranted) {
+                                    showScreenShareGate();
+                                }
+                            });
+                        }
+                    }
+                }
+
                 liveProctoringParentActive = true;
                 window.proctorlinkLiveAudioParent = Boolean(Number(enablerecordaudio));
                 if (!getStoredVideoPosition()) {
@@ -5141,10 +5533,21 @@ function($, str, ModalFactory, EyeTracking) {
         }
         $(document).trigger('popup', message);
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
+        // Grab what was on the shared screen at the moment of the switch. The
+        // webcam cannot show what the candidate switched to; the screen can.
+        // Resolves to null when nothing is sharing, and the record is written
+        // either way.
+        requestScreenStill(1200).then(function(screenimg) {
         $.ajax({
         url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
         method: 'POST',
-        data: {cmid: cmid, attemptid: attemptid, mainimage: mainimage, tab: true},
+        data: {
+            cmid: cmid,
+            attemptid: attemptid,
+            mainimage: mainimage,
+            tab: true,
+            screenimg: screenimg || ''
+        },
             success: function(response) {
                 if (response && response.redirect && response.url) {
                     window.onbeforeunload = null;
@@ -5154,6 +5557,7 @@ function($, str, ModalFactory, EyeTracking) {
                     }, 3000);
                 }
             }
+        });
         });
     }
 

@@ -45,6 +45,15 @@ define('QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED', 'minimizedetected');
 define('QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED', 'leftmovedetected');
 define('QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED', 'rightmovedetected');
 define('QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED', 'objectdetected');
+define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED', 'screensharestopped');
+define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED', 'screensharestarted');
+define('QUIZACCESS_QUIZPROCTORING_PAGERELOADED', 'pagereloaded');
+/** Statuses that describe the shared screen rather than the webcam. */
+define('QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES', [
+    QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED,
+    QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED,
+    QUIZACCESS_QUIZPROCTORING_PAGERELOADED,
+]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_BATCH_SIZE', 80);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET', 45);
@@ -393,7 +402,8 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         '$usergroup',
         $detectionval,
         $warningemailthreshold,
-        " . (int)$quizaproctoring->storeallimages . ");
+        " . (int)$quizaproctoring->storeallimages . ",
+        " . (int)($quizaproctoring->enablescreenshare ?? 0) . ");
     });
     M.util.js_complete();", true);
     $PAGE->requires->strings_for_js([
@@ -1353,7 +1363,7 @@ function quizaccess_quizproctoring_store_plan_display(array $data) {
  * @return string|false
  */
 function quizaccess_quizproctoring_get_signing_key() {
-    return '4f1f573499732ee97f1c8b850cce55745d9c999dca8914f7a68407bdd3f804b8';
+    return '6d82ba7b889b15cb76f1791b22d80235d539226a343d03e14fcf20d185dcc5f1';
 }
 
 /**

@@ -45,7 +45,9 @@ if (class_exists('\mod_quiz\quiz_settings')) {
 }
 require_login($course, true, $cm);
 $proctorrecord = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $room]);
-if ($proctorrecord->enableteacherproctor) {
+// Students appear in the live room when either feature is on, so the teacher
+// view must open for screen-sharing-only quizzes too.
+if (!empty($proctorrecord->enableteacherproctor) || !empty($proctorrecord->enablescreenshare)) {
     if (!has_capability('quizaccess/quizproctoring:quizproctoringonlinestudent', $context)) {
         redirect($CFG->wwwroot . "/mod/quiz/view.php?id={$cmid}");
     }
@@ -68,7 +70,7 @@ if ($proctorrecord->enableteacherproctor) {
     }
     $PAGE->requires->jquery();
     $PAGE->requires->js(new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/validatelang.js'));
-    $teacherurl = get_config('quizaccess_quizproctoring', 'teacher_url') ?: 'https://stream.proctorlink.com/teacher';
+    $teacherurl = get_config('quizaccess_quizproctoring', 'teacher_url') ?: 'https://dev-stream.proctorlink.com/teacher';
     $roomid = $studenthexstring . '_' . $room;
     if ($usergroup != '') {
         $roomid = $studenthexstring . '_' . $room . '_' . $usergroup;

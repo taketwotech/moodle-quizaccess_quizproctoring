@@ -115,11 +115,15 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $button = '';
         $notice = '';
         $context = context_module::instance($id);
+        // Either feature puts students in the live room: live proctoring sends
+        // camera and microphone, screen sharing sends the screen. The teacher
+        // needs a way in whenever at least one of them is on.
         if (
-            $DB->record_exists('quizaccess_quizproctoring', [
-                'quizid' => $getquiz->instance,
-                'enableteacherproctor' => 1,
-            ])
+            $DB->record_exists_select(
+                'quizaccess_quizproctoring',
+                'quizid = :quizid AND (enableteacherproctor = 1 OR enablescreenshare = 1)',
+                ['quizid' => $getquiz->instance]
+            )
         ) {
             if (has_capability('quizaccess/quizproctoring:quizproctoringonlinestudent', $context)) {
                 $button = $OUTPUT->single_button(
@@ -292,6 +296,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 $detectionval,
                 $warningemailthreshold,
                 (int) $proctoringdata->storeallimages,
+                (int) ($proctoringdata->enablescreenshare ?? 0),
             ]
         );
         $PAGE->requires->strings_for_js(
@@ -567,6 +572,18 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->setDefault('enableteacherproctor', 0);
         $mform->hideIf('enableteacherproctor', 'enableproctoring', 'eq', '0');
 
+        // Screen sharing is independent of live proctoring: either, both or
+        // neither can be on. Live proctoring supplies camera and microphone;
+        // this supplies the screen.
+        $mform->addElement(
+            'selectyesno',
+            'enablescreenshare',
+            get_string('enablescreenshare', 'quizaccess_quizproctoring')
+        );
+        $mform->addHelpButton('enablescreenshare', 'enablescreenshare', 'quizaccess_quizproctoring');
+        $mform->setDefault('enablescreenshare', 0);
+        $mform->hideIf('enablescreenshare', 'enableproctoring', 'eq', '0');
+
         // Allow admin or teacher to capture all images not just warning images.
         $mform->addElement(
             'selectyesno',
@@ -738,6 +755,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->enableeyecheck = 0;
             $record->enablerecordaudio = 0;
             $record->enableobjectdetect = 0;
+            $record->enablescreenshare = 0;
             $record->storeallimages = 0;
             $record->time_interval = 0;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
@@ -760,6 +778,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->enableeyecheck = 0;
             $record->enablerecordaudio = isset($quiz->enablerecordaudio) ? $quiz->enablerecordaudio : 0;
             $record->enableobjectdetect = 0;
+            $record->enablescreenshare = isset($quiz->enablescreenshare)
+                ? (int)$quiz->enablescreenshare : 0;
             $record->storeallimages = $quiz->storeallimages;
             $record->time_interval = $quiz->time_interval;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
@@ -810,8 +830,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         return [
             'enableproctoring,enableteacherproctor,storeallimages,enableprofilematch,
             enablestudentvideo,time_interval,enableeyecheck,enableeyecheckreal,
-            enableuploadidentity,enablerecordaudio,enableobjectdetect,warning_threshold,
-            warning_email_threshold,warning_email_trigger_role,proctoringvideo_link',
+            enableuploadidentity,enablerecordaudio,enableobjectdetect,enablescreenshare,
+            warning_threshold,warning_email_threshold,warning_email_trigger_role,
+            proctoringvideo_link',
             'LEFT JOIN {quizaccess_quizproctoring} proctorlink ON proctorlink.quizid = quiz.id',
             [],
         ];

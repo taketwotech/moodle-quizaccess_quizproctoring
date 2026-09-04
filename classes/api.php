@@ -132,7 +132,7 @@ class api {
         global $SESSION;
         self::init();
         $curl = new \curl();
-        $url = 'https://proctoring.taketwotechnologies.com/validate';
+        $url = 'https://proctor-automation-dev.taketwotechnologies.com/validate';
         $accesstoken = self::$accesstoken;
         $accesstokensecret = self::$accesstokensecret;
         $domain = self::domain();
@@ -208,7 +208,7 @@ class api {
     public static function getuserinfo() {
         self::init();
         $curl = new \curl();
-        $url = 'https://api.proctorlink.com/getuserinfo';
+        $url = 'https://app-dev.proctorlink.com/getuserinfo';
         $accesstoken = self::$accesstoken;
         $accesstokensecret = self::$accesstokensecret;
         $header = [
@@ -260,7 +260,7 @@ class api {
         );
 
         $curl = new \curl();
-        $url = 'https://api.proctorlink.com/plan-details';
+        $url = 'https://app-dev.proctorlink.com/plan-details';
         $headers = [
             'Content-Type: application/json',
             'x-proctorlink-timestamp: ' . $timestamp,
