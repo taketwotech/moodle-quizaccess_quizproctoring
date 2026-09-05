@@ -816,7 +816,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026080500, 'quizaccess', 'quizproctoring');
     }
 
-    if ($oldversion < 2026082500) {
+    if ($oldversion < 2026090302) {
         require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
         $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
@@ -875,7 +875,41 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
             mtrace('Error in API during upgrade: ' . $exception->getMessage());
         }
 
-        upgrade_plugin_savepoint(true, 2026082500, 'quizaccess', 'quizproctoring');
+        upgrade_plugin_savepoint(true, 2026090302, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026090501) {
+        // Add report indexes for already-installed sites (fresh installs get these from install.xml).
+        $reportindexes = [
+            'quizaccess_proctor_data' => [
+                ['quizid-userid-deleted', ['quizid', 'userid', 'deleted']],
+            ],
+            'quizaccess_main_proctor' => [
+                ['quizid-userid-deleted', ['quizid', 'userid', 'deleted']],
+            ],
+            'quizaccess_proctor_audio' => [
+                ['userid-quizid-deleted', ['userid', 'quizid', 'deleted']],
+                ['attemptid-deleted', ['attemptid', 'deleted']],
+            ],
+            'quizaccess_proctor_alert' => [
+                ['quizid-userid-attemptid', ['quizid', 'userid', 'attemptid']],
+            ],
+        ];
+
+        foreach ($reportindexes as $tablename => $indexes) {
+            $table = new xmldb_table($tablename);
+            if (!$dbman->table_exists($table)) {
+                continue;
+            }
+            foreach ($indexes as $indexdef) {
+                $index = new xmldb_index($indexdef[0], XMLDB_INDEX_NOTUNIQUE, $indexdef[1]);
+                if (!$dbman->index_exists($table, $index)) {
+                    $dbman->add_index($table, $index);
+                }
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026090501, 'quizaccess', 'quizproctoring');
     }
 
     return true;
