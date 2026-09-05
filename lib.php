@@ -532,6 +532,30 @@ function quizproctoring_storeimage(
     global $CFG, $USER, $DB, $COURSE;
     $quizaccessquizproctoring = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
 
+    // Keep green / pending interval snapshots to the quiz time interval.
+    // Warning images (face missing, tab switch, etc.) are still stored immediately.
+    if (!$mainimage && ($status === '' || $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING)) {
+        $interval = (int) ($quizaccessquizproctoring->time_interval ?? 0);
+        if ($interval > 0) {
+            $last = $DB->get_field_sql(
+                "SELECT MAX(timecreated)
+                   FROM {quizaccess_proctor_data}
+                  WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+                    AND deleted = 0 AND image_status <> 'M'
+                    AND (status = '' OR status IS NULL OR status = :pending)",
+                [
+                    'userid' => $USER->id,
+                    'quizid' => $quizid,
+                    'attemptid' => $attemptid,
+                    'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+                ]
+            );
+            if ($last && (time() - (int) $last) < $interval) {
+                return;
+            }
+        }
+    }
+
     // When the client signals camera/microphone being manually disabled
     // (and no image was sent), store configured fallback icon as evidence.
     if (empty($data) && $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED) {
