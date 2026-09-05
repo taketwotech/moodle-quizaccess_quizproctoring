@@ -779,6 +779,10 @@ function($, str, ModalFactory, EyeTracking) {
         if (!requestData.imgBase64 || proctorCaptureInFlight) {
             return;
         }
+        if (shouldSkipProctorIntervalCapture()) {
+            return;
+        }
+        markProctorImageCaptured();
         proctorCaptureInFlight = true;
         $.ajax({
             url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
@@ -1179,6 +1183,8 @@ function($, str, ModalFactory, EyeTracking) {
     var liveProctorImageInterval = null;
     var localProctorImageInterval = null;
     var localProctorImageTimeoutId = null;
+    var lastProctorImageAt = 0;
+    var proctorVisibleCatchUpId = null;
     var proctorCaptureInFlight = false;
     var lastMediaDisabledAlertAt = 0;
     var proctorTimeIntervalMs = 300000;
@@ -4484,6 +4490,71 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * @param {number} [setinterval] seconds
+     * @return {number}
+     */
+    function getProctorIntervalMs(setinterval) {
+        var intervalms = Number(setinterval) * 1000;
+        if (!intervalms || intervalms < 1000) {
+            intervalms = proctorTimeIntervalMs || 15000;
+        }
+        return intervalms;
+    }
+
+    /**
+     * Remaining ms before the next interval snapshot is allowed.
+     *
+     * @param {number} intervalms
+     * @return {number}
+     */
+    function msUntilNextProctorCapture(intervalms) {
+        if (!lastProctorImageAt) {
+            return 0;
+        }
+        return Math.max(0, intervalms - (Date.now() - lastProctorImageAt));
+    }
+
+    /**
+     * Skip a snapshot if one was already taken inside the quiz interval.
+     *
+     * @return {boolean}
+     */
+    function shouldSkipProctorIntervalCapture() {
+        return msUntilNextProctorCapture(proctorTimeIntervalMs) > 250;
+    }
+
+    /**
+     * @return {void}
+     */
+    function markProctorImageCaptured() {
+        lastProctorImageAt = Date.now();
+    }
+
+    /**
+     * @return {void}
+     */
+    function stopLocalProctorImageCapture() {
+        if (localProctorImageTimeoutId) {
+            window.clearTimeout(localProctorImageTimeoutId);
+            localProctorImageTimeoutId = null;
+        }
+        if (localProctorImageInterval) {
+            clearInterval(localProctorImageInterval);
+            localProctorImageInterval = null;
+        }
+    }
+
+    /**
+     * @return {void}
+     */
+    function stopLiveIframeProctorImageCapture() {
+        if (liveProctorImageInterval) {
+            clearInterval(liveProctorImageInterval);
+            liveProctorImageInterval = null;
+        }
+    }
+
+    /**
      * Schedule periodic proctoring snapshots from the local #video stream.
      *
      * @param {Camera} camera
@@ -4495,24 +4566,19 @@ function($, str, ModalFactory, EyeTracking) {
         if (!camera || typeof camera.proctoringimage !== 'function') {
             return;
         }
-        if (localProctorImageTimeoutId) {
-            window.clearTimeout(localProctorImageTimeoutId);
-            localProctorImageTimeoutId = null;
+        stopLocalProctorImageCapture();
+        stopLiveIframeProctorImageCapture();
+        var intervalms = getProctorIntervalMs(setinterval);
+        proctorTimeIntervalMs = intervalms;
+        var delayms = msUntilNextProctorCapture(intervalms);
+        if (!lastProctorImageAt) {
+            delayms = immediate ? 400 : 800;
+        } else if (delayms < 400 && immediate) {
+            delayms = 400;
         }
-        if (localProctorImageInterval) {
-            clearInterval(localProctorImageInterval);
-            localProctorImageInterval = null;
-        }
-        var intervalms = Number(setinterval) * 1000;
-        if (!intervalms || intervalms < 1000) {
-            intervalms = proctorTimeIntervalMs;
-        }
-        var delayms = immediate ? 400 : Math.floor(Math.random() * intervalms) + 1;
         localProctorImageTimeoutId = window.setTimeout(function() {
             localProctorImageTimeoutId = null;
-            if (localProctorImageInterval) {
-                clearInterval(localProctorImageInterval);
-            }
+            stopLocalProctorImageCapture();
             var tick = function() {
                 if (shouldSuppressMediaAlerts() || quizTerminationInProgress || mediaAcquireInProgress) {
                     return;
@@ -4524,7 +4590,7 @@ function($, str, ModalFactory, EyeTracking) {
             };
             tick();
             localProctorImageInterval = setInterval(tick, intervalms);
-        }, immediate ? delayms : Math.min(delayms, MEDIA_ACQUIRE_TIMEOUT_MS));
+        }, delayms);
     }
 
     /**
@@ -4545,6 +4611,27 @@ function($, str, ModalFactory, EyeTracking) {
      * @param {boolean} [immediate]
      * @return {void}
      */
+    /**
+     * Background tabs skip interval ticks. After a tab switch, take a due snapshot
+     * so continuous switching does not starve green interval images.
+     *
+     * @return {void}
+     */
+    function scheduleProctorCatchUpOnVisible() {
+        if (proctorVisibleCatchUpId) {
+            window.clearTimeout(proctorVisibleCatchUpId);
+        }
+        proctorVisibleCatchUpId = window.setTimeout(function() {
+            proctorVisibleCatchUpId = null;
+            if (document.visibilityState !== 'visible' ||
+                    shouldSuppressMediaAlerts() ||
+                    quizTerminationInProgress) {
+                return;
+            }
+            restartProctorIntervalCapture(true);
+        }, 400);
+    }
+
     function restartProctorIntervalCapture(immediate) {
         if (shouldSuppressMediaAlerts() || quizTerminationInProgress) {
             return;
@@ -4611,6 +4698,9 @@ function($, str, ModalFactory, EyeTracking) {
                 proctorCaptureInFlight || quizTerminationInProgress) {
             return;
         }
+        if (shouldSkipProctorIntervalCapture()) {
+            return;
+        }
         var context = camera.canvas.getContext('2d');
         var img = new Image();
         img.onload = function() {
@@ -4641,6 +4731,10 @@ function($, str, ModalFactory, EyeTracking) {
             if (!payload) {
                 return;
             }
+            if (shouldSkipProctorIntervalCapture()) {
+                return;
+            }
+            markProctorImageCaptured();
             proctorCaptureInFlight = true;
             $.ajax({
                 url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
@@ -5195,12 +5289,13 @@ function($, str, ModalFactory, EyeTracking) {
                             }
                             return;
                         }
-                        if (liveProctorImageInterval) {
-                            clearInterval(liveProctorImageInterval);
-                            liveProctorImageInterval = null;
-                        }
-                        liveProctorImageInterval = setInterval(function() {
+                        stopLocalProctorImageCapture();
+                        stopLiveIframeProctorImageCapture();
+                        var pollLiveIframe = function() {
                             if (shouldSuppressMediaAlerts() || quizTerminationInProgress) {
+                                return;
+                            }
+                            if (document.visibilityState === 'hidden') {
                                 return;
                             }
                             var pollWin = getActiveStudentIframeWindow();
@@ -5214,9 +5309,6 @@ function($, str, ModalFactory, EyeTracking) {
                             }
                             if (iframeReady && pollWin) {
                                 if (!responseReceived) {
-                                    if (ismobiledevice() && document.visibilityState === 'hidden') {
-                                        return;
-                                    }
                                     iframeMissCount += 1;
                                     if (iframeMissCount >= 5) {
                                         iframeMissCount = 0;
@@ -5231,7 +5323,7 @@ function($, str, ModalFactory, EyeTracking) {
                                     iframeMissCount = 0;
                                 }
 
-                                if (proctorCaptureInFlight) {
+                                if (proctorCaptureInFlight || shouldSkipProctorIntervalCapture()) {
                                     return;
                                 }
 
@@ -5251,7 +5343,14 @@ function($, str, ModalFactory, EyeTracking) {
                                 iframeReady = false;
                                 liveStudentIframeReady = false;
                             }
-                        }, setinterval * 1000);
+                        };
+                        liveProctorImageInterval = setInterval(
+                            pollLiveIframe,
+                            getProctorIntervalMs(setinterval)
+                        );
+                        if (immediate || !shouldSkipProctorIntervalCapture()) {
+                            pollLiveIframe();
+                        }
                     };
                     liveProctorPollingResume();
                 }
@@ -5811,6 +5910,7 @@ function($, str, ModalFactory, EyeTracking) {
             }
             if (document.visibilityState === 'visible') {
                 visibilitychange(cmid, attemptid, mainimage);
+                scheduleProctorCatchUpOnVisible();
             }
         });
     }
