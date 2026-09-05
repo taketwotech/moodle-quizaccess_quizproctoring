@@ -6,10 +6,10 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 200px !important;
-    height: 150px !important;
-    max-width: 200px !important;
-    max-height: 150px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: grab;
@@ -29,10 +29,10 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 200px !important;
-    height: 150px !important;
-    max-width: 200px !important;
-    max-height: 150px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     cursor: grab;
     touch-action: none;
@@ -108,10 +108,10 @@ video.quizaccess_quizproctoring-video:-webkit-full-screen,
 #video:fullscreen,
 #video:-moz-full-screen {
     /* stylelint-disable declaration-no-important */
-    width: 200px !important;
-    height: 150px !important;
-    max-width: 200px !important;
-    max-height: 150px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
 }
 
@@ -962,10 +962,10 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 200px !important;
-    height: 150px !important;
-    max-width: 200px !important;
-    max-height: 150px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: grab;
@@ -984,10 +984,10 @@ body.proctorlink-attempt-shell .proctorlink-video-wrap {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 200px !important;
-    height: 150px !important;
-    max-width: 200px !important;
-    max-height: 150px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     cursor: grab;
     touch-action: none;

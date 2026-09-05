@@ -6440,8 +6440,8 @@ function appendAttemptVideo(enablestudentvideo) {
         $('<video>').attr({
             'id': 'video',
             'class': 'quizaccess_quizproctoring-video',
-            'width': '200',
-            'height': '150',
+            'width': '180',
+            'height': '135',
             'autoplay': 'autoplay',
             'playsinline': 'true',
             'muted': 'true'
