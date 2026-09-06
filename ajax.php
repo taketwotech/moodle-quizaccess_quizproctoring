@@ -108,9 +108,13 @@ $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance
 if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab && $screenevent !== '') {
         try {
-            if (in_array($screenevent, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
-                // Screen events may carry a still of the shared screen -- the
-                // periodic captures taken while the candidate is away always do.
+            // Only the away captures are recorded. The screen-sharing lifecycle
+            // events that used to be written here produced imageless rows that
+            // rendered as a split-screen placeholder and gave the reviewer
+            // nothing to look at. Accepting nothing else keeps a browser running
+            // a cached copy of the old script from writing them again.
+            if (in_array($screenevent, QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES, true)) {
+                // Away captures always carry a still of the shared screen.
                 // Stored as-is and never sent for face analysis; it is a
                 // desktop, not a face.
                 $eventimage = '';

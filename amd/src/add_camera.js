@@ -411,9 +411,33 @@ try {
         }
     }
 
+    /**
+     * Drop a screen-share gate that came back with a bfcache restore.
+     *
+     * Pressing Back out of a running attempt restores the previous page with its
+     * DOM intact, gate modal and all, so the share prompt reappears over the
+     * Start Attempt page attached to a stream that died with the navigation.
+     * Scripts do not re-run on a bfcache restore, so nothing else would ever
+     * take it down. Guarded on the gate class being present, so a restored page
+     * that was not gating is left alone.
+     *
+     * @return {void}
+     */
+    function clearProctorlinkStaleScreenShareGate() {
+        document.body.classList.remove('proctorlink-screenshare-gating');
+        var container = document.querySelector('.student-iframe-container');
+        if (!container || !container.classList.contains('proctorlink-screenshare-gate')) {
+            return;
+        }
+        container.classList.remove('proctorlink-screenshare-gate');
+        container.style.removeProperty('pointer-events');
+        container.style.setProperty('display', 'none', 'important');
+    }
+
     window.addEventListener('pageshow', function(event) {
         if (event && event.persisted) {
             clearProctorlinkStaleUi();
+            clearProctorlinkStaleScreenShareGate();
         }
     });
     if (document.readyState === 'loading') {
@@ -1214,9 +1238,6 @@ function($, str, ModalFactory, EyeTracking) {
     var screenShareRequired = false;
     var screenShareGranted = false;
     var screenShareGateListenerBound = false;
-    // Where to file screen events. Empty on the preflight page, where there is
-    // no attempt to attach them to yet.
-    var screenEventContext = {cmid: null, attemptid: null, mainimage: false};
     // Set on the preflight page when screen sharing is required; invoked from the
     // Attempt/Preview quiz click rather than at init time.
     var openScreenShareGate = null;
@@ -4840,41 +4861,23 @@ function($, str, ModalFactory, EyeTracking) {
      * that handover.
      *
      * @param {string} origin Stream server origin
-     * @param {number} cmid Course module id, for recording screen events
-     * @param {number} attemptid Quiz attempt id, for recording screen events
-     * @param {string} mainimage Reference image id sent with each event
      * @return {void}
      */
-    function installScreenShareGateListener(origin, cmid, attemptid, mainimage) {
+    function installScreenShareGateListener(origin) {
         if (screenShareGateListenerBound) {
             return;
         }
         screenShareGateListenerBound = true;
-        screenEventContext = {cmid: cmid, attemptid: attemptid, mainimage: mainimage};
         window.addEventListener('message', function(event) {
             if (event.origin !== origin || !event.data || !event.data.type) {
                 return;
             }
             if (event.data.type === 'screenshare_started') {
-                var wasGranted = screenShareGranted;
                 screenShareGranted = true;
                 hideScreenShareGate();
                 syncStartButtonForScreenShare();
-                // Only once sharing is under way inside an attempt. Granting it
-                // on the preflight page is the normal path, not an incident.
-                if (!wasGranted && screenEventContext.attemptid) {
-                    recordScreenEvent(
-                        'screensharestarted', screenEventContext.cmid,
-                        screenEventContext.attemptid, screenEventContext.mainimage
-                    );
-                }
             } else if (event.data.type === 'screenshare_stopped') {
                 screenShareGranted = false;
-                // The reviewer needs this: the candidate stopped sharing.
-                recordScreenEvent(
-                    'screensharestopped', screenEventContext.cmid,
-                    screenEventContext.attemptid, screenEventContext.mainimage
-                );
                 if (screenShareRequired) {
                     // Mid-attempt this covers the quiz until they share again.
                     showScreenShareGate();
@@ -5532,14 +5535,7 @@ function($, str, ModalFactory, EyeTracking) {
                 // display stream, which is the shell.
                 if (Number(enablescreenshare) && !isProctorlinkQuizIframe()) {
                     screenShareRequired = true;
-                    installScreenShareGateListener(externalserver, cmid, attemptid, mainimage);
-                    // Reaching the attempt page with no live share means the
-                    // document was reloaded and the display stream died with it.
-                    // Worth recording: a reload is how a candidate drops sharing
-                    // without touching the browser's Stop button.
-                    if (!screenShareGranted) {
-                        recordScreenEvent('pagereloaded', cmid, attemptid, mainimage);
-                    }
+                    installScreenShareGateListener(externalserver);
                     if (!screenShareGranted) {
                         var openGateWhenReady = function() {
                             // On desktop the src is set only once the parent
@@ -5885,7 +5881,7 @@ function($, str, ModalFactory, EyeTracking) {
                 // screen-sharing quiz with no frame to re-share from.
                 if (Number(enablescreenshare) && !isProctorlinkQuizIframe()) {
                     screenShareRequired = true;
-                    installScreenShareGateListener(externalserver, cmid, attemptid, mainimage);
+                    installScreenShareGateListener(externalserver);
                     buildScreenShareGateIframe({
                         studenthexstring: studenthexstring,
                         userfullname: userfullname,

@@ -52,6 +52,10 @@ define('QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT', 'awayscreenshot');
 /**
  * Statuses that describe the shared screen rather than the webcam.
  *
+ * Used by the reports to pick a screen icon over the camera placeholder. The
+ * three lifecycle statuses are no longer written; they stay listed so rows
+ * already in the database from earlier builds still render sensibly.
+ *
  * These are deliberately absent from the warning-threshold lists in
  * quizaccess_quizproctoring_storeimage(), because they are evidence rather than
  * violations. One tab switch stays worth one warning however many stills we
@@ -61,6 +65,10 @@ define('QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED,
     QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED,
     QUIZACCESS_QUIZPROCTORING_PAGERELOADED,
+    QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+]);
+/** Screen statuses the client is still allowed to record. */
+define('QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
 ]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
