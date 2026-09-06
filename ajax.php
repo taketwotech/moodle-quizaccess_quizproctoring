@@ -109,8 +109,16 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab && $screenevent !== '') {
         try {
             if (in_array($screenevent, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
+                // Screen events may carry a still of the shared screen -- the
+                // periodic captures taken while the candidate is away always do.
+                // Stored as-is and never sent for face analysis; it is a
+                // desktop, not a face.
+                $eventimage = '';
+                if ($screenimg !== '' && preg_match('#^data:image/(png|jpeg|jpg);base64,#i', $screenimg)) {
+                    $eventimage = $screenimg;
+                }
                 quizproctoring_storeimage(
-                    '',
+                    $eventimage,
                     $cmid,
                     $attemptid,
                     $cm->instance,

@@ -48,11 +48,20 @@ define('QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED', 'objectdetected');
 define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED', 'screensharestopped');
 define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED', 'screensharestarted');
 define('QUIZACCESS_QUIZPROCTORING_PAGERELOADED', 'pagereloaded');
-/** Statuses that describe the shared screen rather than the webcam. */
+define('QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT', 'awayscreenshot');
+/**
+ * Statuses that describe the shared screen rather than the webcam.
+ *
+ * These are deliberately absent from the warning-threshold lists in
+ * quizaccess_quizproctoring_storeimage(), because they are evidence rather than
+ * violations. One tab switch stays worth one warning however many stills we
+ * capture while the candidate is away.
+ */
 define('QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED,
     QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED,
     QUIZACCESS_QUIZPROCTORING_PAGERELOADED,
+    QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
 ]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_BATCH_SIZE', 80);

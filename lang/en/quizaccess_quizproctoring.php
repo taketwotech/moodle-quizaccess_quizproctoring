@@ -300,15 +300,17 @@ $string['warning_email_trigger_role_help'] = 'Select the course role that receiv
 $string['screensharestopped'] = 'Screen sharing stopped';
 $string['screensharestarted'] = 'Screen sharing started';
 $string['pagereloaded'] = 'Page reloaded during attempt';
+$string['awayscreenshot'] = 'Screen captured while away from the quiz';
 $string['enablescreenshare'] = 'Enable screen sharing';
 $string['enablescreenshare_help'] = 'Require students to share their screen before they can start the attempt. The shared screen is visible in the live proctoring room.
 
 This is independent of live proctoring. Live proctoring supplies the camera and microphone; screen sharing supplies the screen. You can enable either, both, or neither.
 
-Students choose what to share and can stop at any time, so this is a monitoring aid rather than a restriction.';
+Students must share their entire screen. Sharing a single tab or window is rejected and the attempt cannot start until the whole screen is shared.
+
+While a student is away from the quiz tab, the screen is captured repeatedly and the stills appear in the report. Stopping the share is recorded as an event.';
 $string['screenshareprompt'] = 'Share your screen';
 $string['screensharesharing'] = 'Screen shared';
-$string['screensharestopped'] = 'Screen sharing stopped';
 $string['warning_threshold'] = 'Warning threshold during proctored quiz';
 $string['warning_threshold_help'] = 'Set the maximum number of warnings a user may receive before being disqualified from the proctored quiz.';
 $string['warningaws'] = 'Please complete <a href="{$a}">AWS configuration</a> to continue with quiz.';

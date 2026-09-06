@@ -4549,15 +4549,20 @@ function($, str, ModalFactory, EyeTracking) {
      * the tab-switch record from being written.
      *
      * @param {number} timeoutMs How long to wait
+     * @param {Object} [opts] Optional maxWidth and quality for the capture
      * @return {Promise} Promise resolving to a data URI or null
      */
-    function requestScreenStill(timeoutMs) {
+    function requestScreenStill(timeoutMs, opts) {
         return new Promise(function(resolve) {
             var frame = document.querySelector('.student-iframe-container iframe');
             if (!frame || !frame.contentWindow || !screenShareGranted) {
                 resolve(null);
                 return;
             }
+            // Away captures overlap whenever a throttled timer fires late, so
+            // each request carries an id and only accepts its own reply.
+            screenStillRequestSeq += 1;
+            var requestid = screenStillRequestSeq;
             var done = false;
             var finish = function(value) {
                 if (done) {
@@ -4569,13 +4574,20 @@ function($, str, ModalFactory, EyeTracking) {
             };
             var onMessage = function(event) {
                 if (event.origin === externalserver && event.data &&
-                        event.data.type === 'screen_image') {
+                        event.data.type === 'screen_image' &&
+                        (event.data.requestId === undefined ||
+                            event.data.requestId === requestid)) {
                     finish(event.data.imageData || null);
                 }
             };
             window.addEventListener('message', onMessage);
             try {
-                frame.contentWindow.postMessage({type: 'get_screen_image'}, externalserver);
+                frame.contentWindow.postMessage({
+                    type: 'get_screen_image',
+                    requestId: requestid,
+                    maxWidth: (opts && opts.maxWidth) || 0,
+                    quality: (opts && opts.quality) || 0
+                }, externalserver);
             } catch (e) {
                 finish(null);
                 return;
@@ -4593,9 +4605,10 @@ function($, str, ModalFactory, EyeTracking) {
      * @param {int} cmid Course module id
      * @param {int} attemptid Attempt id
      * @param {boolean} mainimage Main image flag
+     * @param {string} [screenimg] Optional still of the shared screen
      * @return {void}
      */
-    function recordScreenEvent(eventname, cmid, attemptid, mainimage) {
+    function recordScreenEvent(eventname, cmid, attemptid, mainimage, screenimg) {
         if (!cmid || !attemptid) {
             return;
         }
@@ -4606,9 +4619,153 @@ function($, str, ModalFactory, EyeTracking) {
                 cmid: cmid,
                 attemptid: attemptid,
                 mainimage: mainimage,
-                screenevent: eventname
+                screenevent: eventname,
+                screenimg: screenimg || ''
             }
         });
+    }
+
+    /**
+     * Gaps between successive captures while the candidate is away, in ms.
+     *
+     * Front-loaded on purpose. Whatever they switched to is on screen straight
+     * away, so the first seconds are worth the most; the last value repeats for
+     * the rest of the absence. The first capture is taken at the moment of the
+     * switch, before this schedule starts.
+     */
+    var AWAY_CAPTURE_GAPS = [5000, 10000, 15000, 20000, 30000];
+    /**
+     * Ceiling on stills per absence. At the schedule above this covers roughly
+     * eight minutes away, which is long past the point the attempt is in doubt,
+     * and it stops a candidate who walks off for an hour from filling the
+     * attempt with images the reviewer has to page through.
+     */
+    var AWAY_CAPTURE_MAX = 20;
+    /** Downscale away stills: a window title stays readable at 1280 wide. */
+    var AWAY_CAPTURE_WIDTH = 1280;
+
+    var awayCaptureTimer = null;
+    var awayCaptureSession = null;
+    var pendingSwitchStill = null;
+    var screenStillRequestSeq = 0;
+
+    /**
+     * Start capturing the shared screen while the candidate is on another tab or
+     * application.
+     *
+     * The still that matters most is the one taken as the tab goes hidden: by
+     * the time they come back the screen shows the quiz again, which is why a
+     * single capture on return was never evidence of anything. That first
+     * capture is also held for the tab-switch record itself, so the violation
+     * row shows what they switched to.
+     *
+     * Timers in a hidden tab are throttled, and heavily so after five minutes,
+     * meaning the schedule is a request rather than a guarantee. Each capture
+     * reschedules the next one from its own completion instead of running on a
+     * fixed interval, so late is late rather than a burst of catch-up posts.
+     *
+     * @param {int} cmid Course module id
+     * @param {int} attemptid Attempt id
+     * @param {boolean} mainimage Main image flag
+     * @return {void}
+     */
+    function startAwayScreenCapture(cmid, attemptid, mainimage) {
+        if (!screenShareGranted || !cmid || !attemptid) {
+            return;
+        }
+        stopAwayScreenCapture();
+        pendingSwitchStill = null;
+        // Each absence owns a session object. A capture that is still in flight
+        // when the candidate returns will resolve after the next absence has
+        // begun, and comparing identity is what stops that stale chain from
+        // queueing a second timer alongside the live one and doubling the rate.
+        var session = {
+            cmid: cmid,
+            attemptid: attemptid,
+            mainimage: mainimage,
+            count: 0
+        };
+        awayCaptureSession = session;
+        captureAwayStill(session, true);
+    }
+
+    /**
+     * Take one away still and queue the next.
+     *
+     * @param {Object} session The absence this capture belongs to
+     * @param {boolean} first True for the capture taken at the moment of switch
+     * @return {void}
+     */
+    function captureAwayStill(session, first) {
+        // A longer timeout than the foreground path uses: the iframe doing the
+        // drawing sits in this same hidden tab, so it is throttled too.
+        requestScreenStill(4000, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
+            .then(function(img) {
+                if (!img || awayCaptureSession !== session) {
+                    return;
+                }
+                session.count += 1;
+                if (first || !pendingSwitchStill) {
+                    // Held for the tab-switch record written on return, so that
+                    // row shows what the candidate switched to.
+                    pendingSwitchStill = img;
+                }
+                // Recorded now as well, so the evidence survives a candidate who
+                // never comes back and lets the attempt time out.
+                recordScreenEvent(
+                    'awayscreenshot',
+                    session.cmid,
+                    session.attemptid,
+                    session.mainimage,
+                    img
+                );
+            })
+            .then(function() {
+                scheduleNextAwayCapture(session);
+            }, function() {
+                scheduleNextAwayCapture(session);
+            });
+    }
+
+    /**
+     * Queue the next away capture, spacing it by the schedule.
+     *
+     * @param {Object} session The absence this capture belongs to
+     * @return {void}
+     */
+    function scheduleNextAwayCapture(session) {
+        if (awayCaptureSession !== session ||
+                document.visibilityState === 'visible' ||
+                session.count >= AWAY_CAPTURE_MAX) {
+            return;
+        }
+        var idx = Math.min(
+            Math.max(session.count - 1, 0),
+            AWAY_CAPTURE_GAPS.length - 1
+        );
+        awayCaptureTimer = window.setTimeout(function() {
+            awayCaptureTimer = null;
+            if (awayCaptureSession !== session ||
+                    document.visibilityState === 'visible' ||
+                    !screenShareGranted) {
+                return;
+            }
+            captureAwayStill(session, false);
+        }, AWAY_CAPTURE_GAPS[idx]);
+    }
+
+    /**
+     * Stop the away capture loop. The still it captured is left in place for the
+     * tab-switch record that follows.
+     *
+     * @return {void}
+     */
+    function stopAwayScreenCapture() {
+        if (awayCaptureTimer) {
+            window.clearTimeout(awayCaptureTimer);
+            awayCaptureTimer = null;
+        }
+        awayCaptureSession = null;
     }
 
     /**
@@ -6304,8 +6461,11 @@ function($, str, ModalFactory, EyeTracking) {
                 onVisibility(document.visibilityState);
             }
             if (document.visibilityState === 'visible') {
+                stopAwayScreenCapture();
                 visibilitychange(cmid, attemptid, mainimage);
                 scheduleProctorCatchUpOnVisible();
+            } else {
+                startAwayScreenCapture(cmid, attemptid, mainimage);
             }
         });
     }
@@ -6336,11 +6496,16 @@ function($, str, ModalFactory, EyeTracking) {
         }
         $(document).trigger('popup', message);
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
-        // Grab what was on the shared screen at the moment of the switch. The
-        // webcam cannot show what the candidate switched to; the screen can.
-        // Resolves to null when nothing is sharing, and the record is written
-        // either way.
-        requestScreenStill(1200).then(function(screenimg) {
+        // Prefer the still taken as the tab went hidden: by now the screen shows
+        // the quiz again, so capturing here would only ever record the page the
+        // candidate is already on. Falling back to a capture now keeps a record
+        // on the rare path where the hidden-moment capture came back empty.
+        var switchstill = pendingSwitchStill;
+        pendingSwitchStill = null;
+        var stillready = switchstill ?
+            Promise.resolve(switchstill) :
+            requestScreenStill(1200);
+        stillready.then(function(screenimg) {
         $.ajax({
         url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
         method: 'POST',
