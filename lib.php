@@ -542,6 +542,30 @@ function quizproctoring_storeimage(
     global $CFG, $USER, $DB, $COURSE;
     $quizaccessquizproctoring = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
 
+    // Keep green / pending interval snapshots to the quiz time interval.
+    // Warning images (face missing, tab switch, etc.) are still stored immediately.
+    if (!$mainimage && ($status === '' || $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING)) {
+        $interval = (int) ($quizaccessquizproctoring->time_interval ?? 0);
+        if ($interval > 0) {
+            $last = $DB->get_field_sql(
+                "SELECT MAX(timecreated)
+                   FROM {quizaccess_proctor_data}
+                  WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+                    AND deleted = 0 AND image_status <> 'M'
+                    AND (status = '' OR status IS NULL OR status = :pending)",
+                [
+                    'userid' => $USER->id,
+                    'quizid' => $quizid,
+                    'attemptid' => $attemptid,
+                    'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+                ]
+            );
+            if ($last && (time() - (int) $last) < $interval) {
+                return;
+            }
+        }
+    }
+
     // When the client signals camera/microphone being manually disabled
     // (and no image was sent), store configured fallback icon as evidence.
     if (empty($data) && $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED) {
@@ -885,20 +909,38 @@ function quizproctoring_storemainimage(
  */
 function quizaccess_quizproctoring_count_pending_images($quizid, $userid = null, $attemptid = null) {
     global $DB;
-    $conditions = [
+    $params = [
         'quizid' => $quizid,
         'status' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
         'deleted' => 0,
+        'quizid2' => $quizid,
+        'status2' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+        'deleted2' => 0,
     ];
+    $extra1 = '';
+    $extra2 = '';
     if ($userid !== null) {
-        $conditions['userid'] = $userid;
+        $extra1 .= ' AND userid = :userid';
+        $extra2 .= ' AND userid = :userid2';
+        $params['userid'] = $userid;
+        $params['userid2'] = $userid;
     }
     if ($attemptid !== null) {
-        $conditions['attemptid'] = $attemptid;
+        $extra1 .= ' AND attemptid = :attemptid';
+        $extra2 .= ' AND attemptid = :attemptid2';
+        $params['attemptid'] = $attemptid;
+        $params['attemptid2'] = $attemptid;
     }
-    $count = $DB->count_records('quizaccess_proctor_data', $conditions);
-    $count += $DB->count_records('quizaccess_main_proctor', $conditions);
-    return $count;
+    return (int) $DB->get_field_sql(
+        "SELECT (
+            SELECT COUNT(1) FROM {quizaccess_proctor_data}
+            WHERE quizid = :quizid AND status = :status AND deleted = :deleted $extra1
+        ) + (
+            SELECT COUNT(1) FROM {quizaccess_main_proctor}
+            WHERE quizid = :quizid2 AND status = :status2 AND deleted = :deleted2 $extra2
+        )",
+        $params
+    );
 }
 
 /**
