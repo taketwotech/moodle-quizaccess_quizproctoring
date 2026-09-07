@@ -26,6 +26,8 @@
 require_once(__DIR__ . '/../../../../config.php');
 require_login();
 require_once($CFG->libdir . '/pdflib.php');
+// Defines the QUIZACCESS_QUIZPROCTORING_* status constants this report reads.
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
