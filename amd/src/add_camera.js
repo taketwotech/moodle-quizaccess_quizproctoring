@@ -5657,6 +5657,17 @@ function($, str, ModalFactory, EyeTracking) {
                         onlinestudent: onlinestudent,
                         externalserver: externalserver
                     });
+                    // Already sharing. This happens when the student shares, then
+                    // cancels the preflight dialogue, then presses Attempt quiz
+                    // again: the share survives the dialogue closing. There is
+                    // nothing left to ask for, and revealing the frame a second
+                    // time shows the stream app past its prompt, which is a black
+                    // panel over the quiz with no way out.
+                    if (screenShareGranted) {
+                        hideScreenShareGate();
+                        syncStartButtonForScreenShare();
+                        return;
+                    }
                     showScreenShareGate();
                     syncStartButtonForScreenShare();
                 };
