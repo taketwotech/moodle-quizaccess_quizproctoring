@@ -4015,7 +4015,9 @@ function($, str, ModalFactory, EyeTracking) {
                 return null;
             }).catch(function() {
                 return null;
-            }).finally(finish);
+            }).finally(finish).catch(function() {
+                return null;
+            });
             return;
         }
         beginMediaAcquire(cmid, attemptid, mainimage, wantAudio);
@@ -4062,7 +4064,10 @@ function($, str, ModalFactory, EyeTracking) {
                 endMediaAcquire();
                 reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
             })
-            .finally(finish);
+            .finally(finish)
+            .catch(function() {
+                return null;
+            });
     }
 
     /**
@@ -4128,6 +4133,8 @@ function($, str, ModalFactory, EyeTracking) {
                     return null;
                 }).finally(function() {
                     mobileAudioAcquireInFlight = false;
+                }).catch(function() {
+                    return null;
                 });
                 return;
             }
