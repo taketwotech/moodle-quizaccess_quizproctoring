@@ -1494,3 +1494,26 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     flex-grow: 1;
     max-width: 100%;
 }
+
+.quizproctoring-token-alert,
+.quizproctoring-student-config-notice {
+    text-align: left;
+    margin: 12px 0;
+}
+
+.quizproctoring-token-alert,
+.quizproctoring-token-alert a,
+.quizproctoring-student-config-notice {
+    /* stylelint-disable-next-line declaration-no-important */
+    color: #0f6cbf !important;
+}
+
+.quizproctoring-token-alert a {
+    font-weight: 700;
+    text-decoration: underline;
+}
+
+#page-mod-quiz-view .quizattempt .quizproctoring-token-alert,
+#page-mod-quiz-view .quizattempt .quizproctoring-student-config-notice {
+    display: none;
+}

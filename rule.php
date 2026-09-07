@@ -70,8 +70,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
     public function prevent_access() {
         global $USER;
         $isadmin = is_siteadmin($USER);
-        $url = new moodle_url('/admin/settings.php', ['section' => 'modsettingsquizcatproctoring']);
-        $url = $url->out();
         $attemptid = optional_param('attempt', 0, PARAM_INT);
 
         $isactive = get_config('quizaccess_quizproctoring', 'getuserinfo');
@@ -82,15 +80,15 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 return false;
             } else {
                 if (empty($attemptid)) {
-                    return get_string('warningstudent', 'quizaccess_quizproctoring');
+                    return $this->student_configuration_required_message();
                 }
             }
         }
         if (empty($accesstoken) || empty($accesstokensecret)) {
             if ($isadmin) {
-                return get_string('warningopensourse', 'quizaccess_quizproctoring', $url);
+                return $this->token_configuration_required_message();
             } else {
-                return get_string('warningstudent', 'quizaccess_quizproctoring');
+                return $this->student_configuration_required_message();
             }
         }
 
@@ -99,6 +97,30 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         } else {
             return false;
         }
+    }
+
+    /**
+     * Non-dismissible notice shown while ProctorLink tokens are missing.
+     *
+     * @return string
+     */
+    protected function token_configuration_required_message() {
+        return html_writer::span(
+            get_string('tokenconfigrequired_desc', 'quizaccess_quizproctoring'),
+            'quizproctoring-token-alert text-primary'
+        );
+    }
+
+    /**
+     * Student notice when the site is not configured for proctoring.
+     *
+     * @return string
+     */
+    protected function student_configuration_required_message() {
+        return html_writer::span(
+            get_string('warningstudent', 'quizaccess_quizproctoring'),
+            'quizproctoring-student-config-notice text-primary'
+        );
     }
 
     /**
@@ -146,6 +168,14 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $isactive = get_config('quizaccess_quizproctoring', 'getuserinfo');
         if ($isactive === '0' && $isadmin) {
             $notice = '<span class="delete-icon">' . get_string('warningexpire', 'quizaccess_quizproctoring') . '</span>';
+        }
+        $accesstoken = get_config('quizaccess_quizproctoring', 'accesstoken');
+        $accesstokensecret = get_config('quizaccess_quizproctoring', 'accesstokensecret');
+        $tokensmissing = empty($accesstoken) || empty($accesstokensecret);
+        if ($isadmin && $tokensmissing) {
+            $notice .= $this->token_configuration_required_message();
+        } else if (!$isadmin && ($tokensmissing || $isactive === '0')) {
+            $notice .= $this->student_configuration_required_message();
         }
         return get_string('proctoringnotice', 'quizaccess_quizproctoring') . '<br>' . $notice . $button;
     }
