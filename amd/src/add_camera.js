@@ -513,7 +513,7 @@ function($, str, ModalFactory, EyeTracking) {
                         mobileAudioPermissionSettled = true;
                         clearMediaDisabledAlertState();
                     } else if (wantAudio) {
-                        markMicrophoneSettleGrace(isIosPhone() ? 8000 : 4000);
+                        markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
                         enableAudioTracks(stream);
                     }
                     if (videoElement.classList &&
@@ -920,6 +920,7 @@ function($, str, ModalFactory, EyeTracking) {
     var audioPermissionSettled = true;
     var mobileAudioAcquireInFlight = false;
     var userAudioHookStarted = false;
+    var audioStartRetryTimer = null;
     var mobileAudioGestureRetryBound = false;
     var quizTerminationInProgress = false;
     var suppressRealtimePopupUntil = 0;
@@ -1244,7 +1245,7 @@ function($, str, ModalFactory, EyeTracking) {
         if (requireAudio) {
             audioPermissionSettled = false;
             mobileAudioPermissionSettled = false;
-            markMicrophoneSettleGrace(isIosPhone() ? 8000 : 4000);
+            markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
         }
         clearMediaDisabledAlertState();
         clearMediaAcquireTimeout();
@@ -1501,6 +1502,29 @@ function($, str, ModalFactory, EyeTracking) {
             return false;
         }
         return /Macintosh|Mac OS X/i.test(ua);
+    }
+
+    /**
+     * First Mac/iOS mic grant is slow: OS prompt + AudioContext stay suspended.
+     *
+     * @return {boolean}
+     */
+    function needsSlowMicrophoneSettle() {
+        return isIosPhone() || isMacDesktop();
+    }
+
+    /**
+     * @return {number}
+     */
+    function getMicrophoneLiveWaitMs() {
+        return needsSlowMicrophoneSettle() ? 2500 : 800;
+    }
+
+    /**
+     * @return {number}
+     */
+    function getMicrophoneSettleGraceMs() {
+        return needsSlowMicrophoneSettle() ? 8000 : 4000;
     }
 
     /**
@@ -3803,7 +3827,7 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {Promise<MediaStream>}
      */
     function settleOpenedStreamAudio(stream) {
-        return waitForLiveAudio(stream, isIosPhone() ? 2500 : 800).then(function(ready) {
+        return waitForLiveAudio(stream, getMicrophoneLiveWaitMs()).then(function(ready) {
             return finishOpenedStreamAudio(ready, false);
         });
     }
@@ -3813,7 +3837,7 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {Promise<MediaStream>}
      */
     function settleOpenedStreamAudioStrict(stream) {
-        return waitForLiveAudio(stream, isIosPhone() ? 2500 : 800).then(function(ready) {
+        return waitForLiveAudio(stream, getMicrophoneLiveWaitMs()).then(function(ready) {
             return finishOpenedStreamAudio(ready, true);
         });
     }
@@ -3871,7 +3895,7 @@ function($, str, ModalFactory, EyeTracking) {
                 markAudioPermissionSettled();
                 return stream;
             }
-            markMicrophoneSettleGrace(isIosPhone() ? 8000 : 4000);
+            markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
             enableAudioTracks(stream);
             if (mediaStreamHasLiveAudio(stream)) {
                 markAudioPermissionSettled();
@@ -3959,7 +3983,7 @@ function($, str, ModalFactory, EyeTracking) {
             return Promise.resolve(stream);
         }
         if (stream && mediaStreamHasAudioTrack(stream)) {
-            return waitForLiveAudio(stream, isIosPhone() ? 2500 : 800);
+            return waitForLiveAudio(stream, getMicrophoneLiveWaitMs());
         }
         if (isIosPhone()) {
             markMicrophoneSettleGrace(8000);
@@ -4142,7 +4166,7 @@ function($, str, ModalFactory, EyeTracking) {
                 attemptid, enablerecordaudio, cmid, mainimage
             );
         };
-        ['touchstart', 'click'].forEach(function(evt) {
+        ['touchstart', 'pointerdown', 'click'].forEach(function(evt) {
             document.addEventListener(evt, retry, {passive: true});
         });
         var bindIframe = function() {
@@ -4152,7 +4176,7 @@ function($, str, ModalFactory, EyeTracking) {
                 if (!iframe || !iframe.contentDocument || iframe.dataset.proctorlinkMicRetry === '1') {
                     return;
                 }
-                ['touchstart', 'click'].forEach(function(evt) {
+                ['touchstart', 'pointerdown', 'click'].forEach(function(evt) {
                     iframe.contentDocument.addEventListener(evt, retry, {passive: true});
                 });
                 iframe.dataset.proctorlinkMicRetry = '1';
@@ -5723,7 +5747,7 @@ function($, str, ModalFactory, EyeTracking) {
                         if (Number(enablerecordaudio)) {
                             audioPermissionSettled = false;
                             mobileAudioPermissionSettled = false;
-                            markMicrophoneSettleGrace(isIosPhone() ? 8000 : 4000);
+                            markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
                             settleLocalStreamMicrophone(stream, attemptid);
                             bindMobileAudioGestureRetry(
                                 attemptid, enablerecordaudio, cmid, mainimage
@@ -5947,6 +5971,10 @@ function($, str, ModalFactory, EyeTracking) {
             }
             localMediaStream = null;
         }
+        if (audioStartRetryTimer) {
+            window.clearInterval(audioStartRetryTimer);
+            audioStartRetryTimer = null;
+        }
         userAudioHookStarted = false;
     }
 
@@ -5973,10 +6001,12 @@ function($, str, ModalFactory, EyeTracking) {
                     return;
                 }
                 if (typeof window.useraudiorecord === 'function') {
-                    window.useraudiorecord(audioSource, attemptid);
-                    userAudioHookStarted = true;
-                    if (liveProctoringParentActive) {
-                        window.proctorlinkLiveAudioParent = true;
+                    var started = window.useraudiorecord(audioSource, attemptid);
+                    if (started !== false) {
+                        userAudioHookStarted = true;
+                        if (liveProctoringParentActive) {
+                            window.proctorlinkLiveAudioParent = true;
+                        }
                     }
                     return;
                 }
@@ -5990,6 +6020,7 @@ function($, str, ModalFactory, EyeTracking) {
         };
         if (mediaStreamHasLiveAudio(stream)) {
             begin(stream);
+            scheduleAudioRecordingRetry(attemptid);
             return;
         }
         ensureMicrophoneOnStream(stream || localMediaStream).then(function(withAudio) {
@@ -5998,10 +6029,52 @@ function($, str, ModalFactory, EyeTracking) {
                 userAudioHookStarted = false;
                 begin(localMediaStream);
             }
+            scheduleAudioRecordingRetry(attemptid);
             return null;
         }).catch(function() {
+            scheduleAudioRecordingRetry(attemptid);
             return null;
         });
+    }
+
+    /**
+     * First Mac attempt often grants camera before the mic is live, then marks
+     * the recorder as started even when monitoring was skipped.
+     *
+     * @param {number|string} [attemptid]
+     * @return {void}
+     */
+    function scheduleAudioRecordingRetry(attemptid) {
+        if (!USE_AUDIO || audioStartRetryTimer || !isMacDesktop()) {
+            return;
+        }
+        var tries = 0;
+        audioStartRetryTimer = window.setInterval(function() {
+            tries += 1;
+            if (quizTerminationInProgress || tries > 20) {
+                window.clearInterval(audioStartRetryTimer);
+                audioStartRetryTimer = null;
+                return;
+            }
+            if (typeof window.proctorlinkUnlockAudio === 'function') {
+                window.proctorlinkUnlockAudio();
+            }
+            if (userAudioHookStarted &&
+                    typeof window.proctorlinkAudioMonitorActive === 'function' &&
+                    window.proctorlinkAudioMonitorActive()) {
+                window.clearInterval(audioStartRetryTimer);
+                audioStartRetryTimer = null;
+                return;
+            }
+            if (userAudioHookStarted &&
+                    typeof window.proctorlinkAudioMonitorActive === 'function' &&
+                    !window.proctorlinkAudioMonitorActive()) {
+                userAudioHookStarted = false;
+            }
+            if (localMediaStream) {
+                startUserAudioRecording(localMediaStream, attemptid);
+            }
+        }, 500);
     }
 
     /**
@@ -7034,13 +7107,13 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
             if (mediaStreamHasLiveAudio(stream)) {
                 clearMediaDisabledAlertState();
             } else {
-                markMicrophoneSettleGrace(isIosPhone() ? 8000 : 4000);
+                markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
             }
         } else if (!wantBoth) {
             audioPermissionSettled = true;
             mobileAudioPermissionSettled = true;
         } else {
-            markMicrophoneSettleGrace(isIosPhone() ? 8000 : 4000);
+            markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
         }
         if (EyeTracking.isActive()) {
             EyeTracking.start(cmid, attemptid, mainimage, vElement, cElement);

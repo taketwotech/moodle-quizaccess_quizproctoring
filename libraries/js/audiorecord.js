@@ -336,7 +336,7 @@
                 });
             }
         };
-        ['click', 'touchstart', 'touchend', 'keydown'].forEach(function(evt) {
+        ['click', 'pointerdown', 'touchstart', 'touchend', 'keydown'].forEach(function(evt) {
             document.addEventListener(evt, unlock, {passive: true, capture: true});
             window.addEventListener(evt, unlock, {passive: true, capture: true});
         });
@@ -352,7 +352,7 @@
                 if (!iframe || !iframe.contentDocument || iframe.dataset.proctorlinkAudioUnlock === '1') {
                     return;
                 }
-                ['click', 'touchstart', 'touchend', 'keydown'].forEach(function(evt) {
+                ['click', 'pointerdown', 'touchstart', 'touchend', 'keydown'].forEach(function(evt) {
                     iframe.contentDocument.addEventListener(evt, unlock, true);
                 });
                 iframe.dataset.proctorlinkAudioUnlock = '1';
@@ -687,7 +687,7 @@
         }
         if (!streamHasLiveAudio(stream)) {
             console.warn('No live audio tracks — skipping audio monitoring');
-            return;
+            return false;
         }
         console.log('Audio monitoring started');
         const resolvedAttemptId = resolveAttemptId(attemptid);
@@ -748,14 +748,23 @@
             const freqData = new Uint8Array(analyser.frequencyBinCount);
             const timeData = new Float32Array(analyser.fftSize);
             const timeBytes = new Uint8Array(analyser.fftSize);
+            let suspendedSilentFrames = 0;
 
             activityMonitorId = setInterval(function () {
                 if (audioContext && audioContext.state === 'suspended') {
                     audioContext.resume().catch(function() {
                         return null;
                     });
+                    suspendedSilentFrames += 1;
+                    // First Mac attempt often has no user gesture yet, so the
+                    // analyser stays silent. MediaRecorder can still capture the mic.
+                    if (!recordingStarted && suspendedSilentFrames >= 10 &&
+                            streamHasLiveAudio(stream)) {
+                        startRecording(stream);
+                    }
                     return;
                 }
+                suspendedSilentFrames = 0;
 
                 if (typeof analyser.getFloatTimeDomainData === 'function') {
                     analyser.getFloatTimeDomainData(timeData);
@@ -812,6 +821,7 @@
         ready.then(() => flushIfNewAttempt(resolvedAttemptId)).then(startMonitoring).catch(function(err) {
             console.warn('Audio monitoring failed:', err);
         });
+        return true;
     }
 
     // Safari/iOS need mp4; Android Chrome/Firefox need webm.
@@ -1485,6 +1495,13 @@
     }
 
     window.useraudiorecord = useraudiorecord;
+    window.proctorlinkUnlockAudio = function() {
+        bindSafariAudioUnlock();
+        ensureLiveAudioContext();
+    };
+    window.proctorlinkAudioMonitorActive = function() {
+        return Boolean(activityMonitorId);
+    };
 
     /**
      * Attempt shell keeps mic alive on the parent across Next/Previous.
