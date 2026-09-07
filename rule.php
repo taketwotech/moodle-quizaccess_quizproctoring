@@ -562,15 +562,16 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $element = $mform->addElement('static', 'planstatus', '', $planstatus);
         $element->setAttributes(['class' => 'planstatus']);
 
-        // Allow admin or teacher to setup proctored quiz.
-        $mform->addElement(
-            'selectyesno',
-            'enableteacherproctor',
-            get_string('enableteacherproctor', 'quizaccess_quizproctoring')
-        );
-        $mform->addHelpButton('enableteacherproctor', 'enableteacherproctor', 'quizaccess_quizproctoring');
+        // Live proctoring is hidden from the settings form for now, but kept as a
+        // hidden field rather than dropped. save_settings() rewrites the whole
+        // row from the submitted form, so removing the element outright would
+        // silently turn live proctoring off for every quiz already using it the
+        // next time someone saved unrelated settings. Carrying the value through
+        // leaves those quizzes untouched, keeps new ones on the default of off,
+        // and makes bringing the option back a one-line change.
+        $mform->addElement('hidden', 'enableteacherproctor');
+        $mform->setType('enableteacherproctor', PARAM_INT);
         $mform->setDefault('enableteacherproctor', 0);
-        $mform->hideIf('enableteacherproctor', 'enableproctoring', 'eq', '0');
 
         // Screen sharing is independent of live proctoring: either, both or
         // neither can be on. Live proctoring supplies camera and microphone;
