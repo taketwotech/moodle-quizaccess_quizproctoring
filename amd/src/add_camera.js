@@ -4646,6 +4646,161 @@ function($, str, ModalFactory, EyeTracking) {
         });
     }
 
+    // Attempt identifiers the teacher-message handlers need. Kept at module
+    // level and refreshed on every install call, because under the quiz-in-iframe
+    // shell the listener is bound once on the preflight page, where there is no
+    // attempt yet, and the shell document then survives into the attempt.
+    var teacherMessageContext = null;
+    var teacherMessageListenerBound = false;
+
+    /**
+     * Act on a message the stream app relays from the teacher's proctor room.
+     *
+     * @param {Object} data Message payload from the stream app
+     * @param {Object} ctx Attempt identifiers
+     * @return {void}
+     */
+    function handleTeacherMessage(data, ctx) {
+        if (data.type === 'proctoring-alert') {
+            $.ajax({
+                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
+                method: 'POST',
+                data: {
+                    quizid: ctx.quizid,
+                    userid: ctx.userid,
+                    attemptid: ctx.attemptid,
+                    alertmessage: data.text,
+                    teacherid: data.teacherid
+                },
+                success: function(response) {
+                    if (response && response.errorcode) {
+                        $(document).trigger('popup', response.error);
+                    } else {
+                        if (response.success) {
+                            $(document).trigger('popup', data.text);
+                        }
+                    }
+                },
+            });
+        } else if (data.type === 'disable-eye-tracking') {
+            EyeTracking.applyRemoteDisable(true);
+            $.ajax({
+                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
+                method: 'POST',
+                data: {
+                    cmid: ctx.cmid,
+                    attemptid: ctx.attemptid,
+                    teachersub: 1,
+                    validate: 'eyecheckoff'
+                },
+            });
+        } else if (data.type === 'enable-eye-tracking') {
+            $.ajax({
+                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_eyetoggle.php',
+                method: 'POST',
+                data: {
+                    cmid: ctx.cmid,
+                    attemptid: ctx.attemptid,
+                    userid: ctx.userid,
+                    action: 'enable',
+                },
+                success: function(response) {
+                    if (response && response.success && response.iseyecheck) {
+                        $(document).trigger('eye-tracking-enabled');
+                    }
+                },
+            });
+        } else if (data.type === 'terminate-quiz') {
+            if (quizTerminationInProgress) {
+                return;
+            }
+            quizTerminationInProgress = true;
+            window.onbeforeunload = null;
+            if (ctx.attemptid) {
+                syncProctorlinkAttemptAudioOwner(ctx.attemptid);
+            }
+            var teacherSubmitStarted = false;
+            var submitTeacherTerminatedQuiz = function() {
+                if (teacherSubmitStarted) {
+                    return;
+                }
+                teacherSubmitStarted = true;
+                window.clearTimeout(flushTimer);
+                stopAttemptMediaTracks();
+                $.ajax({
+                    url: M.cfg.wwwroot +
+                        '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
+                    method: 'POST',
+                    data: {
+                        quizid: ctx.quizid,
+                        userid: ctx.userid,
+                        attemptid: ctx.attemptid,
+                        quizsubmit: 1
+                    },
+                    success: function(response) {
+                        if (response && response.errorcode) {
+                            quizTerminationInProgress = false;
+                            $(document).trigger('popup', response.error);
+                        } else if (response && response.success) {
+                            $(document).trigger('popup', response.msg);
+                            setTimeout(function() {
+                                navigateTop(response.url);
+                            }, 3000);
+                        } else {
+                            quizTerminationInProgress = false;
+                        }
+                    },
+                    error: function() {
+                        quizTerminationInProgress = false;
+                    }
+                });
+            };
+            var flushTimer = window.setTimeout(function() {
+                submitTeacherTerminatedQuiz();
+            }, 8000);
+            flushProctorlinkAudioUpload(true).then(function() {
+                submitTeacherTerminatedQuiz();
+            }).catch(function() {
+                submitTeacherTerminatedQuiz();
+            });
+        }
+    }
+
+    /**
+     * Listen for teacher alerts, eye-tracking toggles and Terminate Quiz.
+     *
+     * Bound once, from whichever attempt path runs. These handlers used to live
+     * inside the live proctoring branch only, so with live proctoring off -- now
+     * the default, since the setting is hidden -- a teacher could open the room,
+     * watch the shared screen, press Terminate Quiz and get silence. Binding here
+     * rather than in either branch also keeps a single listener when both live
+     * proctoring and screen sharing are on, so an alert is not actioned twice.
+     *
+     * @param {string} origin Stream server origin
+     * @param {Object} ctx Attempt identifiers
+     * @return {void}
+     */
+    function installTeacherMessageListener(origin, ctx) {
+        if (ctx && ctx.attemptid) {
+            teacherMessageContext = ctx;
+        }
+        if (teacherMessageListenerBound) {
+            return;
+        }
+        teacherMessageListenerBound = true;
+        window.addEventListener('message', function(event) {
+            if (event.origin !== origin || !event.data || !event.data.type) {
+                return;
+            }
+            // Nothing to act on until an attempt is under way. On the preflight
+            // page there is no attempt to alert against or terminate.
+            if (!teacherMessageContext) {
+                return;
+            }
+            handleTeacherMessage(event.data, teacherMessageContext);
+        });
+    }
+
     /**
      * Gaps between successive captures while the candidate is away, in ms.
      *
@@ -5414,6 +5569,14 @@ function($, str, ModalFactory, EyeTracking) {
     Camera.prototype.stopcamera = function() {
         stopFrontCameraGuard();
         EyeTracking.stop(false);
+        // The preflight dialogue can be cancelled and reopened without a page
+        // load, and startPreflightCameraWhenReady() refuses to run a second time
+        // while these are set. Leaving them set after the tracks have been
+        // stopped meant the reopened dialogue showed a <video> with no stream
+        // behind it, which reads as a black box and left the student unable to
+        // capture their image or continue.
+        this.preflightStarted = false;
+        this.preflightStartPending = false;
         if (localMediaStream) {
             localMediaStream.getTracks().forEach(function(track) {
                 try {
@@ -5829,6 +5992,12 @@ function($, str, ModalFactory, EyeTracking) {
                     let iframeReady = false;
                     let responseReceived = true;
                     let iframeMissCount = 0;
+                    installTeacherMessageListener(externalserver, {
+                        cmid: cmid,
+                        quizid: quizid,
+                        userid: userid,
+                        attemptid: attemptid
+                    });
                     window.addEventListener('message', function(event) {
                         if (event.origin === externalserver) {
                             const data = event.data;
@@ -5855,108 +6024,6 @@ function($, str, ModalFactory, EyeTracking) {
                                     return;
                                 }
                                 uploadLiveIframeProctoringImage(camera, data.imageData);
-                            } else if (data.type === 'proctoring-alert') {
-                                $.ajax({
-                                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
-                                    method: 'POST',
-                                    data: {
-                                        quizid: quizid,
-                                        userid: userid,
-                                        attemptid: attemptid,
-                                        alertmessage: data.text,
-                                        teacherid: data.teacherid
-                                    },
-                                    success: function(response) {
-                                        if (response && response.errorcode) {
-                                            $(document).trigger('popup', response.error);
-                                        } else {
-                                            if (response.success) {
-                                                $(document).trigger('popup', data.text);
-                                            }
-                                        }
-                                    },
-                                });
-                            } else if (data.type === 'disable-eye-tracking') {
-                                EyeTracking.applyRemoteDisable(true);
-                                $.ajax({
-                                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
-                                    method: 'POST',
-                                    data: {
-                                        cmid: camera.cmid,
-                                        attemptid: attemptid,
-                                        teachersub: 1,
-                                        validate: 'eyecheckoff'
-                                    },
-                                });
-                            } else if (data.type === 'enable-eye-tracking') {
-                                $.ajax({
-                                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_eyetoggle.php',
-                                    method: 'POST',
-                                    data: {
-                                        cmid: camera.cmid,
-                                        attemptid: attemptid,
-                                        userid: userid,
-                                        action: 'enable',
-                                    },
-                                    success: function(response) {
-                                        if (response && response.success && response.iseyecheck) {
-                                            $(document).trigger('eye-tracking-enabled');
-                                        }
-                                    },
-                                });
-                            } else if (data.type === 'terminate-quiz') {
-                                if (quizTerminationInProgress) {
-                                    return;
-                                }
-                                quizTerminationInProgress = true;
-                                window.onbeforeunload = null;
-                                if (attemptid) {
-                                    syncProctorlinkAttemptAudioOwner(attemptid);
-                                }
-                                var teacherSubmitStarted = false;
-                                var submitTeacherTerminatedQuiz = function() {
-                                    if (teacherSubmitStarted) {
-                                        return;
-                                    }
-                                    teacherSubmitStarted = true;
-                                    window.clearTimeout(flushTimer);
-                                    stopAttemptMediaTracks();
-                                    $.ajax({
-                                        url: M.cfg.wwwroot +
-                                            '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
-                                        method: 'POST',
-                                        data: {
-                                            quizid: quizid,
-                                            userid: userid,
-                                            attemptid: attemptid,
-                                            quizsubmit: 1
-                                        },
-                                        success: function(response) {
-                                            if (response && response.errorcode) {
-                                                quizTerminationInProgress = false;
-                                                $(document).trigger('popup', response.error);
-                                            } else if (response && response.success) {
-                                                $(document).trigger('popup', response.msg);
-                                                setTimeout(function() {
-                                                    navigateTop(response.url);
-                                                }, 3000);
-                                            } else {
-                                                quizTerminationInProgress = false;
-                                            }
-                                        },
-                                        error: function() {
-                                            quizTerminationInProgress = false;
-                                        }
-                                    });
-                                };
-                                var flushTimer = window.setTimeout(function() {
-                                    submitTeacherTerminatedQuiz();
-                                }, 8000);
-                                flushProctorlinkAudioUpload(true).then(function() {
-                                    submitTeacherTerminatedQuiz();
-                                }).catch(function() {
-                                    submitTeacherTerminatedQuiz();
-                                });
                             }
                         }
                     });
@@ -6057,6 +6124,15 @@ function($, str, ModalFactory, EyeTracking) {
                 if (Number(enablescreenshare) && !isProctorlinkQuizIframe()) {
                     screenShareRequired = true;
                     installScreenShareGateListener(externalserver);
+                    // Live proctoring is off, so the branch above never runs and
+                    // nothing else would bind these. Without it the teacher's
+                    // alerts and Terminate Quiz reach this window and are dropped.
+                    installTeacherMessageListener(externalserver, {
+                        cmid: cmid,
+                        quizid: quizid,
+                        userid: userid,
+                        attemptid: attemptid
+                    });
                     buildScreenShareGateIframe({
                         studenthexstring: studenthexstring,
                         userfullname: userfullname,
