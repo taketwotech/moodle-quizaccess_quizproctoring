@@ -312,6 +312,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'warningsleft',
                 'warning',
                 'warnings',
+                'screenshareprompt',
+                'screensharepromptbody',
+                'screensharebutton',
+                'screensharetabrejected',
+                'screensharewindowrejected',
+                'screensharenotsupported',
+                'screensharefailed',
             ],
             'quizaccess_quizproctoring'
         );

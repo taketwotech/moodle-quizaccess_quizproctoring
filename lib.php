@@ -434,6 +434,13 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         'nocameradisabled',
         'nocameradetected',
         'nocameradetectedm',
+        'screenshareprompt',
+        'screensharepromptbody',
+        'screensharebutton',
+        'screensharetabrejected',
+        'screensharewindowrejected',
+        'screensharenotsupported',
+        'screensharefailed',
     ], 'quizaccess_quizproctoring');
 }
 

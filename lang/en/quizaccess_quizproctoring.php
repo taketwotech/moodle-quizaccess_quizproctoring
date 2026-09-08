@@ -302,14 +302,18 @@ $string['screensharestarted'] = 'Screen sharing started';
 $string['pagereloaded'] = 'Page reloaded during attempt';
 $string['awayscreenshot'] = 'Screen captured while away from the quiz';
 $string['enablescreenshare'] = 'Enable screen sharing';
-$string['enablescreenshare_help'] = 'Require students to share their screen before they can start the attempt. The shared screen is visible in the live proctoring room.
-
-This is independent of live proctoring. Live proctoring supplies the camera and microphone; screen sharing supplies the screen. You can enable either, both, or neither.
+$string['enablescreenshare_help'] = 'Require students to share their screen before they can start the attempt.
 
 Students must share their entire screen. Sharing a single tab or window is rejected and the attempt cannot start until the whole screen is shared.
 
-While a student is away from the quiz tab, the screen is captured repeatedly and the stills appear in the report. Stopping the share is recorded as an event.';
+The screen is not streamed to anyone. It is captured in the student\'s own browser and only still images are stored, so screen sharing adds no live video load. While a student is away from the quiz tab the screen is captured repeatedly, and those stills appear in the report.';
 $string['screenshareprompt'] = 'Share your screen';
+$string['screensharepromptbody'] = 'This quiz requires your entire screen to be shared for the duration of the attempt. Choose Entire Screen when your browser asks.';
+$string['screensharebutton'] = 'Share my screen';
+$string['screensharetabrejected'] = 'You shared a single tab. Choose Entire Screen to continue.';
+$string['screensharewindowrejected'] = 'You shared a single window. Choose Entire Screen to continue.';
+$string['screensharenotsupported'] = 'This browser cannot share your screen. Please use a desktop version of Chrome, Edge or Firefox.';
+$string['screensharefailed'] = 'Screen sharing could not be started. Please try again.';
 $string['screensharesharing'] = 'Screen shared';
 $string['warning_threshold'] = 'Warning threshold during proctored quiz';
 $string['warning_threshold_help'] = 'Set the maximum number of warnings a user may receive before being disqualified from the proctored quiz.';

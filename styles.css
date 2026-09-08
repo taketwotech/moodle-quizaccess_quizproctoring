@@ -1499,12 +1499,63 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
    sharing is required it is surfaced as a centred modal so the student can
    produce the click getDisplayMedia() needs -- the gesture has to land in that
    document, and user activation does not cross postMessage. */
-body.proctorlink-screenshare-gating::before {
+/* Fallback backdrop only, for browsers with no <dialog>.showModal(). The
+   native path paints its own ::backdrop in the top layer instead. */
+body.proctorlink-screenshare-fallback::before {
     content: "";
     position: fixed;
     inset: 0;
     background: rgba(0, 0, 0, 0.75);
-    z-index: 100000;
+    z-index: 10000000;
+}
+
+/* The share prompt. Rendered by the plugin itself: the screen is captured in
+   this document and never published anywhere, so there is no stream frame to
+   reveal and getDisplayMedia() is called straight from this button's click. */
+.proctorlink-screenshare-panel {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(420px, 92vw);
+    max-width: 92vw;
+    /* Only meaningful on the fallback path. Opened with showModal() the panel is
+       in the top layer, where z-index does not apply and cannot be outbid by
+       Moodle's dialogue picking "highest found plus one". */
+    z-index: 10000001;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 24px;
+    border: 0;
+    border-radius: 8px;
+    background: #fff;
+    color: #1d2125;
+    text-align: center;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+.proctorlink-screenshare-panel::backdrop {
+    background: rgba(0, 0, 0, 0.75);
+}
+
+.proctorlink-screenshare-panel h5 {
+    margin: 0 0 8px;
+    font-size: 1.1rem;
+}
+
+.proctorlink-screenshare-panel p {
+    margin: 0 0 12px;
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+.proctorlink-screenshare-panel .proctorlink-screenshare-error:empty {
+    display: none;
+}
+
+.proctorlink-screenshare-panel .proctorlink-screenshare-error {
+    color: #a4232e;
+    font-weight: 600;
 }
 
 .student-iframe-container.proctorlink-screenshare-gate {
