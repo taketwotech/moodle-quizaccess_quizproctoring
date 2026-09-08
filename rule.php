@@ -137,13 +137,14 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $button = '';
         $notice = '';
         $context = context_module::instance($id);
-        // Either feature puts students in the live room: live proctoring sends
-        // camera and microphone, screen sharing sends the screen. The teacher
-        // needs a way in whenever at least one of them is on.
+        // Only live proctoring puts a student in the live room. Screen sharing is
+        // captured in the student's own browser and never published, so a
+        // screen-sharing-only quiz has an empty room and the button would lead
+        // the teacher to a page with nothing on it.
         if (
             $DB->record_exists_select(
                 'quizaccess_quizproctoring',
-                'quizid = :quizid AND (enableteacherproctor = 1 OR enablescreenshare = 1)',
+                'quizid = :quizid AND enableteacherproctor = 1',
                 ['quizid' => $getquiz->instance]
             )
         ) {
