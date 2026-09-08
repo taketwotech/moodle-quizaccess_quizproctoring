@@ -1429,7 +1429,7 @@ function quizaccess_quizproctoring_store_plan_display(array $data) {
  * @return string|false
  */
 function quizaccess_quizproctoring_get_signing_key() {
-    return '6d82ba7b889b15cb76f1791b22d80235d539226a343d03e14fcf20d185dcc5f1';
+    return '4f1f573499732ee97f1c8b850cce55745d9c999dca8914f7a68407bdd3f804b8';
 }
 
 /**
