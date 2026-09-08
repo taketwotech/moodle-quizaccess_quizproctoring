@@ -783,12 +783,9 @@ function($, str, ModalFactory, EyeTracking) {
                 if (response && response.errorcode) {
                     handleRealtimeWarningResponse(response, response.error || '', requestData.cmid, requestData.attemptid);
                 } else if (response && response.redirect && response.url) {
-                    quizTerminationInProgress = true;
-                    window.onbeforeunload = null;
-                    $(document).trigger('popup', response.msg);
-                    setTimeout(function() {
-                        navigateTop(response.url);
-                    }, 3000);
+                    redirectAfterProctorAutoSubmit(
+                        response.url, response.msg, requestData.attemptid
+                    );
                 }
             },
             error: function(xhr) {
@@ -4915,11 +4912,9 @@ function($, str, ModalFactory, EyeTracking) {
                         trackWarningAndMaybeQueueEmail(camera.cmid, camera.attemptid);
                         $(document).trigger('popup', response.error);
                     } else if (response && response.redirect && response.url) {
-                        window.onbeforeunload = null;
-                        $(document).trigger('popup', response.msg);
-                        setTimeout(function() {
-                            navigateTop(response.url);
-                        }, 3000);
+                        redirectAfterProctorAutoSubmit(
+                            response.url, response.msg, camera.attemptid, camera.quizid
+                        );
                     }
                 },
                 complete: function() {
@@ -5175,12 +5170,13 @@ function($, str, ModalFactory, EyeTracking) {
             });
         };
         var flushTimer = window.setTimeout(submitTeacherTerminatedQuiz, 8000);
-        flushProctorlinkAudioUpload(true).then(function() {
-            submitTeacherTerminatedQuiz();
-            return null;
-        }).catch(function() {
-            submitTeacherTerminatedQuiz();
-        });
+        flushProctorlinkAudioUpload(false, getProctorlinkAudioFlushMeta(state.attemptid, state.quizid))
+            .then(function() {
+                submitTeacherTerminatedQuiz();
+                return null;
+            }).catch(function() {
+                submitTeacherTerminatedQuiz();
+            });
     }
 
     /**
@@ -5906,10 +5902,49 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Attempt/quiz ids for a final audio flush (IndexedDB owner + upload_audio.php).
+     *
+     * @param {number|string} [attemptid]
+     * @param {number|string} [quizid]
+     * @return {{attemptid?: string, quizid?: string}}
+     */
+    function getProctorlinkAudioFlushMeta(attemptid, quizid) {
+        var meta = {};
+        if (attemptid) {
+            meta.attemptid = String(attemptid);
+        }
+        var resolvedQuizId = quizid;
+        if (!resolvedQuizId) {
+            try {
+                if (window.__proctorlinkQuizId) {
+                    resolvedQuizId = window.__proctorlinkQuizId;
+                }
+            } catch (e) {
+                // Ignore.
+            }
+        }
+        if (!resolvedQuizId) {
+            try {
+                resolvedQuizId = JSON.parse(localStorage.getItem('quizid'));
+            } catch (e2) {
+                var raw = localStorage.getItem('quizid');
+                if (raw) {
+                    resolvedQuizId = String(raw).replace(/^"|"$/g, '');
+                }
+            }
+        }
+        if (resolvedQuizId) {
+            meta.quizid = String(resolvedQuizId);
+        }
+        return meta;
+    }
+
+    /**
      * @param {boolean} [keepalive]
+     * @param {{attemptid?: string|number, quizid?: string|number}|null} [meta]
      * @return {Promise}
      */
-    function flushProctorlinkAudioUpload(keepalive) {
+    function flushProctorlinkAudioUpload(keepalive, meta) {
         var flushFn = null;
         try {
             if (typeof window.proctorlinkFlushAudioUpload === 'function') {
@@ -5924,7 +5959,7 @@ function($, str, ModalFactory, EyeTracking) {
         }
         if (typeof flushFn === 'function') {
             try {
-                var result = flushFn(!!keepalive);
+                var result = flushFn(!!keepalive, meta || null);
                 if (result && typeof result.then === 'function') {
                     return result.catch(function() {
                         return null;
@@ -5935,6 +5970,68 @@ function($, str, ModalFactory, EyeTracking) {
             }
         }
         return Promise.resolve(null);
+    }
+
+    /**
+     * Proctor-failed auto-submit already finished the attempt server-side.
+     * Flush leftover audio (critical on Mac/Safari) before leaving for review.
+     *
+     * @param {string} url review URL
+     * @param {string} [msg] autosubmit message
+     * @param {number|string} [attemptid]
+     * @param {number|string} [quizid]
+     * @return {void}
+     */
+    function redirectAfterProctorAutoSubmit(url, msg, attemptid, quizid) {
+        if (!url || window.__proctorlinkAutoSubmitRedirect) {
+            return;
+        }
+        window.__proctorlinkAutoSubmitRedirect = true;
+        quizTerminationInProgress = true;
+        window.onbeforeunload = null;
+        window.__proctorlinkAllowUnload = true;
+        if (attemptid) {
+            syncProctorlinkAttemptAudioOwner(attemptid);
+        }
+        if (msg) {
+            $(document).trigger('popup', msg);
+        }
+
+        var navigated = false;
+        var flushDone = false;
+        var minWaitDone = false;
+        var go = function() {
+            if (navigated || !flushDone || !minWaitDone) {
+                return;
+            }
+            navigated = true;
+            stopAttemptMediaTracks();
+            navigateTop(url);
+        };
+
+        window.setTimeout(function() {
+            minWaitDone = true;
+            go();
+        }, 3000);
+
+        var flushTimer = window.setTimeout(function() {
+            flushDone = true;
+            go();
+        }, 8000);
+
+        // Wait for the POST (no keepalive) so Mac/Safari does not drop FormData.
+        flushProctorlinkAudioUpload(false, getProctorlinkAudioFlushMeta(attemptid, quizid))
+            .then(function() {
+                window.clearTimeout(flushTimer);
+                flushDone = true;
+                go();
+                return null;
+            })
+            .catch(function() {
+                window.clearTimeout(flushTimer);
+                flushDone = true;
+                go();
+            });
     }
 
     /**
@@ -6283,11 +6380,7 @@ function($, str, ModalFactory, EyeTracking) {
         data: {cmid: cmid, attemptid: attemptid, mainimage: mainimage, tab: true},
             success: function(response) {
                 if (response && response.redirect && response.url) {
-                    window.onbeforeunload = null;
-                    $(document).trigger('popup', response.msg);
-                    setTimeout(function() {
-                        navigateTop(response.url);
-                    }, 3000);
+                    redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
                 }
             }
         });
@@ -7355,12 +7448,7 @@ function handleRealtimeDetectionResponse(response, cmid, attemptid, face) {
         return;
     }
     if (response.redirect && response.url) {
-        quizTerminationInProgress = true;
-        window.onbeforeunload = null;
-        $(document).trigger('popup', response.msg);
-        setTimeout(function() {
-            navigateTop(response.url);
-        }, 3000);
+        redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
     }
 }
 
@@ -7478,12 +7566,7 @@ function handleRealtimeWarningResponse(response, fallbackmessage, cmid, attempti
         return;
     }
     if (response && response.redirect && response.url) {
-        quizTerminationInProgress = true;
-        window.onbeforeunload = null;
-        $(document).trigger('popup', response.msg);
-        setTimeout(function() {
-            navigateTop(response.url);
-        }, 3000);
+        redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
         return;
     }
     if (!response || (!response.errorcode && !response.error)) {

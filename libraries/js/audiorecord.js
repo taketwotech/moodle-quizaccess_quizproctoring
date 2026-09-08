@@ -967,15 +967,19 @@
         };
 
         mediaRecorder.onstop = function () {
-            if (!recordingSaved) {
-                persistRecordedChunks(audioChunks);
-                recordingSaved = true;
-                audioChunks = [];
-            }
-            recordingStarted = false;
-            recordingStartedAt = 0;
-            silenceTimer = null;
-            clearTimeout(recordingMaxTimer);
+            const persist = function() {
+                if (!recordingSaved) {
+                    persistRecordedChunks(audioChunks);
+                    recordingSaved = true;
+                    audioChunks = [];
+                }
+                recordingStarted = false;
+                recordingStartedAt = 0;
+                silenceTimer = null;
+                clearTimeout(recordingMaxTimer);
+            };
+            // Safari/Mac often fire onstop before the final dataavailable blob.
+            setTimeout(persist, (isAppleWebKit() || isMacDesktop()) ? 300 : 0);
         };
 
         mediaRecorder.onerror = function (e) {
@@ -1412,13 +1416,41 @@
                 return;
             }
 
-            mediaRecorder.onstop = function() {
+            let settled = false;
+            const finish = function() {
+                if (settled) {
+                    return;
+                }
+                settled = true;
                 persistPendingChunks();
             };
+
+            mediaRecorder.ondataavailable = function(e) {
+                if (e.data && e.data.size > 0) {
+                    audioChunks.push({
+                        blob: e.data,
+                        timestamp: Math.floor(Date.now() / 1000),
+                        attemptid: resolveAttemptId(),
+                        ownerKey: getOwnerKey() || '',
+                        durationMs: getRecordingDurationMs()
+                    });
+                }
+            };
+            mediaRecorder.onstop = function() {
+                // Safari/Mac: dataavailable often arrives after onstop.
+                setTimeout(finish, (isAppleWebKit() || isMacDesktop()) ? 300 : 0);
+            };
             try {
+                if (typeof mediaRecorder.requestData === 'function') {
+                    try {
+                        mediaRecorder.requestData();
+                    } catch (reqErr) {
+                        // Ignore.
+                    }
+                }
                 mediaRecorder.stop();
             } catch (e) {
-                persistPendingChunks();
+                finish();
             }
         });
     }
