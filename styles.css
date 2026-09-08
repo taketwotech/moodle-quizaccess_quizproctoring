@@ -6,10 +6,10 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 240px !important;
-    height: 180px !important;
-    max-width: 240px !important;
-    max-height: 180px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: grab;
@@ -29,10 +29,10 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 240px !important;
-    height: 180px !important;
-    max-width: 240px !important;
-    max-height: 180px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     cursor: grab;
     touch-action: none;
@@ -108,10 +108,10 @@ video.quizaccess_quizproctoring-video:-webkit-full-screen,
 #video:fullscreen,
 #video:-moz-full-screen {
     /* stylelint-disable declaration-no-important */
-    width: 240px !important;
-    height: 180px !important;
-    max-width: 240px !important;
-    max-height: 180px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
 }
 
@@ -962,10 +962,10 @@ body.proctorlink-attempt-shell video.quizaccess_quizproctoring-video {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 240px !important;
-    height: 180px !important;
-    max-width: 240px !important;
-    max-height: 180px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
     cursor: grab;
@@ -984,10 +984,10 @@ body.proctorlink-attempt-shell .proctorlink-video-wrap {
     left: auto;
     z-index: 9999999;
     /* stylelint-disable declaration-no-important */
-    width: 240px !important;
-    height: 180px !important;
-    max-width: 240px !important;
-    max-height: 180px !important;
+    width: 180px !important;
+    height: 135px !important;
+    max-width: 180px !important;
+    max-height: 135px !important;
     /* stylelint-enable declaration-no-important */
     cursor: grab;
     touch-action: none;
@@ -1494,11 +1494,9 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     flex-grow: 1;
     max-width: 100%;
 }
-/* Screen-share gate.
-   The stream iframe is normally display:none for the student. When screen
-   sharing is required it is surfaced as a centred modal so the student can
-   produce the click getDisplayMedia() needs -- the gesture has to land in that
-   document, and user activation does not cross postMessage. */
+/* Screen-share gate. A modal the plugin renders itself, because the screen is
+   captured in this document and never published anywhere. The button inside it
+   is what calls getDisplayMedia(), which needs the click to land here. */
 /* Fallback backdrop only, for browsers with no <dialog>.showModal(). The
    native path paints its own ::backdrop in the top layer instead. */
 body.proctorlink-screenshare-fallback::before {
@@ -1579,4 +1577,27 @@ body.proctorlink-screenshare-fallback::before {
     width: 100%;
     height: 100%;
     border: 0;
+}
+
+.quizproctoring-token-alert,
+.quizproctoring-student-config-notice {
+    text-align: left;
+    margin: 12px 0;
+}
+
+.quizproctoring-token-alert,
+.quizproctoring-token-alert a,
+.quizproctoring-student-config-notice {
+    /* stylelint-disable-next-line declaration-no-important */
+    color: #0f6cbf !important;
+}
+
+.quizproctoring-token-alert a {
+    font-weight: 700;
+    text-decoration: underline;
+}
+
+#page-mod-quiz-view .quizattempt .quizproctoring-token-alert,
+#page-mod-quiz-view .quizattempt .quizproctoring-student-config-notice {
+    display: none;
 }
