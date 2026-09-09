@@ -499,6 +499,16 @@ function($, str, ModalFactory, EyeTracking) {
         return mediaPromise
             .then(function(stream) {
                 endMediaAcquire();
+                if (cameraInstance.preflightCancelled) {
+                    try {
+                        stream.getTracks().forEach(function(track) {
+                            track.stop();
+                        });
+                    } catch (e) {
+                        // Ignore.
+                    }
+                    return null;
+                }
                 const videoElement = document.getElementById(cameraInstance.videoid) ||
                     document.getElementById('video');
                 cameraInstance.video = videoElement;
@@ -851,10 +861,16 @@ function($, str, ModalFactory, EyeTracking) {
         if (camera.preflightStartPending || camera.preflightStarted) {
             return;
         }
+        camera.preflightCancelled = false;
         camera.preflightStartPending = true;
         var tries = 0;
         var maxTries = 50;
         var tick = function() {
+            if (camera.preflightCancelled) {
+                camera.preflightStartPending = false;
+                camera.preflightStarted = false;
+                return;
+            }
             var video = document.getElementById(camera.videoid) || document.getElementById('video');
             if (video) {
                 camera.video = video;
@@ -906,7 +922,8 @@ function($, str, ModalFactory, EyeTracking) {
      */
     function cleanupModalBackdrop() {
         $('body').removeClass('modal-open');
-        $('.modal-backdrop').remove();
+        document.body.style.paddingRight = '';
+        $('.modal-backdrop, .yui3-widget-mask').remove();
     }
 
     var externalserver = 'https://stream.proctorlink.com';
@@ -3166,6 +3183,45 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * True when the preflight form is being cancelled rather than started.
+     *
+     * @param {HTMLFormElement} form
+     * @param {jQuery.Event|Event} [event]
+     * @return {boolean}
+     */
+    function isPreflightCancelSubmit(form, event) {
+        var submitter = null;
+        if (event) {
+            submitter = event.submitter || (event.originalEvent && event.originalEvent.submitter);
+        }
+        if (submitter && (submitter.id === 'id_cancel' || submitter.name === 'cancel')) {
+            return true;
+        }
+        if (form && form.querySelector) {
+            var cancelBtn = form.querySelector('#id_cancel, input[name="cancel"], button[name="cancel"]');
+            if (cancelBtn && document.activeElement === cancelBtn) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Keep cancel on the parent page; do not send it into the attempt iframe.
+     *
+     * @param {HTMLFormElement} [form]
+     * @return {void}
+     */
+    function restorePreflightFormTarget(form) {
+        var el = form || document.getElementById('mod_quiz_preflight_form');
+        if (el && (el.target === QUIZ_ATTEMPT_IFRAME_NAME ||
+                el.getAttribute('target') === QUIZ_ATTEMPT_IFRAME_NAME)) {
+            el.removeAttribute('target');
+            el.target = '';
+        }
+    }
+
+    /**
      * @param {Array} liveStartArgs
      * @return {void}
      */
@@ -3247,7 +3303,12 @@ function($, str, ModalFactory, EyeTracking) {
             showQuizIframeLoading();
         });
 
-        $(document).on('submit.proctorlinkShell', 'form', function() {
+        $(document).on('submit.proctorlinkShell', 'form', function(e) {
+            if (isPreflightCancelSubmit(this, e)) {
+                restorePreflightFormTarget(this);
+                hideQuizIframeLoading();
+                return;
+            }
             if ($(this).find('#id_submitbutton').length) {
                 retargetPreflightForm(this);
                 showQuizIframeLoading();
@@ -4995,6 +5056,53 @@ function($, str, ModalFactory, EyeTracking) {
     };
 
     /**
+     * Close identity capture without leaving a black video or loading overlay.
+     *
+     * @param {Camera} camera
+     * @return {void}
+     */
+    function teardownPreflightCapture(camera) {
+        if (camera) {
+            camera.preflightCancelled = true;
+            camera.preflightStarted = false;
+            camera.preflightStartPending = false;
+            if (typeof camera.stopcamera === 'function') {
+                camera.stopcamera();
+            }
+        }
+        ['video', 'proctorlink-preflight-video', 'canvas', 'proctorlink-preflight-canvas'].forEach(function(id) {
+            var el = document.getElementById(id);
+            if (!el) {
+                return;
+            }
+            if (el.tagName === 'VIDEO') {
+                try {
+                    el.srcObject = null;
+                    el.removeAttribute('src');
+                    el.load();
+                } catch (e) {
+                    // Ignore.
+                }
+            }
+            el.style.display = 'none';
+        });
+        $('#takepicture').show();
+        $('#retake').hide();
+        $('#userimageset').val(0);
+        $('#id_submitbutton').prop('disabled', true);
+        enableQuizStartButton();
+        hideQuizIframeLoading();
+        var loading = document.getElementById('proctorlink-quiz-loading');
+        if (loading && loading.parentNode &&
+                !document.body.classList.contains('proctorlink-attempt-shell')) {
+            loading.parentNode.removeChild(loading);
+        }
+        cleanupModalBackdrop();
+        resetVideoPositionToDefault();
+        restorePreflightFormTarget();
+    }
+
+    /**
      * @param {Camera} camera
      * @return {void}
      */
@@ -5012,28 +5120,28 @@ function($, str, ModalFactory, EyeTracking) {
             e.preventDefault();
             camera.retake();
         });
-        $('#id_cancel').on('click', function() {
-            camera.stopcamera();
-            camera.resetcamera();
-            $("#id_submitbutton").prop("disabled", true);
-            enableQuizStartButton();
-            cleanupModalBackdrop();
-            resetVideoPositionToDefault();
-        });
+        $(document).off('click.proctorlinkPreflightCancel')
+            .on('click.proctorlinkPreflightCancel',
+                '#id_cancel, .mod_quiz_preflight_popup .closebutton', function() {
+                    teardownPreflightCapture(camera);
+                });
+        // Moodle's YUI Cancel handler halt()s the event; run first in capture.
+        if (!window.__proctorlinkPreflightCancelCapture) {
+            window.__proctorlinkPreflightCancelCapture = true;
+            document.addEventListener('click', function(event) {
+                var target = event.target;
+                if (!target || !target.closest) {
+                    return;
+                }
+                if (target.closest('#id_cancel, .mod_quiz_preflight_popup .closebutton')) {
+                    teardownPreflightCapture(camera);
+                }
+            }, true);
+        }
         $(document).on('click', '.filemanager', function(e) {
             e.preventDefault();
             hiddenCloseButton = $(this).closest('.moodle-dialogue-base').find('.closebutton');
             hiddenCloseButton.hide();
-        });
-        $(document).on('click', '.mod_quiz_preflight_popup .closebutton', function() {
-            if (typeof camera !== 'undefined' && typeof camera.stopcamera === 'function') {
-                camera.stopcamera();
-                camera.resetcamera();
-                $("#id_submitbutton").prop("disabled", true);
-                enableQuizStartButton();
-                cleanupModalBackdrop();
-                resetVideoPositionToDefault();
-            }
         });
         $(document).on('click', '.closebutton', function() {
             if (hiddenCloseButton) {
@@ -5042,13 +5150,15 @@ function($, str, ModalFactory, EyeTracking) {
             }
         });
         document.addEventListener('keydown', function(event) {
-            if (event.key === 'Escape') {
-                camera.stopcamera();
-                camera.resetcamera();
-                $("#id_submitbutton").prop("disabled", true);
-                enableQuizStartButton();
-                cleanupModalBackdrop();
-                resetVideoPositionToDefault();
+            if (event.key !== 'Escape') {
+                return;
+            }
+            var popup = document.querySelector('.mod_quiz_preflight_popup');
+            var popupOpen = popup && !popup.classList.contains('yui3-widget-hidden');
+            var startAttemptForm = /\/mod\/quiz\/startattempt\.php/i.test(window.location.pathname || '') &&
+                document.getElementById('id_cancel');
+            if (popupOpen || startAttemptForm) {
+                teardownPreflightCapture(camera);
             }
         });
     }

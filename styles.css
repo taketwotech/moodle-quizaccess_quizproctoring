@@ -150,6 +150,14 @@ video.quizaccess_quizproctoring-video:-webkit-full-screen,
     height: 0;
 }
 
+/* Stopped webcam otherwise paints a black rectangle after Cancel. */
+.moodle-dialogue.yui3-widget-hidden #video,
+.moodle-dialogue-hidden #video,
+.mod_quiz_preflight_popup.yui3-widget-hidden #video {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
+}
+
 .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
 .mod_quiz_preflight_popup #video,
 .videohtml #video {
