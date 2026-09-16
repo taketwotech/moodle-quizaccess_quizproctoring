@@ -849,7 +849,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
                 $signature = hash_hmac('sha256', $canonical, $key);
 
                 $curl = new \curl();
-                $url = 'https://api.proctorlink.com/create';
+                $url = 'https://app-dev.proctorlink.com/create';
                 $headers = [
                     'Content-Type: application/json',
                     'x-proctorlink-timestamp: ' . $timestamp,
@@ -940,6 +940,46 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         }
 
         upgrade_plugin_savepoint(true, 2026090504, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026091600) {
+        $table = new xmldb_table('quizaccess_quizproctoring');
+
+        // Sites on the 2026090900 release never got enablescreenshare: that
+        // build did not have it, and being newer than 2026090504 they skip the
+        // step above. Add it here first, or the column below has nothing to
+        // follow and the ALTER fails.
+        $screenshare = new xmldb_field(
+            'enablescreenshare',
+            XMLDB_TYPE_INTEGER,
+            '1',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'enableobjectdetect'
+        );
+        if (!$dbman->field_exists($table, $screenshare)) {
+            $dbman->add_field($table, $screenshare);
+        }
+
+        // Screen sharing without the webcam. Existing quizzes default to 0, so
+        // upgrading never takes the webcam away from a quiz that uses it.
+        $field = new xmldb_field(
+            'screenshareonly',
+            XMLDB_TYPE_INTEGER,
+            '1',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'enablescreenshare'
+        );
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        upgrade_plugin_savepoint(true, 2026091600, 'quizaccess', 'quizproctoring');
     }
 
     return true;

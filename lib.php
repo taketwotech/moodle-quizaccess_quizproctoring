@@ -72,6 +72,10 @@ define('QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
 ]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
+// Sent in place of both images when a screen-sharing-only attempt starts. The
+// validation service does no image work for it; the call exists so the attempt
+// is logged and counted as a session.
+define('QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY', 'screenshareonly');
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_BATCH_SIZE', 80);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET', 45);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_API_TIMEOUT', 10);
@@ -272,6 +276,49 @@ function quizaccess_quizproctoring_pluginfile(
 }
 
 /**
+ * Count a screen-sharing-only attempt as a session.
+ *
+ * These attempts send no images, and the validation log is the only thing that
+ * counts a session, so the attempt is logged once with a static value in place
+ * of both images. Remembered in the session so later pages of the attempt do not
+ * call again. A repeat would be harmless anyway, as sessions are counted once per
+ * attempt.
+ *
+ * @param int $userid user id
+ * @param int $quizid quiz id
+ * @param int $attemptid attempt id
+ * @return void
+ */
+function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizid, $attemptid) {
+    global $SESSION;
+    if (empty($attemptid)) {
+        return;
+    }
+    if (!empty($SESSION->proctorlinkscreenshareonlycounted[$attemptid])) {
+        return;
+    }
+    $imagedata = [
+        'primary' => QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY,
+        'target' => QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY,
+        'type' => QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY,
+    ];
+    try {
+        // Short timeout: this runs while the attempt page renders.
+        $response = \quizaccess_quizproctoring\api::proctor_image_api($imagedata, $userid, $quizid, $attemptid, 5);
+    } catch (\Throwable $e) {
+        $response = false;
+    }
+    // Remember only once the service answered, so an unreachable service is
+    // retried on the next page of the attempt.
+    if ($response !== false) {
+        if (empty($SESSION->proctorlinkscreenshareonlycounted)) {
+            $SESSION->proctorlinkscreenshareonlycounted = [];
+        }
+        $SESSION->proctorlinkscreenshareonlycounted[$attemptid] = true;
+    }
+}
+
+/**
  * Camera start on page
  *
  * @param int $cmid course module id
@@ -284,6 +331,14 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // When the attempt page loads inside the proctoring shell iframe, skip all heavy
     // DB work and camera initialisation — the parent frame already owns the stream
     // (works for both live and non-live proctoring).
+    // Before the iframe shortcut below: after preflight the attempt page is
+    // loaded inside the proctoring shell iframe, so that is where the count has
+    // to happen.
+    $screenshareonly = (int) $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid]);
+    if ($screenshareonly && !empty($attemptid)) {
+        quizaccess_quizproctoring_count_screenshareonly_session($USER->id, $quizid, $attemptid);
+    }
+
     $fetchdest = $_SERVER['HTTP_SEC_FETCH_DEST'] ?? '';
     if ($fetchdest === 'iframe') {
         // Still bind the main identity row (attemptid=0) to this attempt.
@@ -420,7 +475,8 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $detectionval,
         $warningemailthreshold,
         " . (int)$quizaproctoring->storeallimages . ",
-        " . (int)($quizaproctoring->enablescreenshare ?? 0) . ");
+        " . (int)($quizaproctoring->enablescreenshare ?? 0) . ",
+        " . $screenshareonly . ");
     });
     M.util.js_complete();", true);
     $PAGE->requires->strings_for_js([

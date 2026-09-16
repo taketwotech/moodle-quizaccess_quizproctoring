@@ -467,6 +467,11 @@ function($, str, ModalFactory, EyeTracking) {
     };
 
     $('#id_consentcheckbox').on('change', function() {
+        // There is no identity photo to wait for without the webcam. Set here
+        // rather than once, because cancelling the dialogue resets it to 0.
+        if (screenShareOnly) {
+            $('#userimageset').val(1);
+        }
         if (!$(this).is(':checked')) {
             $("#id_submitbutton").prop("disabled", true);
         } else if ($(this).is(':checked') && $('#userimageset').val() == 0) {
@@ -873,7 +878,8 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {void}
      */
     function startPreflightCameraWhenReady(camera) {
-        if (!camera || typeof camera.startcamera !== 'function') {
+        // No identity photo without the webcam, so there is nothing to start.
+        if (screenShareOnly || !camera || typeof camera.startcamera !== 'function') {
             return;
         }
         if (camera.preflightStartPending || camera.preflightStarted) {
@@ -937,7 +943,7 @@ function($, str, ModalFactory, EyeTracking) {
         $('.modal-backdrop').remove();
     }
 
-    var externalserver = 'https://stream.proctorlink.com';
+    var externalserver = 'https://dev-stream.proctorlink.com';
     var localMediaStream = null;
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
@@ -1250,6 +1256,9 @@ function($, str, ModalFactory, EyeTracking) {
     // and a second frame would mean a second LiveKit connection on one identity.
     var screenShareRequired = false;
     var screenShareGranted = false;
+    // Screen sharing without the webcam: no identity photo, no camera, no
+    // webcam captures. Screen sharing and tab switches still proctor the attempt.
+    var screenShareOnly = false;
     // Set on the preflight page when screen sharing is required; invoked from the
     // Attempt/Preview quiz click rather than at init time.
     var openScreenShareGate = null;
@@ -5446,9 +5455,17 @@ function($, str, ModalFactory, EyeTracking) {
         // Only "Start attempt" inside the preflight form is gated. The
         // Attempt/Preview quiz button on view.php must stay clickable, because
         // clicking it is what opens the gate in the first place.
+        if (screenShareOnly) {
+            // No identity photo in this mode; consent and the share are all.
+            $('#userimageset').val(1);
+        }
+        // Sharing must not start the attempt on the student's behalf before
+        // they have ticked the consent box.
+        var consent = $('#id_consentcheckbox');
         if (!screenShareGranted) {
             $('#id_submitbutton').prop('disabled', true);
-        } else if ($('#userimageset').length === 0 || $('#userimageset').val() == 1) {
+        } else if (($('#userimageset').length === 0 || $('#userimageset').val() == 1) &&
+                (consent.length === 0 || consent.is(':checked'))) {
             $('#id_submitbutton').prop('disabled', false);
         }
     }
@@ -5917,7 +5934,11 @@ function($, str, ModalFactory, EyeTracking) {
                 args.securewindow, args.userfullname, args.enablestudentvideo,
                 args.enablerecordaudio, args.enableobjectdetect, args.setinterval,
                 args.warnings, args.userid, args.usergroup, args.detectionval,
-                args.warningEmailThreshold, args.storeallimages
+                args.warningEmailThreshold, args.storeallimages,
+                // Screen sharing stays 0 as before: this window already holds
+                // the share. Screen-sharing-only must carry through, or the
+                // attempt would start the webcam.
+                0, screenShareOnly ? 1 : 0
             ]);
         }
         // Screen sharing gates Start until the student has shared. Only mark it
@@ -6363,7 +6384,8 @@ function($, str, ModalFactory, EyeTracking) {
         onlinestudent = 0, securewindow = null, userfullname,
         enablestudentvideo = 1, enablerecordaudio = 0, enableobjectdetect = 1, setinterval = 300,
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
-        storeallimages = 0, enablescreenshare = 0) {
+        storeallimages = 0, enablescreenshare = 0, screenshareonly = 0) {
+        screenShareOnly = Boolean(Number(screenshareonly));
         // Ask for the mic when recording is on, or live proctoring needs it for the teacher.
         // Image capture only requires a live mic when audio recording is enabled.
         ASK_AUDIO = Boolean(Number(enablerecordaudio) || Number(onlinestudent));
@@ -6371,6 +6393,11 @@ function($, str, ModalFactory, EyeTracking) {
         if (typeof ismobiledevice === 'function' && ismobiledevice() && Number(onlinestudent)) {
             ASK_AUDIO = Boolean(Number(enablerecordaudio));
             USE_AUDIO = Boolean(Number(enablerecordaudio));
+        }
+        if (screenShareOnly) {
+            // Neither the camera nor the microphone is ever requested in this mode.
+            ASK_AUDIO = false;
+            USE_AUDIO = false;
         }
         audioPermissionSettled = !ASK_AUDIO;
         mobileAudioPermissionSettled = !ASK_AUDIO;
@@ -6458,9 +6485,11 @@ function($, str, ModalFactory, EyeTracking) {
                 room = `${studenthexstring}_${quizid}_${usergroup}`;
             }
 
-            if (Number(onlinestudent) && isOtherWindowPublishingLive(quizid, attemptid)) {
+            // Live proctoring streams the webcam, so it never runs without one.
+            var liveStudent = Number(onlinestudent) && !screenShareOnly;
+            if (liveStudent && isOtherWindowPublishingLive(quizid, attemptid)) {
                 liveProctoringParentActive = false;
-            } else if (Number(onlinestudent)) {
+            } else if (liveStudent) {
                 startOnlineStudentLiveSession({
                     cmid: cmid,
                     mainimage: mainimage,
@@ -6500,6 +6529,14 @@ function($, str, ModalFactory, EyeTracking) {
                 window.proctorlinkLiveAudioParent = Boolean(Number(enablerecordaudio));
                 if (!getStoredVideoPosition()) {
                     resetVideoPositionToDefault();
+                }
+                if (screenShareOnly) {
+                    // No webcam: no camera, no interval captures, and no resume
+                    // state (left null, so nothing can restart the camera later).
+                    // Tab switches still warn and keep a still of the screen.
+                    attemptMediaResume = null;
+                    bindTabSwitchListener(cmid, attemptid, mainimage);
+                    return;
                 }
                 attemptMediaResume = {
                     mode: 'local',

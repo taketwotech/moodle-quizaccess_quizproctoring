@@ -304,6 +304,10 @@ $string['screensharestopped'] = 'Screen sharing stopped';
 $string['screensharestarted'] = 'Screen sharing started';
 $string['pagereloaded'] = 'Page reloaded during attempt';
 $string['awayscreenshot'] = 'Screen captured while away from the quiz';
+$string['screenshareonly'] = 'Screen sharing only (no webcam)';
+$string['screenshareonly_help'] = 'Students share their entire screen for the whole attempt and the webcam is not used. No identity photo is taken and no webcam images are captured. Tab switches are still recorded, together with a still of the shared screen.';
+$string['screenshareonlynotice'] = 'This quiz requires you to share your entire screen for the whole attempt. Your webcam will not be used.';
+$string['confirmationconsentscreenshare'] = 'I consent to screen sharing and monitoring for proctoring during this quiz.';
 $string['enablescreenshare'] = 'Enable screen sharing';
 $string['enablescreenshare_help'] = 'Require students to share their screen before they can start the attempt.
 

@@ -103,6 +103,17 @@ if (!$mainimage) {
     }
 }
 
+// Screen-sharing-only quizzes never use the webcam, so only tab switches and
+// away captures are recorded. Anything else can only come from a browser still
+// running a cached copy of the old script, and would store a no-camera warning.
+if (
+    !$tab && $screenevent === '' &&
+    $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $cm->instance])
+) {
+    echo json_encode(['success' => 1]);
+    die();
+}
+
 $tmpdir = $CFG->dataroot . '/proctorlink';
 $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
 if (!$mainentry || empty($mainentry->isautosubmit)) {
