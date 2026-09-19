@@ -5148,8 +5148,15 @@ function($, str, ModalFactory, EyeTracking) {
     var AWAY_BASELINE_REFRESH = 20000;
     /** Downscale away stills: a window title stays readable at 1280 wide. */
     var AWAY_CAPTURE_WIDTH = 1280;
-    /** Grace before the first away still, so the window switch has landed. */
-    var AWAY_FIRST_CAPTURE_DELAY = 2000;
+    /**
+     * Grace before the first away still, so the window switch has landed.
+     *
+     * Short, because a candidate who switches away and back within a couple of
+     * seconds must still be caught. A look taken too early shows the exam page,
+     * and the baseline comparison drops it and retries, so being early costs a
+     * discarded capture while being late costs the evidence.
+     */
+    var AWAY_FIRST_CAPTURE_DELAY = 600;
     /**
      * How alike a still may be to the exam page before it is thrown away.
      *
@@ -5159,8 +5166,33 @@ function($, str, ModalFactory, EyeTracking) {
      */
     var AWAY_BASELINE_MATCH = 0.08;
 
+    /**
+     * Retry gap while an absence has produced nothing yet.
+     *
+     * The ordinary schedule only starts once a still has been stored, so a first
+     * attempt that caught the screen mid-switch used to wait five seconds for
+     * another go. Anyone back before then was recorded with no evidence at all.
+     */
+    var AWAY_FIRST_RETRY_GAP = 700;
+
+    /** How many of those quick retries before falling back to the schedule. */
+    var AWAY_FIRST_RETRY_MAX = 6;
+
+    /**
+     * How long the tab-switch record waits for a capture already running.
+     *
+     * A switch away and straight back can return before the first still has
+     * resolved. Waiting briefly is what stops the same absence being recorded
+     * with an image on one occasion and without one on the next.
+     */
+    var AWAY_SWITCH_STILL_WAIT = 1200;
+
     var awayCaptureTimer = null;
     var awayCaptureSession = null;
+    /** The absence that just ended, so its late still still has somewhere to go. */
+    var awayLastSession = null;
+    /** The capture currently running, for the tab-switch record to wait on. */
+    var awayCaptureInFlight = null;
     var pendingSwitchStill = null;
     var visibleScreenHash = null;
     var baselineTimer = null;
@@ -5316,6 +5348,7 @@ function($, str, ModalFactory, EyeTracking) {
             baseline: null
         };
         awayCaptureSession = session;
+        awayLastSession = session;
         // The reference for "this is still the exam page" is the fingerprint
         // taken while the tab was last visible. It cannot be taken now: on a
         // quick switch the screen already shows the other application by the
@@ -5348,9 +5381,9 @@ function($, str, ModalFactory, EyeTracking) {
     function captureAwayStill(session, first) {
         // A longer timeout than the foreground path uses: the iframe doing the
         // drawing sits in this same hidden tab, so it is throttled too.
-        requestScreenStill(4000, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
+        var chain = requestScreenStill(4000, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
             .then(function(img) {
-                if (!img || awayCaptureSession !== session) {
+                if (!img || !awaySessionUsable(session)) {
                     return null;
                 }
                 return hashScreenStill(img).then(function(hash) {
@@ -5365,7 +5398,7 @@ function($, str, ModalFactory, EyeTracking) {
                 });
             })
             .then(function(img) {
-                if (!img || awayCaptureSession !== session) {
+                if (!img || !awaySessionUsable(session)) {
                     return;
                 }
                 session.count += 1;
@@ -5373,6 +5406,13 @@ function($, str, ModalFactory, EyeTracking) {
                     // Held for the tab-switch record written on return, so that
                     // row shows what the candidate switched to.
                     pendingSwitchStill = img;
+                }
+                // The candidate is already back: this still belongs to the
+                // tab-switch record being written for it, and recording it
+                // separately as well would put the same image in the report
+                // twice.
+                if (awayCaptureSession !== session) {
+                    return;
                 }
                 // Recorded now as well, so the evidence survives a candidate who
                 // never comes back and lets the attempt time out.
@@ -5385,10 +5425,56 @@ function($, str, ModalFactory, EyeTracking) {
                 );
             })
             .then(function() {
+                if (awayCaptureInFlight === chain) {
+                    awayCaptureInFlight = null;
+                }
                 scheduleNextAwayCapture(session);
             }, function() {
+                if (awayCaptureInFlight === chain) {
+                    awayCaptureInFlight = null;
+                }
                 scheduleNextAwayCapture(session);
             });
+        awayCaptureInFlight = chain;
+    }
+
+    /**
+     * Whether a still from this absence is still worth keeping.
+     *
+     * True for the absence running now, and for the one that just ended: a
+     * capture in flight when the candidate returns is exactly the evidence the
+     * tab-switch record needs, and discarding it was what left quick switches
+     * with no image.
+     *
+     * @param {Object} session The absence the capture belongs to
+     * @return {boolean}
+     */
+    function awaySessionUsable(session) {
+        return awayCaptureSession === session || awayLastSession === session;
+    }
+
+    /**
+     * The still for the tab-switch record, waiting for one already running.
+     *
+     * @return {Promise} Resolves with the still, or an empty string
+     */
+    function waitForSwitchStill() {
+        if (pendingSwitchStill || !awayCaptureInFlight) {
+            return Promise.resolve(pendingSwitchStill || '');
+        }
+        var settled = awayCaptureInFlight.then(function() {
+            return pendingSwitchStill || '';
+        }, function() {
+            return pendingSwitchStill || '';
+        });
+        // Never hold the tab-switch record up for longer than this: the warning
+        // matters more than the picture attached to it.
+        var capped = new Promise(function(resolve) {
+            window.setTimeout(function() {
+                resolve(pendingSwitchStill || '');
+            }, AWAY_SWITCH_STILL_WAIT);
+        });
+        return Promise.race([settled, capped]);
     }
 
     /**
@@ -5413,6 +5499,11 @@ function($, str, ModalFactory, EyeTracking) {
             Math.max(session.count - 1, 0),
             AWAY_CAPTURE_GAPS.length - 1
         );
+        // Nothing stored yet, so the look so far has only caught the screen
+        // mid-switch. Try again quickly instead of waiting out the full gap,
+        // which is what left short absences with no evidence at all.
+        var gap = (session.count === 0 && session.attempts <= AWAY_FIRST_RETRY_MAX) ?
+            AWAY_FIRST_RETRY_GAP : AWAY_CAPTURE_GAPS[idx];
         awayCaptureTimer = window.setTimeout(function() {
             awayCaptureTimer = null;
             if (awayCaptureSession !== session ||
@@ -5421,7 +5512,7 @@ function($, str, ModalFactory, EyeTracking) {
                 return;
             }
             captureAwayStill(session, false);
-        }, AWAY_CAPTURE_GAPS[idx]);
+        }, gap);
     }
 
     /**
@@ -6536,6 +6627,7 @@ function($, str, ModalFactory, EyeTracking) {
                     // Tab switches still warn and keep a still of the screen.
                     attemptMediaResume = null;
                     bindTabSwitchListener(cmid, attemptid, mainimage);
+                    reportScreenShareOnlyDevice(cmid, attemptid);
                     return;
                 }
                 attemptMediaResume = {
@@ -7242,6 +7334,33 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Send the device description for a screen-sharing-only attempt.
+     *
+     * Device information normally travels with the identity photo upload, which
+     * never happens without a webcam, so the reports had nothing to show.
+     *
+     * @param {number} cmid
+     * @param {number} attemptid
+     * @return {void}
+     */
+    function reportScreenShareOnlyDevice(cmid, attemptid) {
+        if (!cmid || !attemptid) {
+            return;
+        }
+        $.ajax({
+            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
+            method: 'POST',
+            data: {
+                cmid: cmid,
+                attemptid: attemptid,
+                mainimage: false,
+                devicesync: 1,
+                deviceinfo: detectDeviceInfo()
+            }
+        });
+    }
+
+    /**
      * Bind a single tab-switch visibility listener.
      *
      * @param {number} cmid
@@ -7303,11 +7422,11 @@ function($, str, ModalFactory, EyeTracking) {
         // Only the still taken while the candidate was away is worth anything
         // here. Capturing at this point would photograph the exam page they have
         // just come back to, which is not evidence of anything and reads in the
-        // report as though they never left. No still means no image on the
-        // record; the tab switch itself is still logged.
-        var switchstill = pendingSwitchStill;
-        pendingSwitchStill = null;
-        Promise.resolve(switchstill || '').then(function(screenimg) {
+        // report as though they never left. So wait briefly for a capture that
+        // is already running, which is what a quick switch away and back leaves
+        // in flight; still no image means the tab switch is logged without one.
+        waitForSwitchStill().then(function(screenimg) {
+            pendingSwitchStill = null;
         $.ajax({
         url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
         method: 'POST',

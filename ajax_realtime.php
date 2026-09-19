@@ -37,6 +37,20 @@ $teachersub = optional_param('teachersub', 0, PARAM_INT);
 $context = context_module::instance($cmid);
 $PAGE->set_context($context);
 
+// A screen-sharing-only attempt has no webcam and no microphone, so an alert
+// about either can only come from a browser running a cached copy of the older
+// script. Stored, they turned up as camera and microphone warnings in reports
+// for a quiz that never used them.
+$realtimecm = get_coursemodule_from_id('quiz', $cmid);
+if (
+    $realtimecm &&
+    in_array($validate, quizaccess_quizproctoring_webcam_statuses(), true) &&
+    $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $realtimecm->instance])
+) {
+    echo json_encode(['status' => 'ignored']);
+    die();
+}
+
 if ($validate === 'eyecheckoff') {
     set_user_preference('eye_detection', 0, $USER->id);
     if ($teachersub) {

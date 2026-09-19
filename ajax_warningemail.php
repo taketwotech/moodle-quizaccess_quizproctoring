@@ -44,7 +44,9 @@ $context = context_module::instance($cm->id);
 $PAGE->set_context($context);
 
 // Only proceed when the configured warnings threshold is "unlimited".
-$settings = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+$settings = quizaccess_quizproctoring_effective_settings(
+    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+);
 if (
     !$settings ||
     (int) $settings->warning_threshold !== 0 ||

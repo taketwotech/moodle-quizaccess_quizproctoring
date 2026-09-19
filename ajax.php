@@ -103,6 +103,22 @@ if (!$mainimage) {
     }
 }
 
+// Device information normally travels with the identity photo, which is never
+// taken without a webcam, so the report had nothing to show for these attempts.
+// Written straight onto the attempt's identity row instead.
+if (optional_param('devicesync', 0, PARAM_BOOL)) {
+    if ($deviceinfo !== '' && !empty($attemptid)) {
+        $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
+        if ($mainrow && (string) $mainrow->deviceinfo !== $deviceinfo) {
+            $mainrow->deviceinfo = $deviceinfo;
+            $mainrow->timemodified = time();
+            $DB->update_record('quizaccess_main_proctor', $mainrow);
+        }
+    }
+    echo json_encode(['success' => 1]);
+    die();
+}
+
 // Screen-sharing-only quizzes never use the webcam, so only tab switches and
 // away captures are recorded. Anything else can only come from a browser still
 // running a cached copy of the old script, and would store a no-camera warning.
@@ -196,7 +212,9 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         die();
     }
 
-    $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance]);
+    $proctoringdata = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance])
+    );
     $data = base64_decode(preg_replace('#^data:image/\w+;base64,#i', '', $img));
     $target = '';
     $profileimage = '';

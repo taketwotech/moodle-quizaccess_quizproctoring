@@ -276,6 +276,73 @@ function quizaccess_quizproctoring_pluginfile(
 }
 
 /**
+ * Violation statuses that can only come from a webcam or microphone.
+ *
+ * Nothing in a screen-sharing-only attempt can produce one, so they are refused
+ * when reported and left out of that quiz's reports. Both spellings of the eye
+ * check are listed: the browser sends one and the stored row carries the other.
+ *
+ * @return array Status strings
+ */
+function quizaccess_quizproctoring_webcam_statuses() {
+    return [
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
+        QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
+        QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
+        QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
+        QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
+        QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
+        QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
+        QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
+        'eyesnotopen',
+    ];
+}
+
+/**
+ * Quiz proctoring settings as they apply while an attempt runs.
+ *
+ * Screen sharing only uses neither the webcam nor the microphone, so everything
+ * that depends on them is off for as long as it is on. Applied when the settings
+ * are read rather than when they are saved: a quiz switched back to using the
+ * webcam then still has the teacher's own choices, instead of the zeroes an
+ * earlier save would have left behind.
+ *
+ * @param stdClass|false|null $settings Row from quizaccess_quizproctoring
+ * @return stdClass|false|null The row to act on, unchanged unless screen sharing only
+ */
+function quizaccess_quizproctoring_effective_settings($settings) {
+    if (empty($settings) || empty($settings->screenshareonly)) {
+        return $settings;
+    }
+
+    $effective = clone $settings;
+    $off = [
+        // Webcam.
+        'storeallimages',
+        'enableuploadidentity',
+        'enableprofilematch',
+        'enablestudentvideo',
+        'enableeyecheck',
+        'enableeyecheckreal',
+        'enableobjectdetect',
+        // Live proctoring streams the webcam.
+        'enableteacherproctor',
+        // Microphone.
+        'enablerecordaudio',
+        // Hidden in the quiz form, so a stored value must not still act.
+        'warning_threshold',
+        'warning_email_threshold',
+    ];
+    foreach ($off as $field) {
+        if (property_exists($effective, $field)) {
+            $effective->$field = 0;
+        }
+    }
+    return $effective;
+}
+
+/**
  * Count a screen-sharing-only attempt as a session.
  *
  * These attempts send no images, and the validation log is the only thing that
@@ -358,7 +425,9 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // Update main image attempt id as soon as user landed on attempt page.
     $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
     $warningsleft = 0;
-    $quizaproctoring = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+    $quizaproctoring = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
     $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
     $SESSION->proctorlink_version = $plugin->release;
     set_config('proctorlink_version', $plugin->release, 'quizaccess_quizproctoring');
@@ -620,7 +689,9 @@ function quizproctoring_storeimage(
     $storeallimg = false
 ) {
     global $CFG, $USER, $DB, $COURSE;
-    $quizaccessquizproctoring = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+    $quizaccessquizproctoring = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
 
     // Keep green / pending interval snapshots to the quiz time interval.
     // Warning images (face missing, tab switch, etc.) are still stored immediately.
@@ -1049,7 +1120,9 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
     }
 
     $data1 = base64_encode($imagedata);
-    $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $record->quizid]);
+    $proctoringdata = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $record->quizid])
+    );
     $target = '';
     $mainentry = $DB->get_record('quizaccess_main_proctor', [
         'userid' => $record->userid,

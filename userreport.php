@@ -106,10 +106,26 @@ $sqlm = "SELECT * FROM {quizaccess_main_proctor}
 $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 $getmimages = $DB->get_records_sql($sqlm, $params);
 
+$params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
+
+// Screen sharing only never uses the webcam or microphone, so warnings about
+// either say nothing about this attempt. Rows can still exist from an attempt
+// taken before the quiz was switched over, and they were being listed.
+$statusfilter = '';
+if ($DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid])) {
+    list($notinsql, $notinparams) = $DB->get_in_or_equal(
+        quizaccess_quizproctoring_webcam_statuses(),
+        SQL_PARAMS_NAMED,
+        'nostatus',
+        false
+    );
+    $statusfilter = " AND status $notinsql";
+    $params += $notinparams;
+}
+
 $sql = "SELECT * FROM {quizaccess_proctor_data}
         WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
-         AND image_status != 'M' ORDER BY id ASC";
-$params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
+         AND image_status != 'M' $statusfilter ORDER BY id ASC";
 $getimages = $DB->get_records_sql($sql, $params);
 $combinedimages = array_merge($getmimages, $getimages);
 

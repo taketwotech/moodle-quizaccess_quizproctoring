@@ -244,7 +244,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         global $PAGE, $DB, $USER, $COURSE;
 
         $securewindow = $DB->get_record('quiz', ['id' => $this->quiz->id]);
-        $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $this->quiz->id]);
+        $proctoringdata = quizaccess_quizproctoring_effective_settings(
+            $DB->get_record('quizaccess_quizproctoring', ['quizid' => $this->quiz->id])
+        );
         $studenthexstring = get_config('quizaccess_quizproctoring', 'quizproctoringhexstring');
         $fullname = $USER->id . '-' . $USER->firstname . ' ' . $USER->lastname;
         $warningsleft = isset($proctoringdata->warning_threshold) ? (int)$proctoringdata->warning_threshold : 0;
@@ -926,18 +928,10 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $roleid = isset($quiz->warning_email_trigger_role) ? (int)$quiz->warning_email_trigger_role : 0;
             $record->warning_email_trigger_role = $roleid > 0 ? $roleid : self::get_first_trigger_role_id();
             $record->proctoringvideo_link = $quiz->proctoringvideo_link;
-            // Screen sharing only hides every other option, so none of them may
-            // still take effect from a value the teacher can no longer see. The
-            // email role and demo video link do nothing on their own and are kept.
-            if ($record->screenshareonly) {
-                $record->enableuploadidentity = 0;
-                $record->enablestudentvideo = 0;
-                $record->enableprofilematch = 0;
-                $record->enablerecordaudio = 0;
-                $record->storeallimages = 0;
-                $record->warning_threshold = 0;
-                $record->warning_email_threshold = 0;
-            }
+            // The options hidden by screen sharing only are saved as the teacher
+            // left them, not zeroed: turning it back off would otherwise lose
+            // their choices silently. They are ignored while it is on, by
+            // quizaccess_quizproctoring_effective_settings().
             $DB->insert_record('quizaccess_quizproctoring', $record);
         }
     }
