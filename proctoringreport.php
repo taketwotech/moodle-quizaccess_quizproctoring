@@ -66,7 +66,9 @@ $PAGE->navbar->add(
 $PAGE->requires->css(new moodle_url('https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css'));
 $PAGE->requires->js(new moodle_url('https://code.jquery.com/jquery-3.7.0.min.js'), true);
 $PAGE->requires->js(new moodle_url('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js'), true);
-$storerecord = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+$storerecord = quizaccess_quizproctoring_effective_settings(
+    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+);
 $enableaudio = !empty($storerecord->enablerecordaudio);
 $proctoringimageshow = 1;
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();

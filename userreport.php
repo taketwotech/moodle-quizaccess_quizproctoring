@@ -100,12 +100,6 @@ function preprocessimage($sourcepath, $tempdir) {
     return $temppath;
 }
 
-$sqlm = "SELECT * FROM {quizaccess_main_proctor}
-        WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
-        ORDER BY id ASC";
-$params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
-$getmimages = $DB->get_records_sql($sqlm, $params);
-
 $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 
 // Screen sharing only never uses the webcam or microphone, so warnings about
@@ -119,9 +113,16 @@ if ($DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => 
         'nostatus',
         false
     );
-    $statusfilter = " AND status $notinsql";
+    // A null status is the identity row and the ordinary interval captures, so
+    // it has to survive the filter.
+    $statusfilter = " AND (status IS NULL OR status $notinsql)";
     $params += $notinparams;
 }
+
+$sqlm = "SELECT * FROM {quizaccess_main_proctor}
+        WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
+         $statusfilter ORDER BY id ASC";
+$getmimages = $DB->get_records_sql($sqlm, $params);
 
 $sql = "SELECT * FROM {quizaccess_proctor_data}
         WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
