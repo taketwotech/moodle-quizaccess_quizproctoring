@@ -106,7 +106,8 @@ $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 // either say nothing about this attempt. Rows can still exist from an attempt
 // taken before the quiz was switched over, and they were being listed.
 $statusfilter = '';
-if ($DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid])) {
+$screenshareonly = (bool) $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid]);
+if ($screenshareonly) {
     list($notinsql, $notinparams) = $DB->get_in_or_equal(
         quizaccess_quizproctoring_webcam_statuses(),
         SQL_PARAMS_NAMED,
@@ -197,6 +198,15 @@ if (!file_exists($tempdir)) {
 foreach ($combinedimages as $img) {
     $processedpath = null;
     if (empty($img->userimg)) {
+        // Screen sharing only takes no identity photo, so that row carries no
+        // image, and the camera placeholder printed in its place read as a
+        // camera failure in every downloaded report. Tab switches and screen
+        // events keep their own placeholders: those say something.
+        $isscreenrow = $img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED ||
+            in_array((string) $img->status, QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES, true);
+        if ($screenshareonly && !$isscreenrow) {
+            continue;
+        }
         if ($img->status === 'minimizedetected') {
             $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/tabswitch.png';
         } else if (in_array($img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
