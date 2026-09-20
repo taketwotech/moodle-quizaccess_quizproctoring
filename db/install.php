@@ -79,7 +79,7 @@ function xmldb_quizaccess_quizproctoring_install() {
 
     $curl = new \curl();
 
-    $url = 'https://app-dev.proctorlink.com/create';
+    $url = 'https://api.proctorlink.com/create';
 
     $headers = [
         'Content-Type: application/json',

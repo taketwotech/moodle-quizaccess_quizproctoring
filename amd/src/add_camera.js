@@ -943,7 +943,7 @@ function($, str, ModalFactory, EyeTracking) {
         $('.modal-backdrop').remove();
     }
 
-    var externalserver = 'https://dev-stream.proctorlink.com';
+    var externalserver = 'https://stream.proctorlink.com';
     var localMediaStream = null;
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
