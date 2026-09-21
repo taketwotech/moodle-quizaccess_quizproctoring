@@ -1827,6 +1827,35 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Add or reuse a hidden field on a form (uses the form's document so this
+     * works when the form lives in the quiz iframe).
+     *
+     * @param {HTMLFormElement} form
+     * @param {string} name
+     * @param {string} value
+     * @return {HTMLInputElement|null}
+     */
+    function ensureHiddenFormField(form, name, value) {
+        if (!form || !name) {
+            return null;
+        }
+        var existing = form.querySelector('input[name="' + name + '"]');
+        if (existing) {
+            if (!existing.value || existing.value === '0') {
+                existing.value = value;
+            }
+            return existing;
+        }
+        var formDoc = form.ownerDocument || document;
+        var hidden = formDoc.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = name;
+        hidden.value = value;
+        form.appendChild(hidden);
+        return hidden;
+    }
+
+    /**
      * Programmatic summary submit must include finishattempt/timeup. form.submit()
      * omits the clicked button, so Moodle treats it as "return to attempt".
      *
@@ -1837,20 +1866,17 @@ function($, str, ModalFactory, EyeTracking) {
         if (!form) {
             return;
         }
-        var submitter = form.querySelector(
-            'button[name="finishattempt"], input[name="finishattempt"], input[name="timeup"]'
-        );
-        if (submitter && submitter.type !== 'hidden' &&
-                !form.querySelector('input[type="hidden"][name="' + submitter.name + '"]')) {
-            var hidden = document.createElement('input');
-            hidden.type = 'hidden';
-            hidden.name = submitter.name;
-            hidden.value = submitter.value || '1';
-            form.appendChild(hidden);
-        }
+        ensureHiddenFormField(form, 'finishattempt', '1');
+        // requestSubmit() requires a real submitter. A hidden finishattempt input
+        // throws TypeError; fall back to the visible submit button or native submit.
+        var submitter = form.querySelector('button[type="submit"], input[type="submit"]');
         try {
             if (typeof form.requestSubmit === 'function') {
-                form.requestSubmit(submitter || undefined);
+                if (submitter) {
+                    form.requestSubmit(submitter);
+                } else {
+                    form.requestSubmit();
+                }
                 return;
             }
         } catch (e) {
@@ -1901,6 +1927,10 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Moodle summary "Submit all and finish" form (#frm-finishattempt).
+     * Do not key off translated button text, and do not treat the attempt
+     * #responseform as a finish form just because it has a hidden timeup field.
+     *
      * @param {HTMLFormElement|Element|null} form
      * @return {boolean}
      */
@@ -1908,8 +1938,27 @@ function($, str, ModalFactory, EyeTracking) {
         if (!form || !form.querySelector) {
             return false;
         }
-        return !!(form.querySelector('input[name="finishattempt"], button[name="finishattempt"]') ||
-            form.querySelector('input[name="timeup"]'));
+        if (form.id === 'frm-finishattempt') {
+            return true;
+        }
+        return !!form.querySelector('input[name="finishattempt"], button[name="finishattempt"]');
+    }
+
+    /**
+     * True for the summary finish control. Labels are translated
+     * (FR "Tout envoyer et terminer", TR "Tümünü gönder ve bitir"), so match
+     * Moodle's .btn-finishattempt / #frm-finishattempt markup instead.
+     *
+     * @param {Element|null} submit
+     * @param {HTMLFormElement|Element|null} form
+     * @return {boolean}
+     */
+    function isSummaryFinishControl(submit, form) {
+        if (submit && submit.closest &&
+                submit.closest('.btn-finishattempt, #frm-finishattempt')) {
+            return true;
+        }
+        return isSummaryFinishAttemptForm(form);
     }
 
     /**
@@ -2996,8 +3045,9 @@ function($, str, ModalFactory, EyeTracking) {
                         if (submit.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
                             return;
                         }
-                        var label = ((submit.textContent || submit.value || '') + '').toLowerCase();
-                        if (label.indexOf('submit all') !== -1) {
+                        // Confirmation must stay visible. Never match translated labels.
+                        var submitForm = submit.form || (submit.closest && submit.closest('form'));
+                        if (isSummaryFinishControl(submit, submitForm)) {
                             return;
                         }
                         showQuizIframeLoading(true);
