@@ -1050,14 +1050,22 @@ body.proctorlink-attempt-shell #theme_boost-drawers-primary {
 
 html.proctorlink-quiz-iframe {
     scrollbar-gutter: stable;
-    /* stylelint-disable-next-line declaration-no-important */
-    overflow-y: scroll !important;
 }
 
 html.proctorlink-quiz-iframe body {
     scrollbar-gutter: stable;
-    /* stylelint-disable-next-line declaration-no-important */
-    overflow-y: scroll !important;
+}
+
+/* Drag/order questions inside the attempt iframe (iOS touch + HTML5 DnD). */
+html.proctorlink-quiz-iframe .que [draggable="true"],
+html.proctorlink-quiz-iframe .que .draghome,
+html.proctorlink-quiz-iframe .que .dropzone,
+html.proctorlink-quiz-iframe .que .droparea,
+html.proctorlink-quiz-iframe .qtype_ordering,
+html.proctorlink-quiz-iframe .qtype_ordering li {
+    touch-action: auto;
+    /* stylelint-disable-next-line property-no-vendor-prefix */
+    -webkit-user-drag: auto;
 }
 
 /* Keep scrollbar space reserved so attempt↔summary / shell swaps do not shift left. */
