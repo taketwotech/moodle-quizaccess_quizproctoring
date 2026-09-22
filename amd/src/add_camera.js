@@ -1227,7 +1227,6 @@ function($, str, ModalFactory, EyeTracking) {
     var quizIframeWatchStarted = false;
     var pendingLiveStartFromPreflight = null;
     var quizAttemptSeenInIframe = false;
-    var quizIframeNavigationPending = false;
     var hardMediaRevivePending = false;
     var leavingAttemptShell = false;
     var quizIframeLoadingHideTimer = null;
@@ -1983,7 +1982,7 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
-     * iOS often leaves live tracks muted/frozen after iframe Back.
+     * On iOS, live tracks often stay muted or frozen after iframe Back.
      *
      * @param {MediaStream|null} stream
      * @return {void}
@@ -2020,7 +2019,7 @@ function($, str, ModalFactory, EyeTracking) {
         if (isQuizIframeOnAttemptPage()) {
             return true;
         }
-        // iOS Back can throw while the quiz iframe is restoring from history.
+        // Back on iOS can throw while the quiz iframe is restoring from history.
         return document.body.classList.contains('proctorlink-attempt-shell');
     }
 
@@ -2081,77 +2080,78 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Restore the teacher publisher iframe after summary/view paused it.
+     *
      * @return {void}
      */
-    function resumeParentCameraKeepShellNow() {
-        var hasLive = localMediaStream && localMediaStream.getTracks &&
-            localMediaStream.getTracks().some(function(track) {
-                return track.readyState === 'live';
-            });
-        var hardRevive = hardMediaRevivePending;
-        // Next/Previous only changes the quiz iframe. Keep the parent camera
-        // and teacher publisher running — do not reconnect the stream.
-        if (hasLive && !hardRevive && !pausedStudentIframeSrc) {
-            keepLivePreviewPlayingIfNeeded();
-            quizIframeNavigationPending = false;
+    function restorePausedStudentPublisherIframe() {
+        if (!pausedStudentIframeSrc) {
             return;
         }
-        hardMediaRevivePending = false;
-        userAudioHookStarted = false;
-        document.body.classList.remove('proctorlink-on-view');
-        document.body.classList.remove('proctorlink-on-summary');
-        if (pausedStudentIframeSrc) {
-            var container = document.querySelector('.student-iframe-container');
-            if (!container) {
-                container = document.createElement('div');
-                container.className = 'student-iframe-container';
-                container.style.display = 'none';
-                var frame = document.createElement('iframe');
-                frame.setAttribute('frameborder', '0');
-                frame.setAttribute('allow', 'camera; microphone');
-                frame.src = pausedStudentIframeSrc;
-                container.appendChild(frame);
-                document.body.appendChild(container);
-            } else {
-                var studentFrame = container.querySelector('iframe');
-                if (studentFrame) {
-                    studentFrame.setAttribute('allow', 'camera; microphone');
-                    studentFrame.src = pausedStudentIframeSrc;
-                }
-                container.style.display = 'none';
+        var container = document.querySelector('.student-iframe-container');
+        if (!container) {
+            container = document.createElement('div');
+            container.className = 'student-iframe-container';
+            container.style.display = 'none';
+            var frame = document.createElement('iframe');
+            frame.setAttribute('frameborder', '0');
+            frame.setAttribute('allow', 'camera; microphone');
+            frame.src = pausedStudentIframeSrc;
+            container.appendChild(frame);
+            document.body.appendChild(container);
+        } else {
+            var studentFrame = container.querySelector('iframe');
+            if (studentFrame) {
+                studentFrame.setAttribute('allow', 'camera; microphone');
+                studentFrame.src = pausedStudentIframeSrc;
             }
-            pausedStudentIframeSrc = null;
+            container.style.display = 'none';
         }
+        pausedStudentIframeSrc = null;
+    }
+
+    /**
+     * Re-attach a still-live parent camera after a hard revive.
+     *
+     * @param {boolean} hardRevive
+     * @return {void}
+     */
+    function reattachLiveAttemptPreview(hardRevive) {
         var videoEl = document.querySelector('video.quizaccess_quizproctoring-video');
-        if (hasLive) {
-            if (!videoEl && attemptMediaResume) {
-                videoEl = appendAttemptVideo(attemptMediaResume.enableStudentVideo);
-            }
-            if (hardRevive && (isIosPhone() || isPhoneCameraDevice())) {
-                unstickIosMediaStream(localMediaStream);
-                if (videoEl) {
-                    try {
-                        videoEl.srcObject = null;
-                    } catch (clearSrcErr) {
-                        // Ignore.
-                    }
+        if (!videoEl && attemptMediaResume) {
+            videoEl = appendAttemptVideo(attemptMediaResume.enableStudentVideo);
+        }
+        if (hardRevive && (isIosPhone() || isPhoneCameraDevice())) {
+            unstickIosMediaStream(localMediaStream);
+            if (videoEl) {
+                try {
+                    videoEl.srcObject = null;
+                } catch (clearSrcErr) {
+                    // Ignore.
                 }
             }
-            if (videoEl && localMediaStream && videoEl.srcObject !== localMediaStream) {
-                attachStreamToVideoElement(videoEl, localMediaStream);
-            }
-            if (videoEl) {
-                applyAttemptVideoVisibility(
-                    videoEl,
-                    attemptMediaResume ? attemptMediaResume.enableStudentVideo : 1
-                );
-            }
-            ensureAttemptVideoPlaying();
-            restartProctorIntervalCapture(true);
-            restartAttemptAudioRecording();
-            reviveLiveStudentPublisher(hardRevive);
-            return;
         }
+        if (videoEl && localMediaStream && videoEl.srcObject !== localMediaStream) {
+            attachStreamToVideoElement(videoEl, localMediaStream);
+        }
+        if (videoEl) {
+            applyAttemptVideoVisibility(
+                videoEl,
+                attemptMediaResume ? attemptMediaResume.enableStudentVideo : 1
+            );
+        }
+        ensureAttemptVideoPlaying();
+        restartProctorIntervalCapture(true);
+        restartAttemptAudioRecording();
+        reviveLiveStudentPublisher(hardRevive);
+    }
+
+    /**
+     * Restart webcam after summary/view stopped the tracks.
+     *
+     * @return {void}
+     */
+    function restartAttemptMediaFromResume() {
         if (!attemptMediaResume) {
             return;
         }
@@ -2189,6 +2189,30 @@ function($, str, ModalFactory, EyeTracking) {
                 restartProctorIntervalCapture(true);
             }
         );
+    }
+
+    /**
+     * @return {void}
+     */
+    function resumeParentCameraKeepShellNow() {
+        var hasLive = mediaStreamHasLiveVideo(localMediaStream) ||
+            mediaStreamHasLiveAudio(localMediaStream);
+        var hardRevive = hardMediaRevivePending;
+        // Next/Previous only changes the quiz iframe; keep the existing camera stream.
+        if (hasLive && !hardRevive && !pausedStudentIframeSrc) {
+            keepLivePreviewPlayingIfNeeded();
+            return;
+        }
+        hardMediaRevivePending = false;
+        userAudioHookStarted = false;
+        document.body.classList.remove('proctorlink-on-view');
+        document.body.classList.remove('proctorlink-on-summary');
+        restorePausedStudentPublisherIframe();
+        if (hasLive) {
+            reattachLiveAttemptPreview(hardRevive);
+            return;
+        }
+        restartAttemptMediaFromResume();
     }
 
     /**
@@ -4848,51 +4872,85 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
-     * Re-publish the parent camera to the teacher after a dead stream (bfcache /
-     * summary return). Question Next/Previous must not reload this iframe.
+     * Resolve the live student publisher URL.
+     *
+     * @param {HTMLIFrameElement|null} iframeEl
+     * @return {string}
+     */
+    function getLiveStudentPublisherUrl(iframeEl) {
+        var url = '';
+        if (attemptMediaResume && attemptMediaResume.liveIframeUrl) {
+            url = attemptMediaResume.liveIframeUrl;
+        } else if (iframeEl) {
+            url = iframeEl.getAttribute('src') || iframeEl.src || '';
+        }
+        if (!url && pausedStudentIframeSrc) {
+            url = pausedStudentIframeSrc;
+        }
+        if (url === 'about:blank' && attemptMediaResume && attemptMediaResume.liveIframeUrl) {
+            url = attemptMediaResume.liveIframeUrl;
+        }
+        return url;
+    }
+
+    /**
+     * True when the publisher iframe must be reloaded (dead stream on a phone).
+     *
+     * @param {boolean} reloadIframe
+     * @param {HTMLIFrameElement|null} iframeEl
+     * @param {string} url
+     * @return {boolean}
+     */
+    function shouldReloadLiveStudentPublisher(reloadIframe, iframeEl, url) {
+        return Boolean(reloadIframe) &&
+            (isIosPhone() || isPhoneCameraDevice()) &&
+            Boolean(iframeEl) && Boolean(url) && url !== 'about:blank';
+    }
+
+    /**
+     * Bounce the cross-origin publisher iframe so WebRTC can reconnect.
+     *
+     * @param {HTMLIFrameElement} iframeEl
+     * @param {string} url
+     * @return {void}
+     */
+    function reloadLiveStudentPublisherIframe(iframeEl, url) {
+        liveStudentIframeReady = false;
+        iframeEl.setAttribute('allow', 'camera; microphone; autoplay; fullscreen');
+        var restorePublisher = function() {
+            try {
+                iframeEl.src = url;
+            } catch (e) {
+                iframeEl.setAttribute('src', url);
+            }
+            pausedStudentIframeSrc = null;
+            scheduleParentStreamRelay();
+        };
+        try {
+            iframeEl.src = 'about:blank';
+        } catch (blankErr) {
+            restorePublisher();
+            return;
+        }
+        window.setTimeout(restorePublisher, 50);
+    }
+
+    /**
+     * Re-publish the parent camera after a dead stream (bfcache or summary return).
+     * Question Next/Previous must not reload this iframe.
      *
      * @param {boolean} [reloadIframe]
      * @return {void}
      */
     function reviveLiveStudentPublisher(reloadIframe) {
         var iframeEl = document.querySelector('.student-iframe-container iframe');
-        var url = (attemptMediaResume && attemptMediaResume.liveIframeUrl) || '';
-        if (!url && iframeEl) {
-            url = iframeEl.getAttribute('src') || iframeEl.src || '';
-        }
-        if (!url && pausedStudentIframeSrc) {
-            url = pausedStudentIframeSrc;
-        }
-        if (url === 'about:blank') {
-            url = (attemptMediaResume && attemptMediaResume.liveIframeUrl) || '';
-        }
+        var url = getLiveStudentPublisherUrl(iframeEl);
         if ((!url || url === 'about:blank') && !iframeEl) {
             return;
         }
         hideStudentIframeFromStudent();
-        quizIframeNavigationPending = false;
-        var reloadPublisher = Boolean(reloadIframe) &&
-            (isIosPhone() || isPhoneCameraDevice()) &&
-            iframeEl && url && url !== 'about:blank';
-        if (reloadPublisher) {
-            liveStudentIframeReady = false;
-            iframeEl.setAttribute('allow', 'camera; microphone; autoplay; fullscreen');
-            var restorePublisher = function() {
-                try {
-                    iframeEl.src = url;
-                } catch (e) {
-                    iframeEl.setAttribute('src', url);
-                }
-                pausedStudentIframeSrc = null;
-                scheduleParentStreamRelay();
-            };
-            try {
-                iframeEl.src = 'about:blank';
-            } catch (blankErr) {
-                restorePublisher();
-                return;
-            }
-            window.setTimeout(restorePublisher, 50);
+        if (shouldReloadLiveStudentPublisher(reloadIframe, iframeEl, url)) {
+            reloadLiveStudentPublisherIframe(iframeEl, url);
             return;
         }
         if (iframeEl) {
