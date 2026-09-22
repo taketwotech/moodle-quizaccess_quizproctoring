@@ -2337,12 +2337,15 @@ function($, str, ModalFactory, EyeTracking) {
         try {
             var pageParam = new URLSearchParams(window.location.search || '').get('page');
             if (pageParam === null || pageParam === '') {
-                var pageEl = document.querySelector('#followingpage, input[name="thispage"]');
+                // Use thispage (current page). Do not fall back to #followingpage:
+                // that is Moodle's next page and querySelector would pick it if it
+                // appears first in the DOM, skipping a question after refresh.
+                var pageEl = document.querySelector('input[name="thispage"]');
                 if (pageEl && pageEl.value !== '') {
                     pageParam = pageEl.value;
                 }
             }
-            if (pageParam !== null && pageParam !== '') {
+            if (pageParam !== null && pageParam !== '' && Number(pageParam) >= 0) {
                 url.searchParams.set('page', String(pageParam));
             }
         } catch (e) {
