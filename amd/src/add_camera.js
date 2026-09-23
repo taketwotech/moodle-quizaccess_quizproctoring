@@ -2080,6 +2080,27 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Post init after the publisher document loads. Posting before load is dropped,
+     * so the teacher room stays blank while local snapshots continue.
+     *
+     * @param {HTMLIFrameElement} frame
+     * @return {void}
+     */
+    function bindStudentPublisherLoad(frame) {
+        if (!frame || frame.getAttribute('data-proctorlink-pub-load') === '1') {
+            return;
+        }
+        frame.setAttribute('data-proctorlink-pub-load', '1');
+        frame.addEventListener('load', function() {
+            var src = frame.getAttribute('src') || '';
+            if (!src || src.indexOf('about:blank') !== -1) {
+                return;
+            }
+            postStudentIframeInit(frame.contentWindow, liveUseParentMedia);
+        });
+    }
+
+    /**
      * Restore the teacher publisher iframe after summary/view paused it.
      *
      * @return {void}
@@ -2088,24 +2109,24 @@ function($, str, ModalFactory, EyeTracking) {
         if (!pausedStudentIframeSrc) {
             return;
         }
+        var url = pausedStudentIframeSrc;
         var container = document.querySelector('.student-iframe-container');
         if (!container) {
             container = document.createElement('div');
             container.className = 'student-iframe-container';
-            container.style.display = 'none';
-            var frame = document.createElement('iframe');
-            frame.setAttribute('frameborder', '0');
-            frame.setAttribute('allow', 'camera; microphone');
-            frame.src = pausedStudentIframeSrc;
-            container.appendChild(frame);
             document.body.appendChild(container);
-        } else {
-            var studentFrame = container.querySelector('iframe');
-            if (studentFrame) {
-                studentFrame.setAttribute('allow', 'camera; microphone');
-                studentFrame.src = pausedStudentIframeSrc;
-            }
-            container.style.display = 'none';
+        }
+        var frame = container.querySelector('iframe');
+        if (!frame) {
+            frame = document.createElement('iframe');
+            frame.setAttribute('frameborder', '0');
+            container.appendChild(frame);
+        }
+        frame.setAttribute('allow', 'camera; microphone; autoplay; fullscreen');
+        bindStudentPublisherLoad(frame);
+        var current = frame.getAttribute('src') || '';
+        if (current !== url) {
+            frame.src = url;
         }
         pausedStudentIframeSrc = null;
     }
@@ -2192,14 +2213,33 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * True when the teacher video iframe is already connected.
+     *
+     * @return {boolean}
+     */
+    function studentPublisherIsActive() {
+        var iframeEl = document.querySelector('.student-iframe-container iframe');
+        if (!iframeEl) {
+            return false;
+        }
+        var src = iframeEl.getAttribute('src') || '';
+        return Boolean(src) && src.indexOf('about:blank') === -1;
+    }
+
+    /**
      * @return {void}
      */
     function resumeParentCameraKeepShellNow() {
         var hasLive = mediaStreamHasLiveVideo(localMediaStream) ||
             mediaStreamHasLiveAudio(localMediaStream);
         var hardRevive = hardMediaRevivePending;
-        // Next/Previous only changes the quiz iframe; keep the existing camera stream.
-        if (hasLive && !hardRevive && !pausedStudentIframeSrc) {
+        var returning = Boolean(pausedStudentIframeSrc) || hardRevive ||
+            document.body.classList.contains('proctorlink-on-summary') ||
+            document.body.classList.contains('proctorlink-on-view');
+        // Next/Previous only changes the question. On some phones the local
+        // track looks idle, and opening the camera again reloads the teacher stream.
+        // Submit / Return to attempt must still bring the stream back.
+        if (!returning && (hasLive || studentPublisherIsActive())) {
             keepLivePreviewPlayingIfNeeded();
             return;
         }
@@ -2207,12 +2247,26 @@ function($, str, ModalFactory, EyeTracking) {
         userAudioHookStarted = false;
         document.body.classList.remove('proctorlink-on-view');
         document.body.classList.remove('proctorlink-on-summary');
+        if (!pausedStudentIframeSrc && attemptMediaResume && attemptMediaResume.liveIframeUrl) {
+            pausedStudentIframeSrc = attemptMediaResume.liveIframeUrl;
+        }
+        // Summary removes the publisher. One fresh load republishes the teacher
+        // room. Blanking that iframe again drops the video; snapshots do not use it.
+        var publisherWasRemoved = !studentPublisherIsActive();
         restorePausedStudentPublisherIframe();
+        hideStudentIframeFromStudent();
         if (hasLive) {
-            reattachLiveAttemptPreview(hardRevive);
+            reattachLiveAttemptPreview(false);
             return;
         }
-        restartAttemptMediaFromResume();
+        if (hardRevive && !publisherWasRemoved) {
+            reviveLiveStudentPublisher(true);
+        }
+        if (liveUseParentMedia) {
+            restartAttemptMediaFromResume();
+            return;
+        }
+        restartProctorIntervalCapture(true);
     }
 
     /**
@@ -3173,6 +3227,14 @@ function($, str, ModalFactory, EyeTracking) {
                         }
                         if (submit.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
                             return;
+                        }
+                        var navForm = submit.form || (submit.closest && submit.closest('form'));
+                        if (navForm) {
+                            var formTarget = (navForm.getAttribute('target') || '').toLowerCase();
+                            if (!formTarget || formTarget === '_top' || formTarget === '_parent') {
+                                navForm.setAttribute('target', '_self');
+                                navForm.target = '_self';
+                            }
                         }
                         // Confirmation must stay visible. Never match translated labels.
                         var submitForm = submit.form || (submit.closest && submit.closest('form'));
@@ -4920,6 +4982,7 @@ function($, str, ModalFactory, EyeTracking) {
     function reloadLiveStudentPublisherIframe(iframeEl, url) {
         liveStudentIframeReady = false;
         iframeEl.setAttribute('allow', 'camera; microphone; autoplay; fullscreen');
+        bindStudentPublisherLoad(iframeEl);
         var restorePublisher = function() {
             try {
                 iframeEl.src = url;
@@ -5190,8 +5253,8 @@ function($, str, ModalFactory, EyeTracking) {
             if (!fromBfcache && (!(isIosPhone() || isPhoneCameraDevice()) || !quizAttemptSeenInIframe)) {
                 return;
             }
-            onlineWebcamSetupPromise = null;
             if (fromBfcache) {
+                onlineWebcamSetupPromise = null;
                 liveStudentIframeReady = false;
                 hardMediaRevivePending = true;
             }
