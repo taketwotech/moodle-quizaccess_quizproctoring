@@ -1241,6 +1241,7 @@ function($, str, ModalFactory, EyeTracking) {
     var liveUseParentMedia = false;
     var liveIframeImageSeen = false;
     var lastLiveIframeImageAt = 0;
+    var publisherReconnectGraceUntil = 0;
     /** @type {string|null} */
     var pausedStudentIframeSrc = null;
 
@@ -1647,11 +1648,15 @@ function($, str, ModalFactory, EyeTracking) {
         enableAudioTracks(localMediaStream);
         var hasAudio = mediaStreamHasLiveAudio(localMediaStream);
         var needAudio = ASK_AUDIO;
-        if (isMissingMediaReportDeferred(needAudio, hasAudio)) {
+        if (hasVideo && (!needAudio || hasAudio)) {
+            publisherReconnectGraceUntil = 0;
+            clearMediaDisabledAlertState();
             return false;
         }
-        if (hasVideo && (!needAudio || hasAudio)) {
-            clearMediaDisabledAlertState();
+        if (Date.now() < publisherReconnectGraceUntil) {
+            return false;
+        }
+        if (isMissingMediaReportDeferred(needAudio, hasAudio)) {
             return false;
         }
         var alertCopy = getMissingMediaAlertCopy(needAudio, hasVideo, hasAudio);
@@ -1761,6 +1766,8 @@ function($, str, ModalFactory, EyeTracking) {
         }
         proctorCaptureInFlight = false;
         lastMediaDisabledAlertAt = 0;
+        liveIframeImageSeen = false;
+        lastLiveIframeImageAt = 0;
         liveStudentIframeReady = false;
         onlineWebcamSetupPromise = null;
         userAudioHookStarted = false;
@@ -2096,7 +2103,7 @@ function($, str, ModalFactory, EyeTracking) {
             if (!src || src.indexOf('about:blank') !== -1) {
                 return;
             }
-            postStudentIframeInit(frame.contentWindow, liveUseParentMedia);
+            postStudentIframeInit(frame.contentWindow, liveUseParentMedia && !isAndroidPhone());
         });
     }
 
@@ -2124,11 +2131,26 @@ function($, str, ModalFactory, EyeTracking) {
         }
         frame.setAttribute('allow', 'camera; microphone; autoplay; fullscreen');
         bindStudentPublisherLoad(frame);
-        var current = frame.getAttribute('src') || '';
-        if (current !== url) {
-            frame.src = url;
-        }
         pausedStudentIframeSrc = null;
+        // Android will not start the camera in an iframe that is display:none.
+        // Show the off-screen publisher first, then navigate after the lens
+        // released on submit is free. A parent getUserMedia here takes that lens
+        // and the teacher picture never starts.
+        hideStudentIframeFromStudent();
+        var assignSrc = function() {
+            if (!frame.isConnected) {
+                return;
+            }
+            var current = frame.getAttribute('src') || '';
+            if (current !== url) {
+                frame.src = url;
+            }
+        };
+        if (isAndroidPhone()) {
+            window.setTimeout(assignSrc, 700);
+        } else {
+            assignSrc();
+        }
     }
 
     /**
@@ -2245,16 +2267,31 @@ function($, str, ModalFactory, EyeTracking) {
         }
         hardMediaRevivePending = false;
         userAudioHookStarted = false;
+        // The publisher reloads after submit. "ready" arrives before the camera
+        // and mic are live, especially while a non-English page is still loading.
+        liveIframeImageSeen = false;
+        lastLiveIframeImageAt = 0;
+        publisherReconnectGraceUntil = Date.now() + 30000;
+        clearMediaDisabledAlertState();
         document.body.classList.remove('proctorlink-on-view');
         document.body.classList.remove('proctorlink-on-summary');
         if (!pausedStudentIframeSrc && attemptMediaResume && attemptMediaResume.liveIframeUrl) {
             pausedStudentIframeSrc = attemptMediaResume.liveIframeUrl;
+        }
+        // Android publishes from the student iframe. Opening the camera in this
+        // page as well leaves the teacher room with no video.
+        if (isAndroidPhone()) {
+            liveUseParentMedia = false;
         }
         // Summary removes the publisher. One fresh load republishes the teacher
         // room. Blanking that iframe again drops the video; snapshots do not use it.
         var publisherWasRemoved = !studentPublisherIsActive();
         restorePausedStudentPublisherIframe();
         hideStudentIframeFromStudent();
+        if (isAndroidPhone()) {
+            restartProctorIntervalCapture(true);
+            return;
+        }
         if (hasLive) {
             reattachLiveAttemptPreview(false);
             return;
@@ -5686,6 +5723,8 @@ function($, str, ModalFactory, EyeTracking) {
         state.iframeMissCount = 0;
         liveIframeImageSeen = true;
         lastLiveIframeImageAt = Date.now();
+        publisherReconnectGraceUntil = 0;
+        clearMediaDisabledAlertState();
         if (ismobiledevice() && document.visibilityState === 'hidden') {
             return;
         }
@@ -5702,6 +5741,13 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
         var data = event.data;
+        if (data.type === 'camera_ready' || data.type === 'video_ready') {
+            liveIframeImageSeen = true;
+            lastLiveIframeImageAt = Date.now();
+            publisherReconnectGraceUntil = 0;
+            clearMediaDisabledAlertState();
+            return;
+        }
         if (data.type === 'ready') {
             onLiveStudentIframeReady(state);
             return;
@@ -5781,9 +5827,10 @@ function($, str, ModalFactory, EyeTracking) {
         }
         var pollWin = getActiveStudentIframeWindow();
         if (state.iframeReady && (!USE_AUDIO || mobileAudioPermissionSettled)) {
-            var assumeVideo = liveIframeImageSeen ?
-                ((Date.now() - lastLiveIframeImageAt) < (proctorTimeIntervalMs * 2)) :
-                (state.iframeMissCount < 1);
+            // "ready" is sent before the camera starts. Do not treat that as a
+            // live stream, or a slow non-English reload looks like a disabled device.
+            var assumeVideo = liveIframeImageSeen &&
+                ((Date.now() - lastLiveIframeImageAt) < (proctorTimeIntervalMs * 2));
             reportMissingMediaIfNeeded(state.cmid, state.attemptid, state.mainimage, {
                 assumeVideo: assumeVideo
             });
@@ -5882,7 +5929,8 @@ function($, str, ModalFactory, EyeTracking) {
             name: args.userfullname,
             examId: args.quizid,
             attemptid: args.attemptid,
-            room: args.room
+            room: args.room,
+            parentOrigin: window.location.origin
         });
         var iframeUrl = `${baseUrl}?${params.toString()}`;
         var useParentLiveStream = !ismobiledevice() || isIosPhone() ||
