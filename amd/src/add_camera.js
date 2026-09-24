@@ -1411,6 +1411,13 @@ function($, str, ModalFactory, EyeTracking) {
             )) {
                 return true;
             }
+            var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+            if (iframe && iframe.contentWindow) {
+                var iframePath = iframe.contentWindow.location.pathname || '';
+                if (isSummaryPath(iframePath) || isViewPath(iframePath) || isReviewPath(iframePath)) {
+                    return true;
+                }
+            }
         } catch (e) {
             // Ignore.
         }
@@ -1665,11 +1672,21 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
-     * Hide the student webcam immediately. Inline display:block !important
-     * otherwise beats the summary-page CSS hide rule.
+     * Hide the webcam on the summary page without releasing the camera.
+     * display:none here makes the popup picture late when the student returns.
      *
      * @return {void}
      */
+    function hideSecurePopupPreviewKeepStream() {
+        document.body.classList.add('proctorlink-on-summary');
+        document.querySelectorAll(
+            'video.quizaccess_quizproctoring-video, video#video, .proctorlink-video-wrap'
+        ).forEach(function(el) {
+            el.style.setProperty('opacity', '0', 'important');
+            el.style.setProperty('visibility', 'hidden', 'important');
+        });
+    }
+
     function hideAttemptVideoUi() {
         document.body.classList.remove('quizproctoring-show-video');
         document.querySelectorAll(
@@ -1711,6 +1728,13 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {void}
      */
     function syncAttemptVideoForIframePath(pathname) {
+        if (isSummaryPath(pathname) && isQuizSecurityPopup() &&
+                (mediaStreamHasLiveVideo(localMediaStream) || studentPublisherIsActive())) {
+            // Keep the popup stream running. Stopping it makes the picture late
+            // when the student comes back from the summary page.
+            hideSecurePopupPreviewKeepStream();
+            return;
+        }
         if (isSummaryPath(pathname) || isViewPath(pathname) || isReviewPath(pathname)) {
             hideAttemptVideoUi();
             stopParentCameraKeepShell({isView: isViewPath(pathname) || isReviewPath(pathname)});
@@ -2261,6 +2285,14 @@ function($, str, ModalFactory, EyeTracking) {
         // Next/Previous only changes the question. On some phones the local
         // track looks idle, and opening the camera again reloads the teacher stream.
         // Submit / Return to attempt must still bring the stream back.
+        if (isQuizSecurityPopup() &&
+                (mediaStreamHasLiveVideo(localMediaStream) || studentPublisherIsActive())) {
+            document.body.classList.remove('proctorlink-on-summary');
+            document.body.classList.remove('proctorlink-on-view');
+            revealAttemptVideoAfterReturn();
+            keepLivePreviewPlayingIfNeeded();
+            return;
+        }
         if (!returning && (hasLive || studentPublisherIsActive())) {
             keepLivePreviewPlayingIfNeeded();
             return;
@@ -2288,12 +2320,14 @@ function($, str, ModalFactory, EyeTracking) {
         var publisherWasRemoved = !studentPublisherIsActive();
         restorePausedStudentPublisherIframe();
         hideStudentIframeFromStudent();
+        revealAttemptVideoAfterReturn();
         if (isAndroidPhone()) {
             restartProctorIntervalCapture(true);
             return;
         }
         if (hasLive) {
             reattachLiveAttemptPreview(false);
+            revealAttemptVideoAfterReturn();
             return;
         }
         if (hardRevive && !publisherWasRemoved) {
@@ -2304,6 +2338,29 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
         restartProctorIntervalCapture(true);
+    }
+
+    /**
+     * Summary hides the webcam with display:none. In the browser-security popup
+     * the quiz iframe then covers that spot, so the picture stays hidden on return.
+     *
+     * @return {void}
+     */
+    function revealAttemptVideoAfterReturn() {
+        var enable = attemptMediaResume ? attemptMediaResume.enableStudentVideo : 1;
+        var videoEl = getAttemptVideoElement();
+        if (!videoEl && attemptMediaResume) {
+            videoEl = appendAttemptVideo(enable);
+        }
+        if (!videoEl) {
+            return;
+        }
+        applyAttemptVideoVisibility(videoEl, enable);
+        var wrap = videoEl.parentElement &&
+            videoEl.parentElement.classList.contains('proctorlink-video-wrap') ?
+            videoEl.parentElement : videoEl;
+        wrap.style.setProperty('z-index', '10000001', 'important');
+        videoEl.style.setProperty('z-index', '10000001', 'important');
     }
 
     /**
@@ -5077,7 +5134,9 @@ function($, str, ModalFactory, EyeTracking) {
         if (!container) {
             return;
         }
-        var hidePreview = typeof ismobiledevice === 'function' && ismobiledevice();
+        // display:none stops the popup stream. Keep a real box, same as phones.
+        var hidePreview = (typeof ismobiledevice === 'function' && ismobiledevice()) ||
+            isQuizSecurityPopup();
         if (hidePreview) {
             container.classList.add('quizproctoring-video-offscreen');
             container.setAttribute('aria-hidden', 'true');
@@ -5315,7 +5374,8 @@ function($, str, ModalFactory, EyeTracking) {
      */
     function uploadLiveIframeProctoringImage(camera, imageData) {
         if (!camera || !camera.canvas || !imageData ||
-                proctorCaptureInFlight || quizTerminationInProgress) {
+                proctorCaptureInFlight || quizTerminationInProgress ||
+                shouldSuppressMediaAlerts()) {
             return;
         }
         if (shouldSkipProctorIntervalCapture()) {
@@ -5368,6 +5428,9 @@ function($, str, ModalFactory, EyeTracking) {
                 },
                 success: function(response) {
                     response = parseProctoringAjaxResponse(response);
+                    if (shouldSuppressMediaAlerts()) {
+                        return;
+                    }
                     if (response && response.errorcode) {
                         if (response.errorcode === 'domainblocked') {
                             showPluginErrorPopup(response);
@@ -6109,7 +6172,8 @@ function($, str, ModalFactory, EyeTracking) {
                     return quizTerminationInProgress;
                 },
                 shouldSkipFrame: function() {
-                    return ismobiledevice() && document.visibilityState === 'hidden';
+                    return shouldSuppressMediaAlerts() ||
+                        (ismobiledevice() && document.visibilityState === 'hidden');
                 },
             });
             EyeTracking.initFromQuizSettings(enableeyecheckreal, detectionval);
@@ -8000,6 +8064,9 @@ function handleRealtimeDetectionResponse(response, cmid, attemptid, face) {
  * @return {void}
  */
 function realtimeDetection(cmid, attemptid, mainimage, face, data) {
+    if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+        return;
+    }
     var requestData = {
         cmid: cmid,
         attemptid: attemptid,
