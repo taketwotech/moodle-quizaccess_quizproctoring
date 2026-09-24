@@ -225,6 +225,13 @@ try {
         window.open = function(url, name, specs) {
             var urlStr = url ? String(url) : '';
             if (isQuizAttemptPopupUrl(urlStr)) {
+                try {
+                    if (typeof window.__proctorlinkReleaseCamera === 'function') {
+                        window.__proctorlinkReleaseCamera();
+                    }
+                } catch (releaseErr) {
+                    // Ignore.
+                }
                 var existing = getExistingQuizPopup();
                 if (existing) {
                     focusQuizPopup(existing);
@@ -884,7 +891,20 @@ function($, str, ModalFactory, EyeTracking) {
                     document.getElementById('canvas');
                 camera.preflightStarted = true;
                 camera.preflightStartPending = false;
-                camera.startcamera();
+                whenSecurePopupLayoutReady().then(function() {
+                    if (camera.preflightCancelled) {
+                        return;
+                    }
+                    camera.startcamera();
+                }).catch(function() {
+                    return null;
+                });
+                bindSecurePopupCameraGesture(function() {
+                    if (camera.preflightCancelled || mediaStreamHasLiveVideo(localMediaStream)) {
+                        return;
+                    }
+                    camera.startcamera();
+                });
                 return;
             }
             tries += 1;
@@ -1083,6 +1103,84 @@ function($, str, ModalFactory, EyeTracking) {
         }
         return new Promise(function(resolve) {
             window.setTimeout(resolve, wait);
+        });
+    }
+
+    /**
+     * The teacher room only receives a picture after the student publisher
+     * calls enableCameraAndMicrophone. If this page opens the camera first,
+     * that call fails and the room stays empty.
+     *
+     * @param {number} [timeoutMs]
+     * @return {Promise<void>}
+     */
+    function waitForPublisherCamera(timeoutMs) {
+        var limit = timeoutMs || 4000;
+        if (liveIframeImageSeen) {
+            return Promise.resolve();
+        }
+        return new Promise(function(resolve) {
+            var start = Date.now();
+            var timer = window.setInterval(function() {
+                if (liveIframeImageSeen || (Date.now() - start) >= limit) {
+                    window.clearInterval(timer);
+                    resolve();
+                }
+            }, 200);
+        });
+    }
+
+    /**
+     * Moodle's fullscreen popup calls resizeTo() while the new window is still
+     * 0×0. getUserMedia during that window fails on Android and is not retried.
+     *
+     * @return {Promise<void>}
+     */
+    function whenSecurePopupLayoutReady() {
+        if (!isQuizSecurityPopup()) {
+            return Promise.resolve();
+        }
+        var usable = function() {
+            return window.innerWidth > 80 && window.innerHeight > 80;
+        };
+        if (usable()) {
+            return Promise.resolve();
+        }
+        return new Promise(function(resolve) {
+            var left = 30;
+            var timer = window.setInterval(function() {
+                left -= 1;
+                if (usable() || left <= 0) {
+                    window.clearInterval(timer);
+                    resolve();
+                }
+            }, 100);
+        });
+    }
+
+    /**
+     * The fullscreen popup has no user gesture after it opens. A failed
+     * getUserMedia must run again from the first tap, still on the front lens.
+     *
+     * @param {function(): void} startFn
+     * @return {void}
+     */
+    function bindSecurePopupCameraGesture(startFn) {
+        if (window.__proctorlinkPopupCamGesture || typeof startFn !== 'function') {
+            return;
+        }
+        if (!isQuizSecurityPopup() || !isPhoneCameraDevice()) {
+            return;
+        }
+        window.__proctorlinkPopupCamGesture = true;
+        var retry = function() {
+            if (mediaStreamHasLiveVideo(localMediaStream) || mediaAcquireInProgress) {
+                return;
+            }
+            startFn();
+        };
+        ['touchstart', 'pointerdown', 'click'].forEach(function(evt) {
+            document.addEventListener(evt, retry, {capture: true, passive: true});
         });
     }
 
@@ -3981,11 +4079,7 @@ function($, str, ModalFactory, EyeTracking) {
         if (cameraLabelLooksFront(info.label)) {
             return true;
         }
-        if (cameraLabelLooksRear(info.label)) {
-            return false;
-        }
-        var stored = getStoredFrontCameraId();
-        return Boolean(stored && info.deviceId && stored === info.deviceId);
+        return false;
     }
 
     /**
@@ -4094,15 +4188,11 @@ function($, str, ModalFactory, EyeTracking) {
             return Promise.reject(new Error('Front camera unavailable'));
         }
         return openCameraWithConstraints(audio, {deviceId: {exact: ids[index]}}).then(function(stream) {
-            if (streamIsRearCamera(stream)) {
+            if (!streamIsFrontCamera(stream) || streamIsRearCamera(stream)) {
                 stopMediaStream(stream);
                 return tryPhoneCameraDeviceIds(ids, audio, index + 1);
             }
             rememberFrontCameraFromStream(stream);
-            var info = getPhoneVideoTrackInfo(stream);
-            if (info && info.deviceId) {
-                storeFrontCameraId(info.deviceId);
-            }
             return stream;
         }).catch(function(err) {
             if (isFatalGetUserMediaError(err)) {
@@ -4179,11 +4269,11 @@ function($, str, ModalFactory, EyeTracking) {
         }
         var stored = getStoredFrontCameraId();
         var attempts = [];
+        attempts.push({facingMode: {exact: 'user'}});
+        attempts.push({facingMode: 'user'});
         if (stored) {
             attempts.push({deviceId: {exact: stored}});
         }
-        attempts.push({facingMode: {exact: 'user'}});
-        attempts.push({facingMode: 'user'});
         var tryConstraint = function(index) {
             if (index >= attempts.length) {
                 return listVideoInputDevices().then(function(videos) {
@@ -4195,6 +4285,17 @@ function($, str, ModalFactory, EyeTracking) {
                 });
             }
             return openCameraWithConstraints(audio, attempts[index]).then(function(stream) {
+                var askedForUser = Boolean(attempts[index] && attempts[index].facingMode);
+                if (askedForUser && !streamIsRearCamera(stream)) {
+                    if (streamIsFrontCamera(stream)) {
+                        rememberFrontCameraFromStream(stream);
+                    }
+                    return stream;
+                }
+                if (streamIsRearCamera(stream)) {
+                    stopMediaStream(stream);
+                    return tryConstraint(index + 1);
+                }
                 return switchPhoneStreamToFrontCamera(stream, audio);
             }).catch(function(err) {
                 if (isFatalGetUserMediaError(err)) {
@@ -4320,8 +4421,7 @@ function($, str, ModalFactory, EyeTracking) {
             const attempts = [
                 {video: {facingMode: {ideal: 'user'}}, audio: audio},
                 {video: {facingMode: 'user'}, audio: audio},
-                {video: {facingMode: {exact: 'user'}}, audio: audio},
-                {video: true, audio: audio}
+                {video: {facingMode: {exact: 'user'}}, audio: audio}
             ];
             const tryNext = function(index) {
                 if (index >= attempts.length) {
@@ -5977,8 +6077,7 @@ function($, str, ModalFactory, EyeTracking) {
             state.iframeReady = false;
         }
         var iframeWin = getActiveStudentIframeWindow();
-        var preferLocal = state.useParentLiveStream || liveUseParentMedia ||
-            mediaStreamHasLiveVideo(localMediaStream);
+        var preferLocal = mediaStreamHasLiveVideo(localMediaStream);
         if (preferLocal) {
             if (state.camera) {
                 scheduleLocalProctorImageCapture(state.camera, state.setinterval, function() {
@@ -6033,14 +6132,15 @@ function($, str, ModalFactory, EyeTracking) {
                 'allow': 'camera; microphone; autoplay; fullscreen',
             })
             .on('load', function() {
-                postStudentIframeInit(iframe[0].contentWindow, useParentLiveStream);
+                postStudentIframeInit(iframe[0].contentWindow, useParentLiveStream && !isAndroidPhone());
             });
-        if (!useParentLiveStream) {
-            iframe.attr('src', iframeUrl);
-        }
         iframeContainer.append(iframe);
         $('body').append(iframeContainer);
+        // Off-screen but display:block before navigation, or phones never
+        // start the publisher. The src is set now, before this page calls
+        // getUserMedia, so the teacher room gets the camera on the first try.
         hideStudentIframeFromStudent();
+        iframe.attr('src', iframeUrl);
         appendAttemptVideo(args.enablestudentvideo);
         $('<canvas>').attr({
             id: 'canvas',
@@ -6058,9 +6158,22 @@ function($, str, ModalFactory, EyeTracking) {
             attemptMediaResume.camera = camera;
         }
         if (useParentLiveStream) {
-            startOnlineProctoringWebcam(
-                args.cmid, args.attemptid, args.mainimage, ASK_AUDIO, Number(args.enablerecordaudio)
-            ).then(function(stream) {
+            whenSecurePopupLayoutReady().then(function() {
+                return waitForPublisherCamera(4000);
+            }).then(function() {
+                if (liveIframeImageSeen) {
+                    // The student frame already published. Opening the camera
+                    // here takes that lens and the teacher room goes blank.
+                    liveUseParentMedia = false;
+                    if (typeof liveProctorPollingResume === 'function') {
+                        liveProctorPollingResume(true);
+                    }
+                    return null;
+                }
+                return startOnlineProctoringWebcam(
+                    args.cmid, args.attemptid, args.mainimage, ASK_AUDIO, Number(args.enablerecordaudio)
+                );
+            }).then(function(stream) {
                 if (stream && !iframe.attr('src')) {
                     iframe.attr('src', iframeUrl);
                 }
@@ -6340,8 +6453,12 @@ function($, str, ModalFactory, EyeTracking) {
                     navigator.mozGetUserMedia ||
                     navigator.msGetUserMedia
                 );
+                bindMobileAudioGestureRetry(attemptid, enablerecordaudio, cmid, mainimage);
                 beginMediaAcquire(cmid, attemptid, mainimage, USE_AUDIO);
-                void preparePopupCameraAccess()
+                void whenSecurePopupLayoutReady()
+                .then(function() {
+                    return preparePopupCameraAccess();
+                })
                 .then(function() {
                     return requestPreferredUserMediaWithRetry(ASK_AUDIO, false);
                 })
