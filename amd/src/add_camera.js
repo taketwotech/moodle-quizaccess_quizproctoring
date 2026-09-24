@@ -1679,6 +1679,9 @@ function($, str, ModalFactory, EyeTracking) {
      */
     function hideSecurePopupPreviewKeepStream() {
         document.body.classList.add('proctorlink-on-summary');
+        // Drop the teacher tile now. Waiting for the summary page leaves the
+        // live room up until the connection times out.
+        disconnectLivePublisherNow();
         document.querySelectorAll(
             'video.quizaccess_quizproctoring-video, video#video, .proctorlink-video-wrap'
         ).forEach(function(el) {
@@ -1701,7 +1704,12 @@ function($, str, ModalFactory, EyeTracking) {
         });
         var studentContainer = document.querySelector('.student-iframe-container');
         if (studentContainer) {
-            studentContainer.style.setProperty('display', 'none', 'important');
+            var studentFrame = studentContainer.querySelector('iframe');
+            var frameSrc = studentFrame ? (studentFrame.getAttribute('src') || '') : '';
+            // display:none freezes the frame before it can leave the teacher room.
+            if (!studentFrame || frameSrc.indexOf('about:blank') === -1) {
+                studentContainer.style.setProperty('display', 'none', 'important');
+            }
         }
     }
 
@@ -1755,6 +1763,9 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {Promise}
      */
     function stopParentCameraKeepShell(options) {
+        // Unload the publisher before audio flush. Otherwise the teacher
+        // still sees the student until this promise finishes.
+        disconnectLivePublisherNow();
         hideAttemptVideoUi();
         if (window.__proctorlinkCameraStopping) {
             return window.__proctorlinkCameraStopping;
@@ -2132,6 +2143,31 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Leave the teacher room immediately. The student page disconnects when
+     * this frame unloads; removing the node first only times the room out.
+     *
+     * @return {void}
+     */
+    function disconnectLivePublisherNow() {
+        var iframeEl = document.querySelector('.student-iframe-container iframe');
+        if (!iframeEl) {
+            return;
+        }
+        var src = iframeEl.getAttribute('src') || '';
+        if (!src || src.indexOf('about:blank') !== -1) {
+            return;
+        }
+        if (!pausedStudentIframeSrc) {
+            pausedStudentIframeSrc = src;
+        }
+        try {
+            iframeEl.src = 'about:blank';
+        } catch (e) {
+            // Ignore.
+        }
+    }
+
+    /**
      * Restore the teacher publisher iframe after summary/view paused it.
      *
      * @return {void}
@@ -2286,6 +2322,9 @@ function($, str, ModalFactory, EyeTracking) {
         // track looks idle, and opening the camera again reloads the teacher stream.
         // Submit / Return to attempt must still bring the stream back.
         if (isQuizSecurityPopup() &&
+                !pausedStudentIframeSrc &&
+                !document.body.classList.contains('proctorlink-on-summary') &&
+                !document.body.classList.contains('proctorlink-on-view') &&
                 (mediaStreamHasLiveVideo(localMediaStream) || studentPublisherIsActive())) {
             document.body.classList.remove('proctorlink-on-summary');
             document.body.classList.remove('proctorlink-on-view');
@@ -3306,6 +3345,9 @@ function($, str, ModalFactory, EyeTracking) {
                         try {
                             var linkUrl = new URL(href, win.location.href);
                             if (isAttemptOrSummaryPath(linkUrl.pathname)) {
+                                if (isSummaryPath(linkUrl.pathname) || isViewPath(linkUrl.pathname)) {
+                                    disconnectLivePublisherNow();
+                                }
                                 showQuizIframeLoading(true);
                                 return;
                             }
@@ -3359,6 +3401,9 @@ function($, str, ModalFactory, EyeTracking) {
                         }
                         if (/\/mod\/quiz\/(?:attempt|summary|processattempt)\.php$/i.test(actionPath) ||
                                 isAttemptOrSummaryPath(path)) {
+                            if (isSummaryPath(actionPath)) {
+                                disconnectLivePublisherNow();
+                            }
                             if (form && form.closest &&
                                     form.closest('.modal, [data-region="modal-container"], .moodle-dialogue')) {
                                 showQuizIframeLoading(true);
