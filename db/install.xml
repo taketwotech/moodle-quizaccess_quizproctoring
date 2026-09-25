@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/quiz/accessrule/quizproctoring/db" VERSION="2026090500" COMMENT="XMLDB file for Moodle mod/quiz/accessrule/quizproctoring"
+<XMLDB PATH="mod/quiz/accessrule/quizproctoring/db" VERSION="2026092505" COMMENT="XMLDB file for Moodle mod/quiz/accessrule/quizproctoring"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../../../lib/xmldb/xmldb.xsd"
 >
@@ -31,7 +31,7 @@
         <INDEX NAME="quizid-enableproctoring" UNIQUE="true" FIELDS="quizid, enableproctoring"/>
       </INDEXES>
     </TABLE>
-    <TABLE NAME="quizaccess_proctor_data" COMMENT="This table contains user and quiz information">
+    <TABLE NAME="quizaccess_quizproctoring_data" COMMENT="This table contains user and quiz information">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="userid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -56,7 +56,7 @@
         <INDEX NAME="quizid-userid-deleted" UNIQUE="false" FIELDS="quizid, userid, deleted"/>
       </INDEXES>
     </TABLE>
-    <TABLE NAME="quizaccess_main_proctor" COMMENT="Default comment for the table, please edit me">
+    <TABLE NAME="quizaccess_quizproctoring_main" COMMENT="Default comment for the table, please edit me">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="userid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -86,7 +86,7 @@
         <INDEX NAME="quizid-userid-deleted" UNIQUE="false" FIELDS="quizid, userid, deleted"/>
       </INDEXES>
     </TABLE>
-    <TABLE NAME="quizaccess_proctor_audio" COMMENT="Default comment for the table, please edit me">
+    <TABLE NAME="quizaccess_quizproctoring_audio" COMMENT="Default comment for the table, please edit me">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="userid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
@@ -104,7 +104,7 @@
         <INDEX NAME="attemptid-deleted" UNIQUE="false" FIELDS="attemptid, deleted"/>
       </INDEXES>
     </TABLE>
-    <TABLE NAME="quizaccess_proctor_alert" COMMENT="Default comment for the table, please edit me">
+    <TABLE NAME="quizaccess_quizproctoring_alert" COMMENT="Default comment for the table, please edit me">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
         <FIELD NAME="userid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>

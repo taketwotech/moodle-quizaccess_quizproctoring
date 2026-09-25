@@ -912,5 +912,25 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026090501, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026092505) {
+        // Rename tables so they use the quizaccess_quizproctoring prefix required by Moodle.
+        $tablerenames = [
+            'quizaccess_proctor_data' => 'quizaccess_quizproctoring_data',
+            'quizaccess_main_proctor' => 'quizaccess_quizproctoring_main',
+            'quizaccess_proctor_audio' => 'quizaccess_quizproctoring_audio',
+            'quizaccess_proctor_alert' => 'quizaccess_quizproctoring_alert',
+        ];
+
+        foreach ($tablerenames as $oldname => $newname) {
+            $oldtable = new xmldb_table($oldname);
+            $newtable = new xmldb_table($newname);
+            if ($dbman->table_exists($oldtable) && !$dbman->table_exists($newtable)) {
+                $dbman->rename_table($oldtable, $newname);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026092505, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

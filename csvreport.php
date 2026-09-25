@@ -80,10 +80,10 @@ $sql = "SELECT
     'nofacedetected', 'nocameradetected', 'nocameradisabled', 'eyesnotopened',
     'facesnotmatched') THEN 1 END) AS totalwarnings
 FROM {user} u
-JOIN {quizaccess_main_proctor} mp
+JOIN {quizaccess_quizproctoring_main} mp
     ON mp.userid = u.id AND mp.quizid = :quizid1 AND mp.deleted = 0
 $groupjoin
-LEFT JOIN {quizaccess_proctor_data} p
+LEFT JOIN {quizaccess_quizproctoring_data} p
     ON p.userid = u.id AND p.quizid = :quizid2 AND p.deleted = 0 AND mp.attemptid = p.attemptid
 WHERE mp.userimg IS NOT NULL AND mp.userimg != ''  AND p.image_status != 'M'
 GROUP BY mp.attemptid, u.id, u.firstname, u.lastname, u.username, mp.deviceinfo

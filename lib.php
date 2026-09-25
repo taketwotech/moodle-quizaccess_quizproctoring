@@ -105,7 +105,7 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
     $quizid = (int)$quizid;
     $attemptid = (int)$attemptid;
 
-    $main = $DB->get_record('quizaccess_main_proctor', [
+    $main = $DB->get_record('quizaccess_quizproctoring_main', [
         'userid' => $userid,
         'quizid' => $quizid,
         'attemptid' => $attemptid,
@@ -121,7 +121,7 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
 
     // Identity photo is stored with attemptid=0 until the attempt page binds it.
     // Capture AJAX writes image_status=I; validate_preflight_check promotes it to M.
-    $main = $DB->get_record('quizaccess_main_proctor', [
+    $main = $DB->get_record('quizaccess_quizproctoring_main', [
         'userid' => $userid,
         'quizid' => $quizid,
         'attemptid' => 0,
@@ -129,7 +129,7 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
         'deleted' => 0,
     ]);
     if (!$main) {
-        $main = $DB->get_record('quizaccess_main_proctor', [
+        $main = $DB->get_record('quizaccess_quizproctoring_main', [
             'userid' => $userid,
             'quizid' => $quizid,
             'attemptid' => 0,
@@ -142,7 +142,7 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
     }
     if ($main) {
         $main->attemptid = $attemptid;
-        $DB->update_record('quizaccess_main_proctor', $main);
+        $DB->update_record('quizaccess_quizproctoring_main', $main);
         return $main;
     }
 
@@ -233,7 +233,7 @@ function quizaccess_quizproctoring_pluginfile(
     } else {
         $filepath = '/' . implode('/', $args) . '/';
     }
-    if (!$data = $DB->get_record("quizaccess_main_proctor", ['id' => $itemid]) && $filearea == 'identity') {
+    if (!$data = $DB->get_record("quizaccess_quizproctoring_main", ['id' => $itemid]) && $filearea == 'identity') {
         return false;
     }
 
@@ -295,14 +295,14 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $usergroup = $DB->get_field_sql($sql, ['groupingid' => $proctoringgrouping->id, 'userid' => $USER->id]);
     }
 
-    $proctoreddata = $DB->get_record('quizaccess_main_proctor', [
+    $proctoreddata = $DB->get_record('quizaccess_quizproctoring_main', [
         'userid' => $user->id,
         'quizid' => $quizid,
         'image_status' => 'M',
         'attemptid' => 0,
     ]);
     if (!$proctoreddata) {
-        $proctoreddata = $DB->get_record('quizaccess_main_proctor', [
+        $proctoreddata = $DB->get_record('quizaccess_quizproctoring_main', [
             'userid' => $user->id,
             'quizid' => $quizid,
             'image_status' => 'I',
@@ -315,7 +315,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     if ($proctoreddata) {
         $proctoreddata->attemptid = $attemptid;
         $warningsleft = $quizaproctoring->warning_threshold;
-        $DB->update_record('quizaccess_main_proctor', $proctoreddata);
+        $DB->update_record('quizaccess_quizproctoring_main', $proctoreddata);
     } else {
         if (isset($quizaproctoring->warning_threshold) && $quizaproctoring->warning_threshold != 0) {
             $inparams = [
@@ -336,7 +336,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
                 'attemptid' => $attemptid,
                 'image_status' => 'A',
             ];
-            $sql = "SELECT * from {quizaccess_proctor_data} where userid = :userid AND
+            $sql = "SELECT * from {quizaccess_quizproctoring_data} where userid = :userid AND
             quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
             AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
             :param11,:param12)";
@@ -349,7 +349,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
 
     $detectionval = null;
     if ($attemptid) {
-        $attemptrecord = $DB->get_record('quizaccess_main_proctor', [
+        $attemptrecord = $DB->get_record('quizaccess_quizproctoring_main', [
             'userid' => $USER->id,
             'quizid' => $quizid,
             'attemptid' => $attemptid,
@@ -539,7 +539,7 @@ function quizproctoring_storeimage(
         if ($interval > 0) {
             $last = $DB->get_field_sql(
                 "SELECT MAX(timecreated)
-                   FROM {quizaccess_proctor_data}
+                   FROM {quizaccess_quizproctoring_data}
                   WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
                     AND deleted = 0 AND image_status <> 'M'
                     AND (status = '' OR status IS NULL OR status = :pending)",
@@ -592,7 +592,7 @@ function quizproctoring_storeimage(
     $record->timemodified = time();
     $record->aws_response = 'take2';
     $record->response = $response;
-    $id = $DB->insert_record('quizaccess_proctor_data', $record);
+    $id = $DB->insert_record('quizaccess_quizproctoring_data', $record);
 
     if ($data) {
         $base64string = preg_replace('/^data:image\/\w+;base64,/', '', $data);
@@ -633,7 +633,7 @@ function quizproctoring_storeimage(
                 'attemptid' => $attemptid,
                 'image_status' => 'A',
             ];
-            $sql = "SELECT * from {quizaccess_proctor_data} where userid = :userid AND
+            $sql = "SELECT * from {quizaccess_quizproctoring_data} where userid = :userid AND
             quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
             AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
             :param11,:param12)";
@@ -648,7 +648,7 @@ function quizproctoring_storeimage(
                 $autosubmitdata = quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
                 if ($autosubmitdata) {
                     $autosubmitdata->isautosubmit = 1;
-                    $DB->update_record('quizaccess_main_proctor', $autosubmitdata);
+                    $DB->update_record('quizaccess_quizproctoring_main', $autosubmitdata);
                 }
                 echo json_encode([
                     'status' => 'true',
@@ -754,7 +754,7 @@ function quizaccess_quizproctoring_schedule_warning_email(
 
     // Only one warning email per user/quiz/attempt. Check and claim before queueing
     // so duplicate AJAX calls (e.g. double visibility events) do not queue multiple tasks.
-    $mainproctor = $DB->get_record('quizaccess_main_proctor', [
+    $mainproctor = $DB->get_record('quizaccess_quizproctoring_main', [
         'userid' => (int)$userid,
         'quizid' => (int)$quizid,
         'attemptid' => (int)$attemptid,
@@ -767,7 +767,7 @@ function quizaccess_quizproctoring_schedule_warning_email(
     // Claim this attempt so a concurrent request will not queue a second task.
     if ($mainproctor) {
         $mainproctor->warningemailtriggered = 1;
-        $DB->update_record('quizaccess_main_proctor', $mainproctor);
+        $DB->update_record('quizaccess_quizproctoring_main', $mainproctor);
     }
 
     $task = new \quizaccess_quizproctoring\task\warning_email_task();
@@ -816,7 +816,7 @@ function quizproctoring_storemainimage(
     if ($mainimage) {
         if (
             $qpd = $DB->get_record(
-                'quizaccess_main_proctor',
+                'quizaccess_quizproctoring_main',
                 [
                     'userid' => $USER->id,
                     'quizid' => $quizid,
@@ -825,11 +825,11 @@ function quizproctoring_storemainimage(
                 ]
             )
         ) {
-            $DB->delete_records('quizaccess_main_proctor', ['id' => $qpd->id]);
+            $DB->delete_records('quizaccess_quizproctoring_main', ['id' => $qpd->id]);
         }
         if (
             $qpd = $DB->get_record(
-                'quizaccess_main_proctor',
+                'quizaccess_quizproctoring_main',
                 [
                     'userid' => $USER->id,
                     'quizid' => $quizid,
@@ -838,7 +838,7 @@ function quizproctoring_storemainimage(
                 ]
             )
         ) {
-            $DB->delete_records('quizaccess_main_proctor', ['id' => $qpd->id]);
+            $DB->delete_records('quizaccess_quizproctoring_main', ['id' => $qpd->id]);
         }
         $globaleyepref = get_user_preferences('eye_detection_global', null, $USER->id);
         $eyedetectionvalue = ($globaleyepref !== null) ? $globaleyepref : 1;
@@ -866,7 +866,7 @@ function quizproctoring_storemainimage(
     if (!empty($deviceinfo)) {
         $record->deviceinfo = $deviceinfo;
     }
-    $id = $DB->insert_record('quizaccess_main_proctor', $record);
+    $id = $DB->insert_record('quizaccess_quizproctoring_main', $record);
 
     if ($data) {
         $base64string = preg_replace('/^data:image\/\w+;base64,/', '', $data);
@@ -923,10 +923,10 @@ function quizaccess_quizproctoring_count_pending_images($quizid, $userid = null,
     }
     return (int) $DB->get_field_sql(
         "SELECT (
-            SELECT COUNT(1) FROM {quizaccess_proctor_data}
+            SELECT COUNT(1) FROM {quizaccess_quizproctoring_data}
             WHERE quizid = :quizid AND status = :status AND deleted = :deleted $extra1
         ) + (
-            SELECT COUNT(1) FROM {quizaccess_main_proctor}
+            SELECT COUNT(1) FROM {quizaccess_quizproctoring_main}
             WHERE quizid = :quizid2 AND status = :status2 AND deleted = :deleted2 $extra2
         )",
         $params
@@ -936,11 +936,11 @@ function quizaccess_quizproctoring_count_pending_images($quizid, $userid = null,
 /**
  * Reprocess a single pending image record through the face detection API.
  *
- * @param stdClass $record Image record from quizaccess_proctor_data or quizaccess_main_proctor
+ * @param stdClass $record Image record from quizaccess_quizproctoring_data or quizaccess_quizproctoring_main
  * @param string $tablename Database table name for the record
  * @return array Result with keys status (processed|pending|failed) and recordid
  */
-function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizaccess_proctor_data') {
+function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizaccess_quizproctoring_data') {
     global $DB, $CFG;
 
     if (empty($record->userimg)) {
@@ -961,7 +961,7 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
     $data1 = base64_encode($imagedata);
     $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $record->quizid]);
     $target = '';
-    $mainentry = $DB->get_record('quizaccess_main_proctor', [
+    $mainentry = $DB->get_record('quizaccess_quizproctoring_main', [
         'userid' => $record->userid,
         'quizid' => $record->quizid,
         'image_status' => 'M',
@@ -1054,7 +1054,7 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
         $params['attemptid'] = $attemptid;
     }
 
-    $processrecords = function(array $records, string $tablename = 'quizaccess_proctor_data')
+    $processrecords = function(array $records, string $tablename = 'quizaccess_quizproctoring_data')
             use (&$results, $starttime, $timebudget): bool {
         foreach ($records as $record) {
             $remainingtime = $timebudget - (microtime(true) - $starttime);
@@ -1073,7 +1073,7 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
     };
 
     $records = $DB->get_records_select(
-        'quizaccess_proctor_data',
+        'quizaccess_quizproctoring_data',
         $select,
         $params,
         'id ASC',
@@ -1088,7 +1088,7 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
     $remaininglimit = $limit - count($records);
     if ($remaininglimit > 0 && !$results['timedout']) {
         $mainrecords = $DB->get_records_select(
-            'quizaccess_main_proctor',
+            'quizaccess_quizproctoring_main',
             $select,
             $params,
             'id ASC',
@@ -1096,7 +1096,7 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
             0,
             $remaininglimit
         );
-        $processrecords($mainrecords, 'quizaccess_main_proctor');
+        $processrecords($mainrecords, 'quizaccess_quizproctoring_main');
     }
 
     return $results;
