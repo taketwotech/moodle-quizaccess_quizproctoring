@@ -300,6 +300,73 @@ function quizaccess_quizproctoring_webcam_statuses() {
 }
 
 /**
+ * Statuses that count towards the warning threshold for a quiz.
+ *
+ * A teacher can hold the threshold to tab switches, to webcam alerts, or keep
+ * both. Quizzes saved before this setting existed have both flags at 1, which is
+ * what they always did: every alert counted. Alerts that are not counted are
+ * still recorded and still warn the student; they simply never end the attempt.
+ *
+ * An empty list means nothing counts. The settings form refuses to save that
+ * while a threshold is set, so it can only arise from a hand-edited row.
+ *
+ * @param stdClass|false|null $settings Row from quizaccess_quizproctoring
+ * @return array Status strings
+ */
+function quizaccess_quizproctoring_counted_statuses($settings) {
+    $counttab = !isset($settings->warn_on_tabswitch) || !empty($settings->warn_on_tabswitch);
+    $countface = !isset($settings->warn_on_facetrack) || !empty($settings->warn_on_facetrack);
+
+    $statuses = [];
+    if ($counttab) {
+        $statuses[] = QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED;
+    }
+    if ($countface) {
+        // Head-turn alerts are read from the webcam as well, so they belong with
+        // the rest of the webcam group rather than on their own.
+        $statuses = array_merge(
+            $statuses,
+            quizaccess_quizproctoring_webcam_statuses(),
+            [
+                QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
+                QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
+            ]
+        );
+    }
+    return array_values(array_unique($statuses));
+}
+
+/**
+ * Count the alerts already stored for an attempt that reach the threshold.
+ *
+ * @param stdClass|false|null $settings Row from quizaccess_quizproctoring
+ * @param int $userid User id
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id
+ * @return int Number of counted alerts
+ */
+function quizaccess_quizproctoring_count_alerts($settings, $userid, $quizid, $attemptid) {
+    global $DB;
+
+    $counted = quizaccess_quizproctoring_counted_statuses($settings);
+    if (empty($counted)) {
+        return 0;
+    }
+
+    list($insql, $params) = $DB->get_in_or_equal($counted, SQL_PARAMS_NAMED, 'status');
+    $params += [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'image_status' => 'A',
+    ];
+    $sql = "SELECT COUNT(1) FROM {quizaccess_proctor_data}
+             WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+               AND image_status = :image_status AND status $insql";
+    return (int) $DB->count_records_sql($sql, $params);
+}
+
+/**
  * Quiz proctoring settings as they apply while an attempt runs.
  *
  * Screen sharing only uses neither the webcam nor the microphone, so everything
@@ -331,7 +398,9 @@ function quizaccess_quizproctoring_effective_settings($settings) {
         // Microphone.
         'enablerecordaudio',
         // Hidden in the quiz form, so a stored value must not still act.
-        'warning_threshold',
+        // warning_threshold stays: a tab switch is still a tab switch without a
+        // webcam, so the threshold and the alert types it counts work the same
+        // in both modes.
         'warning_email_threshold',
     ];
     foreach ($off as $field) {
@@ -468,30 +537,8 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $DB->update_record('quizaccess_main_proctor', $proctoreddata);
     } else {
         if (isset($quizaproctoring->warning_threshold) && $quizaproctoring->warning_threshold != 0) {
-            $inparams = [
-                'param1' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                'param2' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                'param3' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                'param4' => QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-                'param5' => QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
-                'param6' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
-                'param7' => QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
-                'param8' => QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
-                'param9' => QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
-                'param10' => QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
-                'param11' => QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
-                'param12' => QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
-                'userid' => $user->id,
-                'quizid' => $quizid,
-                'attemptid' => $attemptid,
-                'image_status' => 'A',
-            ];
-            $sql = "SELECT * from {quizaccess_proctor_data} where userid = :userid AND
-            quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
-            AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
-            :param11,:param12)";
-            $errorrecords = $DB->get_records_sql($sql, $inparams);
-            $warningsleft = $quizaproctoring->warning_threshold - count($errorrecords);
+            $warningsleft = $quizaproctoring->warning_threshold -
+                quizaccess_quizproctoring_count_alerts($quizaproctoring, $user->id, $quizid, $attemptid);
         }
     }
     $fullname = $user->id . '-' . $user->firstname . ' ' . $user->lastname;
@@ -545,7 +592,9 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $warningemailthreshold,
         " . (int)$quizaproctoring->storeallimages . ",
         " . (int)($quizaproctoring->enablescreenshare ?? 0) . ",
-        " . $screenshareonly . ");
+        " . $screenshareonly . ",
+        " . (int)($quizaproctoring->warn_on_tabswitch ?? 1) . ",
+        " . (int)($quizaproctoring->warn_on_facetrack ?? 1) . ");
     });
     M.util.js_complete();", true);
     $PAGE->requires->strings_for_js([
@@ -776,31 +825,18 @@ function quizproctoring_storeimage(
     if (!$mainimage && $status != '' && $status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
         $errorstring = '';
         if (isset($quizaccessquizproctoring->warning_threshold) && $quizaccessquizproctoring->warning_threshold != 0) {
-            $inparams = [
-                'param1' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                'param2' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                'param3' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                'param4' => QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-                'param5' => QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
-                'param6' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
-                'param7' => QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
-                'param8' => QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
-                'param9' => QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
-                'param10' => QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
-                'param11' => QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
-                'param12' => QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
-                'userid' => $USER->id,
-                'quizid' => $quizid,
-                'attemptid' => $attemptid,
-                'image_status' => 'A',
-            ];
-            $sql = "SELECT * from {quizaccess_proctor_data} where userid = :userid AND
-            quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
-            AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
-            :param11,:param12)";
-            $errorrecords = $DB->get_records_sql($sql, $inparams);
+            // Only the alert types the teacher chose to count. An alert outside
+            // them is still stored and still warns the student, but it never
+            // ends the attempt.
+            $countedalerts = quizaccess_quizproctoring_count_alerts(
+                $quizaccessquizproctoring,
+                $USER->id,
+                $quizid,
+                $attemptid
+            );
+            $counting = !empty(quizaccess_quizproctoring_counted_statuses($quizaccessquizproctoring));
 
-            if (count($errorrecords) >= $quizaccessquizproctoring->warning_threshold) {
+            if ($counting && $countedalerts >= $quizaccessquizproctoring->warning_threshold) {
                 // Submit quiz.
                 $attemptobj = quiz_attempt::create($attemptid);
                 if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
@@ -820,7 +856,7 @@ function quizproctoring_storeimage(
                 die();
             } else {
                 if ($status) {
-                    $left = $quizaccessquizproctoring->warning_threshold - count($errorrecords);
+                    $left = $quizaccessquizproctoring->warning_threshold - $countedalerts;
                     if ($COURSE->lang == 'fr' || $COURSE->lang == 'fr_ca') {
                         if ($left == 1) {
                             $left = $left . get_string('avertissement', 'quizaccess_quizproctoring');

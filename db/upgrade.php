@@ -849,7 +849,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
                 $signature = hash_hmac('sha256', $canonical, $key);
 
                 $curl = new \curl();
-                $url = 'https://api.proctorlink.com/create';
+                $url = 'https://app-dev.proctorlink.com/create';
                 $headers = [
                     'Content-Type: application/json',
                     'x-proctorlink-timestamp: ' . $timestamp,
@@ -980,6 +980,31 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         }
 
         upgrade_plugin_savepoint(true, 2026091600, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026092400) {
+        $table = new xmldb_table('quizaccess_quizproctoring');
+
+        // Which alerts count towards the warning threshold. Both default to 1,
+        // which is what every quiz did before this setting existed: every alert
+        // counted. An upgrade therefore changes no quiz's behaviour.
+        foreach (['warn_on_tabswitch', 'warn_on_facetrack'] as $name) {
+            $field = new xmldb_field(
+                $name,
+                XMLDB_TYPE_INTEGER,
+                '1',
+                null,
+                XMLDB_NOTNULL,
+                null,
+                '1',
+                $name === 'warn_on_tabswitch' ? 'screenshareonly' : 'warn_on_tabswitch'
+            );
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026092400, 'quizaccess', 'quizproctoring');
     }
 
     return true;

@@ -252,30 +252,12 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $warningsleft = isset($proctoringdata->warning_threshold) ? (int)$proctoringdata->warning_threshold : 0;
         // When continuing an in-progress attempt, subtract warnings already stored for it.
         if (!empty($attemptid) && $warningsleft > 0) {
-            $inparams = [
-                'param1' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                'param2' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                'param3' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                'param4' => QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-                'param5' => QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
-                'param6' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
-                'param7' => QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
-                'param8' => QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
-                'param9' => QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
-                'param10' => QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
-                'param11' => QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
-                'param12' => QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
-                'userid' => $USER->id,
-                'quizid' => $this->quiz->id,
-                'attemptid' => $attemptid,
-                'image_status' => 'A',
-            ];
-            $sql = "SELECT * from {quizaccess_proctor_data} where userid = :userid AND
-            quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
-            AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
-            :param11,:param12)";
-            $errorrecords = $DB->get_records_sql($sql, $inparams);
-            $warningsleft = max(0, $warningsleft - count($errorrecords));
+            $warningsleft = max(0, $warningsleft - quizaccess_quizproctoring_count_alerts(
+                $proctoringdata,
+                $USER->id,
+                $this->quiz->id,
+                $attemptid
+            ));
         }
         $warningemailthreshold = isset($proctoringdata->warning_email_threshold)
             ? (int)$proctoringdata->warning_email_threshold : 0;
@@ -331,6 +313,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 (int) $proctoringdata->storeallimages,
                 (int) ($proctoringdata->enablescreenshare ?? 0),
                 (int) ($proctoringdata->screenshareonly ?? 0),
+                (int) ($proctoringdata->warn_on_tabswitch ?? 1),
+                (int) ($proctoringdata->warn_on_facetrack ?? 1),
             ]
         );
         $PAGE->requires->strings_for_js(
@@ -802,6 +786,22 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->setDefault('warning_threshold', 0);
         $mform->hideIf('warning_threshold', 'enableproctoring', 'eq', '0');
 
+        // Which alerts count towards that threshold. Only meaningful once a
+        // threshold is set: with warnings unlimited nothing ever auto-submits,
+        // so there is nothing to choose between. Both default to on, which is
+        // how every quiz behaved before this setting existed.
+        foreach (['warn_on_tabswitch', 'warn_on_facetrack'] as $countsetting) {
+            $mform->addElement(
+                'advcheckbox',
+                $countsetting,
+                get_string($countsetting, 'quizaccess_quizproctoring')
+            );
+            $mform->addHelpButton($countsetting, $countsetting, 'quizaccess_quizproctoring');
+            $mform->setDefault($countsetting, 1);
+            $mform->hideIf($countsetting, 'enableproctoring', 'eq', '0');
+            $mform->hideIf($countsetting, 'warning_threshold', 'eq', 0);
+        }
+
         // Optional email trigger threshold when warnings are unlimited.
         $emailthresholds = [];
         $emailthresholds[0] = get_string('disabled', 'quizaccess_quizproctoring');
@@ -863,7 +863,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             'enablestudentvideo',
             'enablerecordaudio',
             'time_interval',
-            'warning_threshold',
+            // Not warning_threshold: tab switches still happen without a webcam,
+            // so the threshold and the alert types it counts apply in both modes.
             'warning_email_threshold',
             'warning_email_trigger_role',
             'proctoringvideo_link',
@@ -871,6 +872,37 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         foreach ($screenshareonlyhidden as $name) {
             $mform->hideIf($name, 'screenshareonly', 'eq', '1');
         }
+    }
+
+    /**
+     * Refuse a warning threshold that counts nothing.
+     *
+     * A threshold with neither alert type ticked can never be reached, so the
+     * attempt would never auto-submit while the form still claims a limit.
+     *
+     * @param array $errors Errors so far
+     * @param array $data Submitted form data
+     * @param array $files Submitted files
+     * @param mod_quiz_mod_form $quizform The quiz settings form
+     * @return array Errors
+     */
+    public static function validate_settings_form_fields(
+        array $errors,
+        array $data,
+        $files,
+        mod_quiz_mod_form $quizform
+    ) {
+        $threshold = isset($data['warning_threshold']) ? (int) $data['warning_threshold'] : 0;
+        if (
+            !empty($data['enableproctoring']) && $threshold !== 0 &&
+            empty($data['warn_on_tabswitch']) && empty($data['warn_on_facetrack'])
+        ) {
+            $errors['warn_on_tabswitch'] = get_string(
+                'warnalertsnoneselected',
+                'quizaccess_quizproctoring'
+            );
+        }
+        return $errors;
     }
 
     /**
@@ -895,6 +927,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->enableobjectdetect = 0;
             $record->enablescreenshare = 0;
             $record->screenshareonly = 0;
+            $record->warn_on_tabswitch = 1;
+            $record->warn_on_facetrack = 1;
             $record->storeallimages = 0;
             $record->time_interval = 0;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
@@ -920,6 +954,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->enablescreenshare = isset($quiz->enablescreenshare)
                 ? (int)$quiz->enablescreenshare : 0;
             $record->screenshareonly = ($record->enablescreenshare && !empty($quiz->screenshareonly)) ? 1 : 0;
+            // With warnings unlimited the choice is hidden and cannot auto-submit
+            // anything, so both are stored on: a teacher who later sets a
+            // threshold gets the old behaviour rather than a quiz that counts
+            // nothing.
+            $unlimited = empty($quiz->warning_threshold);
+            $record->warn_on_tabswitch = ($unlimited || !empty($quiz->warn_on_tabswitch)) ? 1 : 0;
+            $record->warn_on_facetrack = ($unlimited || !empty($quiz->warn_on_facetrack)) ? 1 : 0;
             $record->storeallimages = $quiz->storeallimages;
             $record->time_interval = $quiz->time_interval;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
@@ -975,6 +1016,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             'enableproctoring,enableteacherproctor,storeallimages,enableprofilematch,
             enablestudentvideo,time_interval,enableeyecheck,enableeyecheckreal,
             enableuploadidentity,enablerecordaudio,enableobjectdetect,enablescreenshare,screenshareonly,
+            warn_on_tabswitch,warn_on_facetrack,
             warning_threshold,warning_email_threshold,warning_email_trigger_role,
             proctoringvideo_link',
             'LEFT JOIN {quizaccess_quizproctoring} proctorlink ON proctorlink.quizid = quiz.id',

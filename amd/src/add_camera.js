@@ -448,6 +448,15 @@ try {
     }
 })();
 
+/**
+ * Which alert types count towards the warning threshold, from the quiz settings.
+ *
+ * File scope rather than module scope because the warning helpers below the
+ * module read it too. Both true until init() says otherwise, which is how a
+ * quiz saved before the setting existed behaves.
+ */
+var proctorlinkWarningCounts = {tabswitch: true, facetrack: true};
+
 define(['jquery', 'core/str', 'quizaccess_quizproctoring/modal', 'quizaccess_quizproctoring/eye_tracking'],
 function($, str, ModalFactory, EyeTracking) {
     var ModalEvents = ModalFactory.events;
@@ -943,7 +952,7 @@ function($, str, ModalFactory, EyeTracking) {
         $('.modal-backdrop').remove();
     }
 
-    var externalserver = 'https://stream.proctorlink.com';
+    var externalserver = 'https://dev-stream.proctorlink.com';
     var localMediaStream = null;
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
@@ -5749,9 +5758,11 @@ function($, str, ModalFactory, EyeTracking) {
                             showPluginErrorPopup(response);
                             return;
                         }
-                        var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
-                        var leftwarnings = Math.max(warningsl - 1, 0);
-                        localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
+                        if (proctorlinkWarningCounts.facetrack) {
+                            var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
+                            var leftwarnings = Math.max(warningsl - 1, 0);
+                            localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
+                        }
                         trackWarningAndMaybeQueueEmail(camera.cmid, camera.attemptid);
                         $(document).trigger('popup', response.error);
                     } else if (response && response.redirect && response.url) {
@@ -5938,7 +5949,12 @@ function($, str, ModalFactory, EyeTracking) {
                 // Screen sharing stays 0 as before: this window already holds
                 // the share. Screen-sharing-only must carry through, or the
                 // attempt would start the webcam.
-                0, screenShareOnly ? 1 : 0
+                0, screenShareOnly ? 1 : 0,
+                // Carried through too, or the attempt shell would fall back to
+                // counting every alert and the countdown would disagree with
+                // what the server actually counts.
+                proctorlinkWarningCounts.tabswitch ? 1 : 0,
+                proctorlinkWarningCounts.facetrack ? 1 : 0
             ]);
         }
         // Screen sharing gates Start until the student has shared. Only mark it
@@ -6384,8 +6400,13 @@ function($, str, ModalFactory, EyeTracking) {
         onlinestudent = 0, securewindow = null, userfullname,
         enablestudentvideo = 1, enablerecordaudio = 0, enableobjectdetect = 1, setinterval = 300,
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
-        storeallimages = 0, enablescreenshare = 0, screenshareonly = 0) {
+        storeallimages = 0, enablescreenshare = 0, screenshareonly = 0,
+        warnontabswitch = 1, warnonfacetrack = 1) {
         screenShareOnly = Boolean(Number(screenshareonly));
+        // The server decides the auto-submit; these only keep the countdown the
+        // student sees honest about which alerts are actually being counted.
+        proctorlinkWarningCounts.tabswitch = Boolean(Number(warnontabswitch));
+        proctorlinkWarningCounts.facetrack = Boolean(Number(warnonfacetrack));
         // Ask for the mic when recording is on, or live proctoring needs it for the teacher.
         // Image capture only requires a live mic when audio recording is enabled.
         ASK_AUDIO = Boolean(Number(enablerecordaudio) || Number(onlinestudent));
@@ -7317,14 +7338,19 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
 
-        var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
-        var leftwarnings = Math.max(warningsl - 1, 0);
-        localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
+        // Tab switches that are not counted still warn the student and are still
+        // recorded; they just leave the remaining-warnings count alone, because
+        // they can no longer bring the attempt any closer to being submitted.
         let message = M.util.get_string('tabwarning', 'quizaccess_quizproctoring');
-        if (leftwarnings === 1) {
-            message = M.util.get_string('tabwarningoneleft', 'quizaccess_quizproctoring');
-        } else if (leftwarnings > 1) {
-            message = M.util.get_string('tabwarningmultiple', 'quizaccess_quizproctoring', leftwarnings);
+        if (proctorlinkWarningCounts.tabswitch) {
+            var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
+            var leftwarnings = Math.max(warningsl - 1, 0);
+            localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
+            if (leftwarnings === 1) {
+                message = M.util.get_string('tabwarningoneleft', 'quizaccess_quizproctoring');
+            } else if (leftwarnings > 1) {
+                message = M.util.get_string('tabwarningmultiple', 'quizaccess_quizproctoring', leftwarnings);
+            }
         }
         $(document).trigger('popup', message);
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
@@ -8598,6 +8624,12 @@ function handleRealtimeWarningXhrError(xhr, fallbackmessage, cmid, attemptid) {
  * @return {void}
  */
 function decrementWarningCounter() {
+    // Every caller is a webcam alert. When those are not counted towards the
+    // threshold the countdown must not move, or the student is told they are
+    // closer to submission than they are.
+    if (!proctorlinkWarningCounts.facetrack) {
+        return;
+    }
     const warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
     const leftwarnings = Math.max(warningsl - 1, 0);
     localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));

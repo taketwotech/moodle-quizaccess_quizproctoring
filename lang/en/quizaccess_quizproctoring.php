@@ -322,6 +322,11 @@ $string['screensharewindowrejected'] = 'You shared a single window. Choose Entir
 $string['screensharenotsupported'] = 'This browser cannot share your screen. Please use a desktop version of Chrome, Edge or Firefox.';
 $string['screensharefailed'] = 'Screen sharing could not be started. Please try again.';
 $string['screensharesharing'] = 'Screen shared';
+$string['warn_on_facetrack'] = 'Count face track alerts';
+$string['warn_on_facetrack_help'] = 'Count alerts raised by the webcam towards the warning threshold: no face, more than one face, face not matched, face covered, eyes not open, head turned away, objects detected, and camera or microphone unavailable.';
+$string['warn_on_tabswitch'] = 'Count tab switch alerts';
+$string['warn_on_tabswitch_help'] = 'Count alerts raised when the user leaves the quiz towards the warning threshold: switching tab or window, and leaving full screen when the quiz uses Moodle\'s full screen pop-up browser security.';
+$string['warnalertsnoneselected'] = 'Select at least one alert type to count, or set the warning threshold to unlimited.';
 $string['warning_threshold'] = 'Warning threshold during proctored quiz';
 $string['warning_threshold_help'] = 'Set the maximum number of warnings a user may receive before being disqualified from the proctored quiz.';
 $string['warningaws'] = 'Please complete <a href="{$a}">AWS configuration</a> to continue with quiz.';

@@ -58,7 +58,7 @@ function xmldb_quizaccess_quizproctoring_uninstall() {
     $signature = hash_hmac('sha256', $canonical, $key);
 
     $curl = new \curl();
-    $url = 'https://api.proctorlink.com/uninstall';
+    $url = 'https://app-dev.proctorlink.com/uninstall';
     $headers = [
         'Content-Type: application/json',
         'x-proctorlink-timestamp: ' . $timestamp,
