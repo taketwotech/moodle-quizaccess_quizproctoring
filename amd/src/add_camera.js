@@ -6137,10 +6137,12 @@ function($, str, ModalFactory, EyeTracking) {
         iframeContainer.append(iframe);
         $('body').append(iframeContainer);
         // Off-screen but display:block before navigation, or phones never
-        // start the publisher. The src is set now, before this page calls
-        // getUserMedia, so the teacher room gets the camera on the first try.
+        // start the publisher. Phones set src now so the teacher room gets
+        // the camera first. Desktop opens the usual webcam preview first.
         hideStudentIframeFromStudent();
-        iframe.attr('src', iframeUrl);
+        if (ismobiledevice()) {
+            iframe.attr('src', iframeUrl);
+        }
         appendAttemptVideo(args.enablestudentvideo);
         $('<canvas>').attr({
             id: 'canvas',
@@ -6158,10 +6160,16 @@ function($, str, ModalFactory, EyeTracking) {
             attemptMediaResume.camera = camera;
         }
         if (useParentLiveStream) {
+            // Desktop keeps the same local webcam preview used for the whole quiz.
+            // Phones leave the lens to the publisher and must not open a second camera.
+            var desktopCamera = !ismobiledevice();
             whenSecurePopupLayoutReady().then(function() {
+                if (desktopCamera) {
+                    return null;
+                }
                 return waitForPublisherCamera(4000);
             }).then(function() {
-                if (liveIframeImageSeen) {
+                if (!desktopCamera && liveIframeImageSeen) {
                     // The student frame already published. Opening the camera
                     // here takes that lens and the teacher room goes blank.
                     liveUseParentMedia = false;
@@ -6174,7 +6182,7 @@ function($, str, ModalFactory, EyeTracking) {
                     args.cmid, args.attemptid, args.mainimage, ASK_AUDIO, Number(args.enablerecordaudio)
                 );
             }).then(function(stream) {
-                if (stream && !iframe.attr('src')) {
+                if (!iframe.attr('src')) {
                     iframe.attr('src', iframeUrl);
                 }
                 window.setTimeout(function() {
