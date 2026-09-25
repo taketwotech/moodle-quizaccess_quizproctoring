@@ -532,7 +532,6 @@ function($, str, ModalFactory, EyeTracking) {
                     localMediaStream = stream;
                     startFrontCameraGuard();
                     if (mediaStreamHasLiveAudio(stream)) {
-                        audioPermissionSettled = true;
                         mobileAudioPermissionSettled = true;
                         clearMediaDisabledAlertState();
                     } else if (wantAudio) {
@@ -571,7 +570,6 @@ function($, str, ModalFactory, EyeTracking) {
                     if (USE_AUDIO) {
                         const audioTrack = stream.getAudioTracks()[0];
                         if (audioTrack) {
-                            audioPermissionSettled = true;
                             mobileAudioPermissionSettled = true;
                             audioTrack.onended = function() {
                                 if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
@@ -785,9 +783,13 @@ function($, str, ModalFactory, EyeTracking) {
         }
         canvas.width = outputWidth;
         canvas.height = outputHeight;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight);
-        return canvas.toDataURL('image/png');
+        try {
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight);
+            return canvas.toDataURL('image/png');
+        } catch (e) {
+            return '';
+        }
     }
 
     /**
@@ -829,8 +831,12 @@ function($, str, ModalFactory, EyeTracking) {
         }
         reportMissingMediaIfNeeded(this.cmid, this.attemptid, this.mainimage);
         if (!mediaStreamHasLiveVideo(localMediaStream)) {
+            scheduleMissingMediaWarnings(this.cmid, this.attemptid, this.mainimage);
             return;
         }
+        ensureAttemptVideoPlaying();
+        this.video = document.getElementById(this.videoid) || getAttemptVideoElement() || this.video;
+        this.canvas = document.getElementById(this.canvasid) || this.canvas;
         var requestData = {
             cmid: this.cmid,
             attemptid: this.attemptid,
@@ -957,7 +963,6 @@ function($, str, ModalFactory, EyeTracking) {
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
     var mobileAudioPermissionSettled = true;
-    var audioPermissionSettled = true;
     var mobileAudioAcquireInFlight = false;
     var userAudioHookStarted = false;
     var audioStartRetryTimer = null;
@@ -1321,6 +1326,7 @@ function($, str, ModalFactory, EyeTracking) {
     var proctorVisibleCatchUpId = null;
     var proctorCaptureInFlight = false;
     var lastMediaDisabledAlertAt = 0;
+    var missingMediaWarningTimer = null;
     var proctorTimeIntervalMs = 300000;
     var quizIframeWatchStarted = false;
     var pendingLiveStartFromPreflight = null;
@@ -1342,6 +1348,8 @@ function($, str, ModalFactory, EyeTracking) {
     var publisherReconnectGraceUntil = 0;
     /** @type {string|null} */
     var pausedStudentIframeSrc = null;
+    /** @type {Promise<void>|null} */
+    var publisherBlankPromise = null;
 
     /**
      * @return {void}
@@ -1363,7 +1371,6 @@ function($, str, ModalFactory, EyeTracking) {
     function beginMediaAcquire(cmid, attemptid, mainimage, requireAudio) {
         mediaAcquireInProgress = true;
         if (requireAudio) {
-            audioPermissionSettled = false;
             mobileAudioPermissionSettled = false;
             markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
         }
@@ -1392,10 +1399,8 @@ function($, str, ModalFactory, EyeTracking) {
             if (mainimage) {
                 return;
             }
-            if (hasLiveVideo && requireAudio && !hasLiveAudio) {
-                return;
-            }
             reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+            scheduleMissingMediaWarnings(cmid, attemptid, mainimage);
         }, getMediaAcquireTimeoutMs());
     }
 
@@ -1701,13 +1706,9 @@ function($, str, ModalFactory, EyeTracking) {
         if (!needAudio || hasAudio) {
             return false;
         }
-        if (Date.now() < microphoneSettleGraceUntil) {
-            return true;
-        }
-        if (mediaStreamHasAudioTrack(localMediaStream)) {
-            return true;
-        }
-        return !audioPermissionSettled;
+        // Safari on iOS can take several seconds to mark a granted mic live.
+        // After that, a denied camera or microphone warns on the quiz interval.
+        return Date.now() < microphoneSettleGraceUntil;
     }
 
     /**
@@ -1931,17 +1932,19 @@ function($, str, ModalFactory, EyeTracking) {
             }
         };
 
-        window.__proctorlinkCameraStopping = flushProctorlinkAudioUpload(true)
-            .catch(function() {
+        window.__proctorlinkCameraStopping = Promise.all([
+            flushProctorlinkAudioUpload(true).catch(function() {
                 return null;
-            })
-            .then(function() {
-                releaseMedia();
-                return null;
-            })
-            .finally(function() {
-                window.__proctorlinkCameraStopping = null;
-            });
+            }),
+            // Wait until Firefox has unloaded the publisher. Removing it first
+            // skips LiveKit disconnect and the teacher picture lingers.
+            disconnectLivePublisherNow()
+        ]).then(function() {
+            releaseMedia();
+            return null;
+        }).finally(function() {
+            window.__proctorlinkCameraStopping = null;
+        });
         return window.__proctorlinkCameraStopping;
     }
 
@@ -2213,28 +2216,77 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Firefox will not unload a throttled cross-origin publisher, so LiveKit
+     * stays in the teacher room until the frame is removed and the server
+     * times the participant out.
+     *
+     * @param {HTMLIFrameElement} iframeEl
+     * @return {void}
+     */
+    function wakePublisherFrameForUnload(iframeEl) {
+        var container = iframeEl.parentElement;
+        iframeEl.style.setProperty('display', 'block', 'important');
+        iframeEl.style.setProperty('visibility', 'visible', 'important');
+        iframeEl.style.setProperty('opacity', '1', 'important');
+        iframeEl.style.setProperty('width', '2px', 'important');
+        iframeEl.style.setProperty('height', '2px', 'important');
+        if (!container) {
+            return;
+        }
+        container.style.setProperty('display', 'block', 'important');
+        container.style.setProperty('visibility', 'visible', 'important');
+        container.style.setProperty('opacity', '1', 'important');
+        container.style.setProperty('width', '2px', 'important');
+        container.style.setProperty('height', '2px', 'important');
+        container.style.setProperty('z-index', '1002', 'important');
+    }
+
+    /**
      * Leave the teacher room immediately. The student page disconnects when
      * this frame unloads; removing the node first only times the room out.
      *
-     * @return {void}
+     * @return {Promise<void>}
      */
     function disconnectLivePublisherNow() {
         var iframeEl = document.querySelector('.student-iframe-container iframe');
         if (!iframeEl) {
-            return;
+            return Promise.resolve();
         }
         var src = iframeEl.getAttribute('src') || '';
         if (!src || src.indexOf('about:blank') !== -1) {
-            return;
+            return publisherBlankPromise || Promise.resolve();
         }
         if (!pausedStudentIframeSrc) {
             pausedStudentIframeSrc = src;
         }
-        try {
-            iframeEl.src = 'about:blank';
-        } catch (e) {
-            // Ignore.
+        if (publisherBlankPromise) {
+            return publisherBlankPromise;
         }
+        publisherBlankPromise = new Promise(function(resolve) {
+            var settled = false;
+            var finish = function() {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                resolve();
+            };
+            // A hidden frame's about:blank navigation is deferred in Firefox,
+            // so the summary page is already up while the teacher still sees video.
+            wakePublisherFrameForUnload(iframeEl);
+            iframeEl.addEventListener('load', finish, {once: true});
+            try {
+                iframeEl.src = 'about:blank';
+            } catch (e) {
+                finish();
+                return;
+            }
+            window.setTimeout(finish, 1200);
+        }).then(function() {
+            publisherBlankPromise = null;
+            return null;
+        });
+        return publisherBlankPromise;
     }
 
     /**
@@ -4376,7 +4428,6 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {void}
      */
     function markAudioPermissionSettled() {
-        audioPermissionSettled = true;
         mobileAudioPermissionSettled = true;
     }
 
@@ -4629,6 +4680,7 @@ function($, str, ModalFactory, EyeTracking) {
                     reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
                 } else if (mediaStreamHasLiveVideo(stream || localMediaStream)) {
                     liveUseParentMedia = true;
+                    scheduleParentStreamRelay();
                     restartProctorIntervalCapture(true);
                 }
                 return null;
@@ -4675,6 +4727,7 @@ function($, str, ModalFactory, EyeTracking) {
                 }
                 if (mediaStreamHasLiveVideo(stream)) {
                     liveUseParentMedia = true;
+                    scheduleParentStreamRelay();
                     restartProctorIntervalCapture(true);
                 }
                 return stream;
@@ -4682,6 +4735,7 @@ function($, str, ModalFactory, EyeTracking) {
             .catch(function() {
                 endMediaAcquire();
                 reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+                scheduleMissingMediaWarnings(cmid, attemptid, mainimage);
             })
             .finally(finish)
             .catch(function() {
@@ -4801,7 +4855,6 @@ function($, str, ModalFactory, EyeTracking) {
                     mediaStreamHasAudioTrack(localMediaStream)) {
                 enableAudioTracks(localMediaStream);
                 mobileAudioPermissionSettled = true;
-                audioPermissionSettled = true;
                 startUserAudioRecording(localMediaStream, attemptid);
                 return Promise.resolve(localMediaStream);
             }
@@ -4839,7 +4892,6 @@ function($, str, ModalFactory, EyeTracking) {
                 localMediaStream = stream;
             }
             mobileAudioPermissionSettled = true;
-            audioPermissionSettled = true;
             startUserAudioRecording(stream, attemptid);
             if (mediaStreamHasLiveAudio(stream)) {
                 clearMediaDisabledAlertState();
@@ -4847,7 +4899,6 @@ function($, str, ModalFactory, EyeTracking) {
             return stream;
         }).catch(function() {
             mobileAudioPermissionSettled = true;
-            audioPermissionSettled = true;
             return null;
         }).finally(function() {
             mobileAudioAcquireInFlight = false;
@@ -5177,27 +5228,21 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
         try {
+            // Structured-clone the tracks. Listing them in the transfer list
+            // ends them in Firefox, so the teacher room gets a dead video.
             iframeEl.contentWindow.postMessage({
                 type: 'parent-media-stream',
                 timestamp: Date.now(),
                 tracks: clones,
-            }, externalserver, clones);
+            }, externalserver);
         } catch (e) {
-            try {
-                iframeEl.contentWindow.postMessage({
-                    type: 'parent-media-stream',
-                    timestamp: Date.now(),
-                    tracks: clones,
-                }, externalserver);
-            } catch (e2) {
-                clones.forEach(function(track) {
-                    try {
-                        track.stop();
-                    } catch (stopErr) {
-                        // Ignore.
-                    }
-                });
-            }
+            clones.forEach(function(track) {
+                try {
+                    track.stop();
+                } catch (stopErr) {
+                    // Ignore.
+                }
+            });
         }
     }
 
@@ -5313,6 +5358,9 @@ function($, str, ModalFactory, EyeTracking) {
         container.style.setProperty('height', '180px', 'important');
         container.style.setProperty('opacity', '0.01', 'important');
         container.style.setProperty('pointer-events', 'none', 'important');
+        // Above the quiz iframe. Firefox will not send video from a publisher
+        // that the JavaScript-security shell covers.
+        container.style.setProperty('z-index', '1002', 'important');
     }
 
     /**
@@ -6286,7 +6334,6 @@ function($, str, ModalFactory, EyeTracking) {
             ASK_AUDIO = Boolean(Number(enablerecordaudio));
             USE_AUDIO = Boolean(Number(enablerecordaudio));
         }
-        audioPermissionSettled = !ASK_AUDIO;
         mobileAudioPermissionSettled = !ASK_AUDIO;
         if (ASK_AUDIO) {
             markMicrophoneSettleGrace(8000);
@@ -6549,7 +6596,6 @@ function($, str, ModalFactory, EyeTracking) {
                             height: '240', 'style': 'display: none;'}).appendTo('body');
                         appendAttemptVideo(enablestudentvideo);
                         if (Number(enablerecordaudio)) {
-                            audioPermissionSettled = false;
                             mobileAudioPermissionSettled = false;
                             markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
                             settleLocalStreamMicrophone(stream, attemptid);
@@ -6604,6 +6650,7 @@ function($, str, ModalFactory, EyeTracking) {
                         if (!shouldDeferMediaDisabledAlert()) {
                             reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
                         }
+                        scheduleMissingMediaWarnings(cmid, attemptid, mainimage);
                     }
                 })
                 .finally(function() {
@@ -7066,6 +7113,36 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Repeat a camera or microphone warning for as long as the device stays off.
+     * Each popup waits for the quiz time interval.
+     *
+     * @param {number} cmid
+     * @param {number} attemptid
+     * @param {boolean} mainimage
+     * @return {void}
+     */
+    function scheduleMissingMediaWarnings(cmid, attemptid, mainimage) {
+        if (missingMediaWarningTimer || mainimage) {
+            return;
+        }
+        missingMediaWarningTimer = window.setInterval(function() {
+            if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                window.clearInterval(missingMediaWarningTimer);
+                missingMediaWarningTimer = null;
+                return;
+            }
+            var hasVideo = mediaStreamHasLiveVideo(localMediaStream);
+            var hasAudio = mediaStreamHasLiveAudio(localMediaStream);
+            if (hasVideo && (!ASK_AUDIO || hasAudio)) {
+                window.clearInterval(missingMediaWarningTimer);
+                missingMediaWarningTimer = null;
+                return;
+            }
+            reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+        }, getProctorIntervalMs());
+    }
+
+    /**
      * Report a camera/microphone disabled warning on the quiz time interval.
      * First detection only starts the timer; the popup (with warnings left) fires later.
      *
@@ -7375,8 +7452,13 @@ function applyAttemptVideoVisibility(videoEl, enablestudentvideo) {
     videoEl.setAttribute('aria-hidden', 'true');
     wrap.style.setProperty('display', 'block', 'important');
     wrap.style.setProperty('visibility', 'visible', 'important');
+    wrap.style.setProperty('opacity', '0.01', 'important');
+    // Above the quiz iframe (z-index 1000). iOS Safari will not decode a video
+    // that the iframe covers, so interval snapshots never upload.
+    wrap.style.setProperty('z-index', '1001', 'important');
     videoEl.style.setProperty('display', 'block', 'important');
     videoEl.style.setProperty('visibility', 'visible', 'important');
+    videoEl.style.setProperty('opacity', '1', 'important');
 }
 
 /**
@@ -7837,6 +7919,7 @@ function makeDraggable(element) {
  */
 function reportOnlineProctoringMediaDisabled(cmid, attemptid, mainimage) {
     reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+    scheduleMissingMediaWarnings(cmid, attemptid, mainimage);
 }
 
 /**
@@ -7885,7 +7968,6 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 );
             };
         } else {
-            audioPermissionSettled = true;
             mobileAudioPermissionSettled = true;
         }
     }
@@ -7948,7 +8030,6 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
         tryRelayParentStreamToStudentIframe();
         state.reacquireAttempts = 0;
         if (mediaStreamHasLiveAudio(stream)) {
-            audioPermissionSettled = true;
             mobileAudioPermissionSettled = true;
             clearMediaDisabledAlertState();
         }
@@ -8013,7 +8094,6 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
         }
         enableAudioTracks(stream);
         if (mediaStreamHasLiveAudio(stream) || mediaStreamHasAudioTrack(stream)) {
-            audioPermissionSettled = true;
             mobileAudioPermissionSettled = true;
             if (mediaStreamHasLiveAudio(stream)) {
                 clearMediaDisabledAlertState();
@@ -8021,7 +8101,6 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
                 markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
             }
         } else if (!wantBoth) {
-            audioPermissionSettled = true;
             mobileAudioPermissionSettled = true;
         } else {
             markMicrophoneSettleGrace(getMicrophoneSettleGraceMs());
@@ -8063,6 +8142,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
             if (!shouldDeferMediaDisabledAlert()) {
                 reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
             }
+            scheduleMissingMediaWarnings(cmid, attemptid, mainimage);
             return null;
         });
 
