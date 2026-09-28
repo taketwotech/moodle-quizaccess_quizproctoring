@@ -99,7 +99,7 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 $mainrecords = [];
 if ($deletequizid || $delcourse) {
     if ($deletequizid) {
-        $sql = "SELECT * FROM {quizaccess_quizproctoring_main} WHERE quizid = :quizid AND deleted = 0";
+        $sql = "SELECT * FROM {quizaccess_quizproctoring_ma} WHERE quizid = :quizid AND deleted = 0";
         $params = ['quizid' => $deletequizid];
         $usersrecords = $DB->get_records_sql($sql, $params);
         $deletequiz = $deletequizid;
@@ -118,10 +118,10 @@ if ($deletequizid || $delcourse) {
         }, $quizrecords);
         if (!empty($quizids)) {
             [$insql, $inparams] = $DB->get_in_or_equal($quizids, SQL_PARAMS_NAMED);
-            $sql = "SELECT * FROM {quizaccess_quizproctoring_data} WHERE quizid $insql AND deleted = 0";
+            $sql = "SELECT * FROM {quizaccess_quizproctoring_da} WHERE quizid $insql AND deleted = 0";
             $usersrecords = $DB->get_records_sql($sql, $inparams);
 
-            $sqlm = "SELECT * FROM {quizaccess_quizproctoring_main} WHERE quizid $insql AND deleted = 0";
+            $sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma} WHERE quizid $insql AND deleted = 0";
             $mainrecords = $DB->get_records_sql($sqlm, $inparams);
 
             $deletequiz = $quizids;
@@ -176,17 +176,17 @@ if ($deletequizid || $delcourse) {
         if (!empty($deletequiz)) {
             if (is_array($deletequiz)) {
                 [$insql, $inparams] = $DB->get_in_or_equal($deletequiz, SQL_PARAMS_NAMED);
-                $sql = "UPDATE {quizaccess_quizproctoring_data}
+                $sql = "UPDATE {quizaccess_quizproctoring_da}
                         SET deleted = 1 WHERE quizid $insql";
                 $DB->execute($sql, $inparams);
-                $sql = "UPDATE {quizaccess_quizproctoring_main}
+                $sql = "UPDATE {quizaccess_quizproctoring_ma}
                         SET deleted = 1 WHERE quizid $insql";
                 $DB->execute($sql, $inparams);
             } else {
-                $sql = "UPDATE {quizaccess_quizproctoring_data}
+                $sql = "UPDATE {quizaccess_quizproctoring_da}
                         SET deleted = 1 WHERE quizid = :quizid";
                 $DB->execute($sql, ['quizid' => $deletequiz]);
-                $sql = "UPDATE {quizaccess_quizproctoring_main}
+                $sql = "UPDATE {quizaccess_quizproctoring_ma}
                         SET deleted = 1 WHERE quizid = :quizid";
                 $DB->execute($sql, ['quizid' => $deletequiz]);
             }
@@ -206,7 +206,7 @@ if ($deletequizid || $delcourse) {
 
 if ($deleteaudioquiz || $deleteaudiocourse) {
     if ($deleteaudioquiz) {
-        $sql = "SELECT * FROM {quizaccess_quizproctoring_audio} WHERE quizid = :quizid AND deleted = 0";
+        $sql = "SELECT * FROM {quizaccess_quizproctoring_au} WHERE quizid = :quizid AND deleted = 0";
         $params = ['quizid' => $deleteaudioquiz];
         $audiorecords = $DB->get_records_sql($sql, $params);
         $deletequiz = $deleteaudioquiz;
@@ -225,7 +225,7 @@ if ($deleteaudioquiz || $deleteaudiocourse) {
         }, $quizrecords);
         if (!empty($quizids)) {
             [$insql, $inparams] = $DB->get_in_or_equal($quizids, SQL_PARAMS_NAMED);
-            $sql = "SELECT * FROM {quizaccess_quizproctoring_audio} WHERE quizid $insql AND deleted = 0";
+            $sql = "SELECT * FROM {quizaccess_quizproctoring_au} WHERE quizid $insql AND deleted = 0";
             $audiorecords = $DB->get_records_sql($sql, $inparams);
             $deletequiz = $quizids;
         } else {
@@ -244,11 +244,11 @@ if ($deleteaudioquiz || $deleteaudiocourse) {
         if (!empty($deletequiz)) {
             if (is_array($deletequiz)) {
                 [$insql, $inparams] = $DB->get_in_or_equal($deletequiz, SQL_PARAMS_NAMED);
-                $sql = "UPDATE {quizaccess_quizproctoring_audio}
+                $sql = "UPDATE {quizaccess_quizproctoring_au}
                         SET deleted = 1 WHERE quizid $insql";
                 $DB->execute($sql, $inparams);
             } else {
-                $sql = "UPDATE {quizaccess_quizproctoring_audio} SET deleted = 1 WHERE quizid = :quizid";
+                $sql = "UPDATE {quizaccess_quizproctoring_au} SET deleted = 1 WHERE quizid = :quizid";
                 $DB->execute($sql, ['quizid' => $deletequiz]);
             }
         }
@@ -285,7 +285,7 @@ if (has_capability('quizaccess/quizproctoring:quizproctoringreport', $context)) 
 }
 
 $sqlcount = "SELECT COUNT(DISTINCT p.quizid) AS totalcount
-             FROM {quizaccess_quizproctoring_main} p
+             FROM {quizaccess_quizproctoring_ma} p
              JOIN {quiz} q ON p.quizid = q.id
              WHERE p.userimg IS NOT NULL AND p.deleted=0
              AND p.userimg !='' AND q.course = :courseid";

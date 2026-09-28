@@ -222,7 +222,7 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 
 if ($deleteuserid) {
     $tmpdir = $CFG->dataroot . '/proctorlink';
-    $sqlm = "SELECT * FROM {quizaccess_quizproctoring_main} WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
+    $sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma} WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
     $params = ['userid' => $deleteuserid, 'quizid' => $quizid];
     $usersmrecords = $DB->get_records_sql($sqlm, $params);
     if ($all) {
@@ -232,10 +232,10 @@ if ($deleteuserid) {
                 unlink($tempfilepath);
             }
         }
-        $DB->set_field('quizaccess_quizproctoring_main', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
+        $DB->set_field('quizaccess_quizproctoring_ma', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
     }
 
-    $sql = "SELECT * FROM {quizaccess_quizproctoring_data} WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
+    $sql = "SELECT * FROM {quizaccess_quizproctoring_da} WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
     $params = ['userid' => $deleteuserid, 'quizid' => $quizid];
     $usersrecords = $DB->get_records_sql($sql, $params);
     if ($all) {
@@ -273,7 +273,7 @@ if ($deleteuserid) {
                 unlink($tempfilepath);
             }
         }
-        $DB->set_field('quizaccess_quizproctoring_data', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
+        $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
         $notification = new \core\output\notification(
             get_string('imagesdeleted', 'quizaccess_quizproctoring'),
             \core\output\notification::NOTIFY_SUCCESS
@@ -289,7 +289,7 @@ if ($deleteuserid) {
 
 if ($deleteaudio) {
     $dest = $CFG->dataroot . '/quizproctoring/audio/';
-    $sqlm = "SELECT * FROM {quizaccess_quizproctoring_audio}
+    $sqlm = "SELECT * FROM {quizaccess_quizproctoring_au}
              WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
     $params = ['userid' => $deleteaudio, 'quizid' => $quizid];
     $usersmrecords = $DB->get_records_sql($sqlm, $params);
@@ -301,7 +301,7 @@ if ($deleteaudio) {
             }
         }
         $DB->set_field(
-            'quizaccess_quizproctoring_audio',
+            'quizaccess_quizproctoring_au',
             'deleted',
             1,
             ['userid' => $deleteaudio, 'quizid' => $quizid]

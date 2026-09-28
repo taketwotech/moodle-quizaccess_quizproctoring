@@ -914,11 +914,12 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
 
     if ($oldversion < 2026092505) {
         // Rename tables so they use the quizaccess_quizproctoring prefix required by Moodle.
+        // Names stay within the 28 character limit.
         $tablerenames = [
-            'quizaccess_proctor_data' => 'quizaccess_quizproctoring_data',
-            'quizaccess_main_proctor' => 'quizaccess_quizproctoring_main',
-            'quizaccess_proctor_audio' => 'quizaccess_quizproctoring_audio',
-            'quizaccess_proctor_alert' => 'quizaccess_quizproctoring_alert',
+            'quizaccess_proctor_data' => 'quizaccess_quizproctoring_da',
+            'quizaccess_main_proctor' => 'quizaccess_quizproctoring_ma',
+            'quizaccess_proctor_audio' => 'quizaccess_quizproctoring_au',
+            'quizaccess_proctor_alert' => 'quizaccess_quizproctoring_al',
         ];
 
         foreach ($tablerenames as $oldname => $newname) {
@@ -930,6 +931,30 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         }
 
         upgrade_plugin_savepoint(true, 2026092505, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026092800) {
+        // Sites that already ran 2026092505 have the longer names. Shorten those too.
+        $tablerenames = [
+            'quizaccess_proctor_data' => 'quizaccess_quizproctoring_da',
+            'quizaccess_quizproctoring_data' => 'quizaccess_quizproctoring_da',
+            'quizaccess_main_proctor' => 'quizaccess_quizproctoring_ma',
+            'quizaccess_quizproctoring_main' => 'quizaccess_quizproctoring_ma',
+            'quizaccess_proctor_audio' => 'quizaccess_quizproctoring_au',
+            'quizaccess_quizproctoring_audio' => 'quizaccess_quizproctoring_au',
+            'quizaccess_proctor_alert' => 'quizaccess_quizproctoring_al',
+            'quizaccess_quizproctoring_alert' => 'quizaccess_quizproctoring_al',
+        ];
+
+        foreach ($tablerenames as $oldname => $newname) {
+            $oldtable = new xmldb_table($oldname);
+            $newtable = new xmldb_table($newname);
+            if ($dbman->table_exists($oldtable) && !$dbman->table_exists($newtable)) {
+                $dbman->rename_table($oldtable, $newname);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026092800, 'quizaccess', 'quizproctoring');
     }
 
     return true;

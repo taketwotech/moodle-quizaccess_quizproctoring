@@ -120,7 +120,7 @@ if (!empty($searchvalue)) {
 
 $totalsql = "SELECT COUNT(DISTINCT u.id)
              FROM {user} u
-             JOIN {quizaccess_quizproctoring_main} mp ON mp.userid = u.id
+             JOIN {quizaccess_quizproctoring_ma} mp ON mp.userid = u.id
              $groupjoin
              WHERE mp.quizid = :quizid AND mp.deleted = 0 $searchsql";
 $recordstotal = $DB->count_records_sql($totalsql, $params);
@@ -141,7 +141,7 @@ if ($needfullcounts) {
         FROM {user} u
         JOIN (
             SELECT userid, MAX(timecreated) AS lastattempt
-            FROM {quizaccess_quizproctoring_main}
+            FROM {quizaccess_quizproctoring_ma}
             WHERE quizid = :quizid AND deleted = 0
             GROUP BY userid
         ) mp ON mp.userid = u.id
@@ -151,13 +151,13 @@ if ($needfullcounts) {
                     THEN 1 ELSE 0 END) AS totalimages,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
                     THEN 1 ELSE 0 END) AS warnings
-            FROM {quizaccess_quizproctoring_data}
+            FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizidimg AND deleted = 0
             GROUP BY userid
         ) img ON img.userid = u.id
         LEFT JOIN (
             SELECT userid, COUNT(1) AS totalmimages
-            FROM {quizaccess_quizproctoring_main}
+            FROM {quizaccess_quizproctoring_ma}
             WHERE quizid = :quizidmimg AND deleted = 0
               AND userimg IS NOT NULL AND userimg <> ''
             GROUP BY userid
@@ -179,7 +179,7 @@ if ($needfullcounts) {
             u.email,
             MAX(mp.timecreated) AS lastattempt
         FROM {user} u
-        JOIN {quizaccess_quizproctoring_main} mp ON mp.userid = u.id
+        JOIN {quizaccess_quizproctoring_ma} mp ON mp.userid = u.id
         $groupjoin
         WHERE mp.quizid = :quizid AND mp.deleted = 0 $searchsql
         GROUP BY u.id, u.username, u.firstname, u.lastname, u.email
@@ -198,14 +198,14 @@ if ($needfullcounts) {
                     THEN 1 ELSE 0 END) AS totalimages,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
                     THEN 1 ELSE 0 END) AS warnings
-            FROM {quizaccess_quizproctoring_data}
+            FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizid AND deleted = 0 AND userid $insql
             GROUP BY userid
         ", $countparams);
 
         $mimgcounts = $DB->get_records_sql("
             SELECT userid, COUNT(1) AS totalmimages
-            FROM {quizaccess_quizproctoring_main}
+            FROM {quizaccess_quizproctoring_ma}
             WHERE quizid = :quizid AND deleted = 0
               AND userimg IS NOT NULL AND userimg <> ''
               AND userid $insql
@@ -226,7 +226,7 @@ if ($enableaudio && !empty($records)) {
     [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'auid');
     $hasaudio = $DB->get_records_sql("
         SELECT DISTINCT userid
-        FROM {quizaccess_quizproctoring_audio}
+        FROM {quizaccess_quizproctoring_au}
         WHERE quizid = :quizid AND deleted = 0 AND userid $insql
     ", array_merge(['quizid' => $quizid], $inparams));
 }

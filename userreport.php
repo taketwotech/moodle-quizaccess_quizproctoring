@@ -98,13 +98,13 @@ function preprocessimage($sourcepath, $tempdir) {
     return $temppath;
 }
 
-$sqlm = "SELECT * FROM {quizaccess_quizproctoring_main}
+$sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma}
         WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
         ORDER BY id ASC";
 $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 $getmimages = $DB->get_records_sql($sqlm, $params);
 
-$sql = "SELECT * FROM {quizaccess_quizproctoring_data}
+$sql = "SELECT * FROM {quizaccess_quizproctoring_da}
         WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
          AND image_status != 'M' ORDER BY id ASC";
 $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];

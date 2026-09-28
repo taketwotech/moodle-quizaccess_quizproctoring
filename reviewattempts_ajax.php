@@ -115,7 +115,7 @@ if (!empty($searchval)) {
 
 $total = $DB->count_records_sql("
     SELECT COUNT(1)
-    FROM {quizaccess_quizproctoring_main} qmp
+    FROM {quizaccess_quizproctoring_ma} qmp
     JOIN {quiz_attempts} qa ON qa.id = qmp.attemptid
     $wheresql
 ", $params);
@@ -126,7 +126,7 @@ if ($enableteacherproctor == 1) {
     $alertselect = ", COALESCE(alc.alertcount, 0) AS alertcount";
     $alertjoin = " LEFT JOIN (
             SELECT attemptid, COUNT(1) AS alertcount
-            FROM {quizaccess_quizproctoring_alert}
+            FROM {quizaccess_quizproctoring_al}
             WHERE quizid = :quizidalert AND userid = :useridalert
               AND alertmessage IS NOT NULL AND alertmessage <> ''
             GROUP BY attemptid
@@ -139,7 +139,7 @@ $sql = "SELECT qmp.id, qmp.attemptid, qmp.user_identity, qmp.deviceinfo,
         qmp.isautosubmit, qmp.issubmitbyteacher, qmp.iseyecheck, qmp.iseyedisabledbyteacher,
         qa.timestart, qa.timefinish, qa.attempt, qa.sumgrades
         $alertselect
-        FROM {quizaccess_quizproctoring_main} qmp
+        FROM {quizaccess_quizproctoring_ma} qmp
         JOIN {quiz_attempts} qa ON qa.id = qmp.attemptid
         $alertjoin
         $wheresql
@@ -162,7 +162,7 @@ if ($enableaudio && !empty($attemptids)) {
     [$ainsql, $ainparams] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED, 'aaid');
     $audiobyattempt = $DB->get_records_sql(
         "SELECT DISTINCT attemptid
-         FROM {quizaccess_quizproctoring_audio}
+         FROM {quizaccess_quizproctoring_au}
          WHERE deleted = 0 AND attemptid $ainsql",
         $ainparams
     );
@@ -178,7 +178,7 @@ if ($enableteacherproctor == 1 && !empty($attemptids)) {
     ], $alinparams);
     $allalerts = $DB->get_records_sql(
         "SELECT id, attemptid, alertmessage, teacherid, timecreated
-         FROM {quizaccess_quizproctoring_alert}
+         FROM {quizaccess_quizproctoring_al}
          WHERE quizid = :quizid AND userid = :userid AND attemptid $alinsql
          ORDER BY timecreated ASC",
         $alertparams

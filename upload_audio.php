@@ -147,7 +147,7 @@ foreach ($_FILES as $key => $file) {
         $record->attemptid = $attemptid;
         $record->audioname = $filename;
         $record->timecreated = $capturetime;
-        $DB->insert_record('quizaccess_quizproctoring_audio', $record);
+        $DB->insert_record('quizaccess_quizproctoring_au', $record);
         $savedfiles[] = $filename;
     } else {
         echo json_encode([

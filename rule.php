@@ -204,7 +204,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         }
 
         if (
-            $DB->record_exists('quizaccess_quizproctoring_main', [
+            $DB->record_exists('quizaccess_quizproctoring_ma', [
                 'quizid' => $this->quiz->id,
                 'image_status' => 'M',
                 'userid' => $USER->id,
@@ -263,7 +263,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'attemptid' => $attemptid,
                 'image_status' => 'A',
             ];
-            $sql = "SELECT * from {quizaccess_quizproctoring_data} where userid = :userid AND
+            $sql = "SELECT * from {quizaccess_quizproctoring_da} where userid = :userid AND
             quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
             AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
             :param11,:param12)";
@@ -485,7 +485,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // We probably have an entry already in DB.
         $file = file_get_draft_area_info($useridentity);
         if (
-            $rc = $DB->get_record('quizaccess_quizproctoring_main', [
+            $rc = $DB->get_record('quizaccess_quizproctoring_ma', [
                 'userid' => $USER->id,
                 'quizid' => $this->quiz->id,
                 'attemptid' => $attemptid,
@@ -496,13 +496,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $rc->image_status = 'M';
             if ($file['filecount'] > 0) {
                 $rc->user_identity = $useridentity;
-                $DB->update_record('quizaccess_quizproctoring_main', $rc);
+                $DB->update_record('quizaccess_quizproctoring_ma', $rc);
                 file_save_draft_area_files($useridentity, $context->id, 'quizaccess_quizproctoring', 'identity', $rc->id);
             } else {
-                $DB->update_record('quizaccess_quizproctoring_main', $rc);
+                $DB->update_record('quizaccess_quizproctoring_ma', $rc);
             }
         } else {
-            $id = $DB->insert_record('quizaccess_quizproctoring_main', $record);
+            $id = $DB->insert_record('quizaccess_quizproctoring_ma', $record);
             if ($file['filecount'] > 0) {
                 $context = context_module::instance($cmid);
                 file_save_draft_area_files($useridentity, $context->id, 'quizaccess_quizproctoring', 'identity', $id);

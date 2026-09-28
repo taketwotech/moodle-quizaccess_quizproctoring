@@ -36,7 +36,7 @@ $attemptid = required_param('attemptid', PARAM_INT);
 $eyeoff = optional_param('eyeoff', false, PARAM_BOOL);
 
 if ($eyeoff) {
-    $eyeoffdata = $DB->get_record('quizaccess_quizproctoring_main', [
+    $eyeoffdata = $DB->get_record('quizaccess_quizproctoring_ma', [
         'attemptid' => $attemptid,
     ]);
     $response = [
@@ -64,14 +64,14 @@ $PAGE->set_context($context);
 if ($quizsubmit) {
     $attemptobj = quiz_attempt::create($attemptid);
     $attemptobj->process_finish(time(), false);
-    $autosubmitdata = $DB->get_record('quizaccess_quizproctoring_main', [
+    $autosubmitdata = $DB->get_record('quizaccess_quizproctoring_ma', [
         'userid' => $userid,
         'quizid' => $quizid,
         'attemptid' => $attemptid,
         'image_status' => 'M',
     ]);
     $autosubmitdata->issubmitbyteacher = 1;
-    $DB->update_record('quizaccess_quizproctoring_main', $autosubmitdata);
+    $DB->update_record('quizaccess_quizproctoring_ma', $autosubmitdata);
     echo json_encode(['success' => 'true', 'redirect' => 'true',
         'msg' => get_string('autosubmitbyteacher', 'quizaccess_quizproctoring'), 'url' => $attemptobj->review_url()->out()]);
     die();
@@ -84,7 +84,7 @@ if ($quizsubmit) {
     $record->teacherid = $teacherid;
     $record->timecreated = time();
 
-    $DB->insert_record('quizaccess_quizproctoring_alert', $record);
+    $DB->insert_record('quizaccess_quizproctoring_al', $record);
 
     $response = [
         'success' => true,
