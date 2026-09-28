@@ -4796,7 +4796,12 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {Promise} Promise resolving to whether capture started
      */
     function startLocalScreenCapture() {
+        // The picker is a browser dialogue, so the page loses focus while it is
+        // open. Split-screen watching has to know that, or choosing a screen to
+        // share is itself recorded as working in another window.
+        screenSharePickerOpen = true;
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+            screenSharePickerOpen = false;
             setScreenSharePanelError(
                 M.util.get_string('screensharenotsupported', 'quizaccess_quizproctoring')
             );
@@ -4874,6 +4879,12 @@ function($, str, ModalFactory, EyeTracking) {
                 showScreenShareGate();
             }
             return false;
+        }).finally(function() {
+            // Focus comes back a moment after the dialogue closes, so the grace
+            // outlives the picker itself.
+            window.setTimeout(function() {
+                screenSharePickerOpen = false;
+            }, 1500);
         });
     }
 
@@ -4900,6 +4911,11 @@ function($, str, ModalFactory, EyeTracking) {
         }, true);
     }
 
+    /**
+     * Reveal the share prompt as a centred modal over the quiz.
+     *
+     * @return {void}
+     */
     function showScreenShareGate() {
         buildScreenSharePanel();
         bindScreenShareEscapeLock();
@@ -5530,6 +5546,11 @@ function($, str, ModalFactory, EyeTracking) {
         awayCaptureSession = null;
     }
 
+    /**
+     * Enable or disable Start according to whether the screen has been shared.
+     *
+     * @return {void}
+     */
     function syncStartButtonForScreenShare() {
         if (!screenShareRequired) {
             return;
@@ -6041,7 +6062,13 @@ function($, str, ModalFactory, EyeTracking) {
         // or Preview quiz, because init() runs while the preflight form is
         // rendered into view.php and opening it here would put a share prompt on
         // the quiz view page before the student had asked to start anything.
-        if (Number(args.enablescreenshare)) {
+        // With browser security set to the full screen pop-up, starting the
+        // attempt replaces this document, and a MediaStream cannot outlive the
+        // document that owns it. Asking here would therefore be asking twice:
+        // once for a share that is about to be discarded, then again on the
+        // attempt page. The attempt page prompt is modal and cannot be
+        // dismissed, so nothing is lost by leaving the single ask to it.
+        if (Number(args.enablescreenshare) && args.securewindow !== 'securewindow') {
             screenShareRequired = true;
             syncStartButtonForScreenShare();
             openScreenShareGate = function() {
@@ -7379,11 +7406,319 @@ function($, str, ModalFactory, EyeTracking) {
      * @param {Function} [onVisibility]
      * @return {void}
      */
+    /**
+     * Share of the screen a window must fill to count as maximised.
+     *
+     * A window tiled to half the screen sits near 0.5, a maximised one above
+     * 0.95. The gap is wide, so the exact figure only has to avoid punishing a
+     * window that is a little short of the taskbar.
+     */
+    var SPLITSCREEN_COVERAGE = 0.85;
+
+    /**
+     * How long focus must stay away before it counts.
+     *
+     * Clicking the desktop or a notification moves focus for an instant. Real
+     * use of a second window does not come back this quickly.
+     */
+    var SPLITSCREEN_GRACE_MS = 3000;
+
+    /** One warning per absence, however long they stay in the other window. */
+    var SPLITSCREEN_REPEAT_MS = 30000;
+
+    /** How often to remind a student that their window is not maximised. */
+    var SPLITSCREEN_NUDGE_MS = 60000;
+
+    /**
+     * Gap between evidence stills while the other window stays in front.
+     *
+     * One still proves they switched; a student who then works there for ten
+     * minutes should leave more than a single frame behind. These extra stills
+     * are evidence only and never add warnings, exactly like the away captures
+     * taken during a tab switch.
+     */
+    var SPLITSCREEN_EVIDENCE_MS = 15000;
+
+    /** Ceiling on evidence stills per absence, so one long stay cannot flood. */
+    var SPLITSCREEN_EVIDENCE_MAX = 10;
+
+    var splitScreenEvidenceTimer = null;
+
+    /** True while the browser's own screen-picker dialogue holds focus. */
+    var screenSharePickerOpen = false;
+
+    /**
+     * Ignore focus changes for this long after the watcher starts.
+     *
+     * The attempt page opens with camera and screen prompts, and every one of
+     * them takes focus off the page. Without a settle period the student is
+     * warned for granting the permissions the quiz just asked them for.
+     */
+    var SPLITSCREEN_SETTLE_MS = 15000;
+
+    var splitScreenWatchStartedAt = 0;
+
+    var splitScreenTimer = null;
+    var splitScreenNudgeTimer = null;
+    var splitScreenLastReport = 0;
+    var splitScreenLastNudge = 0;
+    var splitScreenBound = false;
+
+    /**
+     * How much of the screen this browser window covers, 0 to 1.
+     *
+     * @return {number} 1 when the measurement is unavailable, so an unknown
+     *   environment is never treated as a violation.
+     */
+    function windowScreenCoverage() {
+        var sw = (window.screen && (window.screen.availWidth || window.screen.width)) || 0;
+        var sh = (window.screen && (window.screen.availHeight || window.screen.height)) || 0;
+        if (!sw || !sh || !window.outerWidth || !window.outerHeight) {
+            return 1;
+        }
+        return (window.outerWidth * window.outerHeight) / (sw * sh);
+    }
+
+    /**
+     * @return {boolean} Whether the window fills the screen.
+     */
+    function isWindowMaximised() {
+        if (document.fullscreenElement) {
+            return true;
+        }
+        return windowScreenCoverage() >= SPLITSCREEN_COVERAGE;
+    }
+
+    /**
+     * @return {boolean} Whether alerts apply to the page currently on screen.
+     */
+    function splitScreenWatchApplies() {
+        if (document.body.classList.contains('proctorlink-on-summary') ||
+            document.body.classList.contains('proctorlink-on-view') ||
+            quizTerminationInProgress ||
+            shouldSuppressMediaAlerts()) {
+            return false;
+        }
+        // Permission dialogues, the share picker and our own share gate all take
+        // focus away from the page. None of them is the student working
+        // elsewhere, and warning them for answering the quiz's own prompts is
+        // the fastest way to lose their trust in the warnings that matter.
+        if (screenSharePickerOpen || mediaAcquireInProgress) {
+            return false;
+        }
+        if (screenSharePanel && screenSharePanel.open) {
+            return false;
+        }
+        if (screenShareRequired && !screenShareGranted) {
+            return false;
+        }
+        return splitScreenWatchStartedAt > 0 &&
+            (Date.now() - splitScreenWatchStartedAt) > SPLITSCREEN_SETTLE_MS;
+    }
+
+    /**
+     * Record that another window was used beside the quiz.
+     *
+     * Counted with tab switches rather than separately: both mean the student
+     * was working somewhere other than the quiz. The still, when screen sharing
+     * is on, is what turns the inference into evidence, because it shows what
+     * was open next to it.
+     *
+     * @param {number} cmid Course module id
+     * @param {number} attemptid Attempt id
+     * @param {boolean} mainimage Main image flag
+     * @return {void}
+     */
+    function reportSplitScreen(cmid, attemptid, mainimage) {
+        var now = Date.now();
+        if (now - splitScreenLastReport < SPLITSCREEN_REPEAT_MS || !splitScreenWatchApplies()) {
+            return;
+        }
+        splitScreenLastReport = now;
+
+        var message = M.util.get_string('splitscreenwarning', 'quizaccess_quizproctoring');
+        if (proctorlinkWarningCounts.tabswitch) {
+            var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
+            var leftwarnings = Math.max(warningsl - 1, 0);
+            localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
+            if (leftwarnings === 1) {
+                message = M.util.get_string('splitscreenwarningoneleft', 'quizaccess_quizproctoring');
+            } else if (leftwarnings > 1) {
+                message = M.util.get_string(
+                    'splitscreenwarningmultiple', 'quizaccess_quizproctoring', leftwarnings
+                );
+            }
+        }
+        $(document).trigger('popup', message);
+        trackWarningAndMaybeQueueEmail(cmid, attemptid);
+
+        var still = (screenShareGranted && screenCaptureTrack && screenShotDuringAttempt()) ?
+            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55}) :
+            Promise.resolve('');
+        still.then(function(screenimg) {
+            $.ajax({
+                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
+                method: 'POST',
+                data: {
+                    cmid: cmid,
+                    attemptid: attemptid,
+                    mainimage: mainimage,
+                    splitscreen: true,
+                    screenimg: screenimg || ''
+                },
+                success: function(response) {
+                    if (response && response.redirect && response.url) {
+                        redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
+                    }
+                }
+            });
+            return null;
+        }, function() {
+            return null;
+        });
+    }
+
+    /**
+     * Keep photographing the screen while the other window stays in front.
+     *
+     * Runs only while the quiz is still visible and unfocused, which is the
+     * state that produced the warning in the first place. Stops the moment the
+     * student comes back, so returning promptly costs them one still.
+     *
+     * @param {number} cmid Course module id
+     * @param {number} attemptid Attempt id
+     * @param {boolean} mainimage Main image flag
+     * @return {void}
+     */
+    function startSplitScreenEvidence(cmid, attemptid, mainimage) {
+        stopSplitScreenEvidence();
+        if (!screenShareGranted || !screenCaptureTrack) {
+            return;
+        }
+        var taken = 0;
+        splitScreenEvidenceTimer = window.setInterval(function() {
+            var stillAway = !document.hasFocus() && document.visibilityState === 'visible';
+            if (!stillAway || taken >= SPLITSCREEN_EVIDENCE_MAX ||
+                    !screenShareGranted || !screenCaptureTrack || !screenShotDuringAttempt()) {
+                stopSplitScreenEvidence();
+                return;
+            }
+            taken += 1;
+            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
+                .then(function(img) {
+                    if (img) {
+                        recordScreenEvent('awayscreenshot', cmid, attemptid, mainimage, img);
+                    }
+                    return null;
+                }, function() {
+                    return null;
+                });
+        }, SPLITSCREEN_EVIDENCE_MS);
+    }
+
+    /**
+     * @return {void}
+     */
+    function stopSplitScreenEvidence() {
+        if (splitScreenEvidenceTimer) {
+            window.clearInterval(splitScreenEvidenceTimer);
+            splitScreenEvidenceTimer = null;
+        }
+    }
+
+    /**
+     * Watch for a second window being used beside the quiz.
+     *
+     * visibilitychange cannot see this: with two windows side by side the quiz
+     * is never hidden, so no tab switch is reported. What does change is focus.
+     * Focus leaving while the page stays visible, from a window that does not
+     * fill the screen, is the signature of reading in one window and answering
+     * in the other.
+     *
+     * A window that is merely not maximised is only nudged, never recorded:
+     * plenty of students work in a windowed browser without cheating. What is
+     * recorded is focus leaving a still-visible quiz.
+     *
+     * @param {number} cmid Course module id
+     * @param {number} attemptid Attempt id
+     * @param {boolean} mainimage Main image flag
+     * @return {void}
+     */
+    function bindSplitScreenWatch(cmid, attemptid, mainimage) {
+        if (splitScreenBound || !cmid || !attemptid || isProctorlinkQuizIframe()) {
+            return;
+        }
+        splitScreenBound = true;
+        splitScreenWatchStartedAt = Date.now();
+
+        var clearPending = function() {
+            if (splitScreenTimer) {
+                window.clearTimeout(splitScreenTimer);
+                splitScreenTimer = null;
+            }
+        };
+
+        window.addEventListener('blur', function() {
+            // Visibility is what separates the two cases, not window size.
+            // Hidden means the quiz was covered or the tab was left, which the
+            // visibility listener already records; counting it here as well
+            // would charge the student twice for one action. Still visible but
+            // no longer focused means they are working in a window that sits
+            // beside, or on a second screen next to, the quiz. That holds
+            // whether or not this window happens to be maximised, which is why
+            // coverage is not consulted here.
+            if (document.visibilityState !== 'visible' || !splitScreenWatchApplies()) {
+                return;
+            }
+            clearPending();
+            splitScreenTimer = window.setTimeout(function() {
+                splitScreenTimer = null;
+                if (document.hasFocus() || document.visibilityState !== 'visible') {
+                    return;
+                }
+                reportSplitScreen(cmid, attemptid, mainimage);
+                startSplitScreenEvidence(cmid, attemptid, mainimage);
+            }, SPLITSCREEN_GRACE_MS);
+        });
+        window.addEventListener('focus', function() {
+            clearPending();
+            stopSplitScreenEvidence();
+        });
+
+        if (splitScreenNudgeTimer) {
+            window.clearInterval(splitScreenNudgeTimer);
+        }
+        splitScreenNudgeTimer = window.setInterval(function() {
+            if (document.visibilityState !== 'visible' || isWindowMaximised() ||
+                    !splitScreenWatchApplies()) {
+                return;
+            }
+            var now = Date.now();
+            if (now - splitScreenLastNudge < SPLITSCREEN_NUDGE_MS) {
+                return;
+            }
+            splitScreenLastNudge = now;
+            $(document).trigger(
+                'popup', M.util.get_string('splitscreennudge', 'quizaccess_quizproctoring')
+            );
+        }, 5000);
+    }
+
+    /**
+     * Setup tab switch listener
+     *
+     * @param {int} cmid - cmid
+     * @param {int} attemptid - Attempt Id
+     * @param {boolean} mainimage - boolean value
+     * @param {function} onVisibility - visibility callback
+     * @return {void}
+     */
     function bindTabSwitchListener(cmid, attemptid, mainimage, onVisibility) {
         if (tabSwitchListenerBound) {
             return;
         }
         tabSwitchListenerBound = true;
+        bindSplitScreenWatch(cmid, attemptid, mainimage);
         document.addEventListener('visibilitychange', function() {
             if (typeof onVisibility === 'function') {
                 onVisibility(document.visibilityState);

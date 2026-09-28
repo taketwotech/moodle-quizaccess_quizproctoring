@@ -203,11 +203,14 @@ foreach ($combinedimages as $img) {
         // camera failure in every downloaded report. Tab switches and screen
         // events keep their own placeholders: those say something.
         $isscreenrow = $img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED ||
+            $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED ||
             in_array((string) $img->status, QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES, true);
         if ($screenshareonly && !$isscreenrow) {
             continue;
         }
-        if ($img->status === 'minimizedetected') {
+        if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
+        } else if ($img->status === 'minimizedetected') {
             $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/tabswitch.png';
         } else if (in_array($img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
             $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';

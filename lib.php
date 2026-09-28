@@ -61,6 +61,10 @@ define('QUIZACCESS_QUIZPROCTORING_FACEMASKTHRESHOLD', 80);
 define('QUIZACCESS_QUIZPROCTORING_COMPLETION_PASSED', 'completionpassed');
 define('QUIZACCESS_QUIZPROCTORING_COMPLETION_FAILED', 'completionfailed');
 define('QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED', 'minimizedetected');
+// Another window was used beside the quiz: focus moved away while the quiz
+// stayed on screen, which no tab-switch event reports because the page is never
+// hidden.
+define('QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED', 'splitscreendetected');
 define('QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED', 'leftmovedetected');
 define('QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED', 'rightmovedetected');
 define('QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED', 'objectdetected');
@@ -354,7 +358,11 @@ function quizaccess_quizproctoring_counted_statuses($settings) {
 
     $statuses = [];
     if ($counttab) {
+        // Split screen belongs with tab switches: both are the student working
+        // somewhere other than the quiz, and a teacher who does not count one
+        // would not expect the other to end the attempt.
         $statuses[] = QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED;
+        $statuses[] = QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED;
     }
     if ($countface) {
         // Head-turn alerts are read from the webcam as well, so they belong with
@@ -642,6 +650,10 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         'tabwarning',
         'tabwarningoneleft',
         'tabwarningmultiple',
+        'splitscreenwarning',
+        'splitscreenwarningoneleft',
+        'splitscreenwarningmultiple',
+        'splitscreennudge',
         'warningsleft',
         'warning',
         'warnings',

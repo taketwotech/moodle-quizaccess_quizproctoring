@@ -102,7 +102,9 @@ if ($sqlm && !empty($sqlm->userimg)) {
 foreach ($getimages as $img) {
     $target = '';
     if ($img->userimg == '' && $img->image_status != 'M') {
-        if ($img->status === 'minimizedetected') {
+        if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
+        } else if ($img->status === 'minimizedetected') {
             $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/tabswitch.png';
         } else if (in_array($img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
             // Screen-sharing events carry no image of their own; a screen icon

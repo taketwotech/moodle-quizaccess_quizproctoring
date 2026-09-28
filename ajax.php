@@ -39,6 +39,9 @@ $screenimg = optional_param('screenimg', '', PARAM_RAW);
 // A screen-sharing lifecycle event with no image of its own.
 $screenevent = optional_param('screenevent', '', PARAM_ALPHA);
 $deviceinfo = optional_param('deviceinfo', '', PARAM_TEXT);
+// Another window was used beside the quiz. Sent with a still of the shared
+// screen when screen sharing is on, and on its own when it is not.
+$splitscreen = optional_param('splitscreen', false, PARAM_BOOL);
 
 $domainblockedresponse = function() use ($mainimage, $attemptid, $img, $cmid) {
     global $DB;
@@ -128,7 +131,7 @@ if (optional_param('devicesync', 0, PARAM_BOOL)) {
 // away captures are recorded. Anything else can only come from a browser still
 // running a cached copy of the old script, and would store a no-camera warning.
 if (
-    !$tab && $screenevent === '' &&
+    !$tab && !$splitscreen && $screenevent === '' &&
     $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $cm->instance])
 ) {
     echo json_encode(['success' => 1]);
@@ -168,7 +171,10 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         die();
     }
 
-    if (!$img && !$tab) {
+    // A split-screen report also arrives without an image and without the tab
+    // flag, so it has to be excluded here or it would be filed as a missing
+    // camera and never reach its own branch below.
+    if (!$img && !$tab && !$splitscreen) {
         try {
             quizproctoring_ajax_storeimage(
                 $img,
@@ -185,6 +191,33 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 'errorcode' => 1,
                 'error' => $e->getMessage(),
             ]);
+        }
+        die();
+    }
+
+    if (!$img && $splitscreen) {
+        try {
+            // A still of the whole screen is the evidence here: it shows what
+            // was open beside the quiz. Only present when screen sharing is on,
+            // and the record is written either way.
+            $splitimage = '';
+            if ($screenimg !== '' && preg_match('#^data:image/(png|jpeg|jpg);base64,#i', $screenimg)) {
+                $splitimage = $screenimg;
+            }
+            quizproctoring_ajax_storeimage(
+                $splitimage,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                $mainimage,
+                QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
+                ''
+            );
+            echo json_encode(['success' => 1]);
+        } catch (quizproctoring_autosubmit_exception $e) {
+            echo json_encode($e->redirectpayload);
+        } catch (moodle_exception $e) {
+            echo json_encode(['success' => 1]);
         }
         die();
     }
