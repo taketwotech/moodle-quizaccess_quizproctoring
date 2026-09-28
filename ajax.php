@@ -34,6 +34,8 @@ $cmid = required_param('cmid', PARAM_INT);
 $attemptid = required_param('attemptid', PARAM_INT);
 $mainimage = optional_param('mainimage', false, PARAM_BOOL);
 $tab = optional_param('tab', false, PARAM_BOOL);
+// A still of the shared screen, attached to a tab switch or an away capture.
+$screenimg = optional_param('screenimg', '', PARAM_RAW);
 // A screen-sharing lifecycle event with no image of its own.
 $screenevent = optional_param('screenevent', '', PARAM_ALPHA);
 $deviceinfo = optional_param('deviceinfo', '', PARAM_TEXT);
@@ -122,9 +124,9 @@ if (optional_param('devicesync', 0, PARAM_BOOL)) {
     die();
 }
 
-// Screen-sharing-only quizzes never use the webcam, so only tab switches are
-// recorded. Anything else can only come from a browser still running a cached
-// copy of the old script, and would store a no-camera warning.
+// Screen-sharing-only quizzes never use the webcam, so only tab switches and
+// away captures are recorded. Anything else can only come from a browser still
+// running a cached copy of the old script, and would store a no-camera warning.
 if (
     !$tab && $screenevent === '' &&
     $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $cm->instance])
@@ -141,10 +143,28 @@ if ($mainentry && !empty($mainentry->isautosubmit)) {
 }
 if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab && $screenevent !== '') {
-        // Screen stills are not stored. They photographed the summary page and
-        // whatever the student had open outside the quiz. A cached script may
-        // still post them; acknowledge the request and keep nothing.
-        echo json_encode(['success' => 1]);
+        try {
+            // Only away captures are recorded. Lifecycle events stay unstored.
+            // The client posts these only while the student is on the attempt.
+            if (in_array($screenevent, QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES, true)) {
+                $eventimage = '';
+                if ($screenimg !== '' && preg_match('#^data:image/(png|jpeg|jpg);base64,#i', $screenimg)) {
+                    $eventimage = $screenimg;
+                }
+                quizproctoring_ajax_storeimage(
+                    $eventimage,
+                    $cmid,
+                    $attemptid,
+                    $cm->instance,
+                    $mainimage,
+                    $screenevent,
+                    ''
+                );
+            }
+            echo json_encode(['success' => 1]);
+        } catch (moodle_exception $e) {
+            echo json_encode(['success' => 1]);
+        }
         die();
     }
 
@@ -171,10 +191,14 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
 
     if (!$img && $tab) {
         try {
-            // No still on a tab switch. That frame is the summary page or
-            // something outside the quiz, and it must not be stored.
+            // The still taken while the student was away from the attempt.
+            // Summary and off-quiz pages never send one.
+            $tabimage = '';
+            if ($screenimg !== '' && preg_match('#^data:image/(png|jpeg|jpg);base64,#i', $screenimg)) {
+                $tabimage = $screenimg;
+            }
             quizproctoring_ajax_storeimage(
-                '',
+                $tabimage,
                 $cmid,
                 $attemptid,
                 $cm->instance,

@@ -15,14 +15,12 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Strings for the quizaccess_quizproctoring plugin.
+ * Strings for component 'quizaccess_quizproctoring', language 'tr'.
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -45,11 +43,13 @@ $string['audionotsupported'] = 'Tarayıcınız ses öğesini desteklemiyor.';
 $string['audiosdeleted'] = 'Sesler Başarıyla Silindi';
 $string['autosubmit'] = 'Uyarı eşiğine ulaşıldı. Testiniz otomatik olarak gönderildi.';
 $string['autosubmitbyteacher'] = 'Sınavınız gönderildi.';
+$string['awayscreenshot'] = 'Testten uzaklaşırken ekran yakalandı';
 $string['buycredit'] = 'Krediler satın al';
 $string['checkgetuserinfo'] = 'Kullanıcı Bilgilerini Kontrol Et';
 $string['clickpicture'] = 'Sınava başlamadan önce lütfen kendi resminizi çekin';
 $string['confirmation'] = 'Onay';
 $string['confirmationconcent'] = 'Bu test sırasında gözetim amacıyla web kamerası ile izlenmeyi ve kaydedilmeyi kabul ediyorum.';
+$string['confirmationconsentscreenshare'] = 'Bu test sırasında gözetim amacıyla ekran paylaşımını ve izlemeyi kabul ediyorum.';
 $string['contactproctorlinksupport'] = 'ProctorLink Destek ile iletişime geçin';
 $string['creditbalanceupdatenote'] = 'Not: Kredi bakiyesi 12 saatte bir güncellenir, bu nedenle son kullanımınız bir gecikmeyle yansıtılabilir.';
 $string['creditbaseplan'] = 'Kredi Tabanlı';
@@ -100,6 +100,12 @@ $string['enableprofilematch'] = 'Profil resmi eşleşmesini etkinleştir';
 $string['enableprofilematch_help'] = 'Etkinleştirildiğinde, kullanıcıların teste başlamadan önce profil resimleriyle kimlik doğrulaması yapmaları gerekir.';
 $string['enablerecordaudio'] = 'Ses kaydını etkinleştir';
 $string['enablerecordaudio_help'] = 'Gözetim amaçlı olarak test denemeleri sırasında sistemin ses kaydetmesine izin verin.';
+$string['enablescreenshare'] = 'Ekran paylaşımını etkinleştir';
+$string['enablescreenshare_help'] = 'Öğrencilerin denemeye başlamadan önce ekranlarını paylaşmalarını zorunlu kılar.
+
+Öğrenciler ekranlarının tamamını paylaşmalıdır. Tek bir sekme veya pencere paylaşımı reddedilir ve ekranın tamamı paylaşılana kadar deneme başlatılamaz.
+
+Ekran kimseye yayınlanmaz. Öğrenci soruları yanıtlarken test sekmesinden ayrıldığında paylaşılan ekranın bir görüntüsü alınır. Özet sayfasında veya öğrencinin testten ayrılmasından sonra görüntü alınmaz.';
 $string['enablestudentvideo'] = 'Kullanıcı videosunu test sırasında etkinleştir';
 $string['enablestudentvideo_help'] = 'Etkinleştirildiğinde, kullanıcılar test sırasında kendi videolarını görebilir.';
 $string['enableteacherproctor'] = 'Canlı gözetim';
@@ -164,6 +170,7 @@ $string['notmatchedprofile'] = 'Profil resminiz mevcut görüntünüzle eşleşm
 $string['novideo'] = 'Video yok';
 $string['objectdetected'] = 'Şüpheli nesneler tespit edildi. {$a}';
 $string['oneminute'] = '1 dakika';
+$string['pagereloaded'] = 'Deneme sırasında sayfa yenilendi';
 $string['pdf_analysis_title'] = 'TEST KİMLİĞİ İÇİN GÖZETİM ANALİZİ: {$a}';
 $string['pdf_assessment'] = 'Değerlendirme';
 $string['pdf_course'] = 'Kurs';
@@ -191,6 +198,7 @@ $string['privacy:metadata'] = 'Proctoring test erişim kuralı eklentisi herhang
 $string['proctoring_image_show'] = 'Gözetim Görsellerini Göster';
 $string['proctoring_image_show_help'] = 'Etkinleştirildiğinde, gözetim görselleri rapor sayfasında görüntülenebilir.';
 $string['proctoring_videolink'] = 'Test gözetim video bağlantısı';
+$string['proctoringaccessrestricted'] = 'Bu sitede gözetim erişimi kısıtlanmıştır.';
 $string['proctoringaudio'] = 'Gözetim Sesi';
 $string['proctoringaudio_help'] = 'Kullanıcı etkinliğini izlemek için gözetim oturumu sırasında yakalanan ses.';
 $string['proctoringerror'] = 'Bu test yalnızca Gözetim ile yapılabilir.';
@@ -202,7 +210,6 @@ $string['proctoringimages_help'] = 'Kullanıcı etkinliğini izlemek için göze
 $string['proctoringlink'] = 'Gözetim video bağlantısı';
 $string['proctoringlink_help'] = 'Test gözetimi sürecini gösteren bir tanıtım videosu bağlantısı ekleyin.';
 $string['proctoringnotice'] = 'Bu test, kullanıcı denemeleri için gözetim erişimi gerektirecek şekilde yapılandırılmıştır.';
-$string['proctoringaccessrestricted'] = 'Bu sitede gözetim erişimi kısıtlanmıştır.';
 $string['proctoringreport'] = 'Gözetim Kullanıcı Raporu';
 $string['proctoringtimeinterval'] = 'Zaman Aralığı';
 $string['proctoringtimeinterval_help'] = 'Gözetim kontrollerinin test sırasında ne sıklıkla yapılacağını belirlemek için zaman aralığını ayarlayın.';
@@ -231,15 +238,28 @@ $string['reviewattempts'] = 'Denemeyi İncele';
 $string['reviewattempts_help'] = 'Bu kullanıcının deneme kayıtlarını, gözetim uyarılarını ve şüpheli etkinlikleri ayrıntılı olarak inceleyin.';
 $string['reviewattemptsu'] = '{$a} için deneme görsellerini incele';
 $string['rightmovedetected'] = '2 saniyeden uzun süre sağa bakılıyor. {$a}';
+$string['screensharebutton'] = 'Ekranımı paylaş';
+$string['screensharefailed'] = 'Ekran paylaşımı başlatılamadı. Lütfen tekrar deneyin.';
+$string['screensharenotsupported'] = 'Bu tarayıcı ekranınızı paylaşamıyor. Lütfen Chrome, Edge veya Firefox\'un masaüstü sürümünü kullanın.';
+$string['screenshareonly'] = 'Yalnızca ekran paylaşımı (web kamerası yok)';
+$string['screenshareonly_help'] = 'Öğrenciler deneme boyunca ekranlarının tamamını paylaşır ve web kamerası kullanılmaz. Kimlik fotoğrafı çekilmez ve web kamerası görüntüsü kaydedilmez. Sekme değişiklikleri yine kaydedilir. Öğrenci test sorularındayken test sekmesinden ayrıldığında paylaşılan ekranın bir görüntüsü alınır. Özet sayfasında veya öğrencinin testten ayrılmasından sonra ekran yakalanmaz.';
+$string['screenshareonlynotice'] = 'Bu test, deneme boyunca ekranınızın tamamını paylaşmanızı gerektirir. Web kameranız kullanılmayacaktır.';
+$string['screenshareprompt'] = 'Ekranınızı paylaşın';
+$string['screensharepromptbody'] = 'Bu test, deneme süresi boyunca ekranınızın tamamının paylaşılmasını gerektirir. Tarayıcınız sorduğunda Tüm Ekran\'ı seçin.';
+$string['screensharesharing'] = 'Ekran paylaşıldı';
+$string['screensharestarted'] = 'Ekran paylaşımı başlatıldı';
+$string['screensharestopped'] = 'Ekran paylaşımı durduruldu';
+$string['screensharetabrejected'] = 'Tek bir sekme paylaştınız. Devam etmek için Tüm Ekran\'ı seçin.';
+$string['screensharewindowrejected'] = 'Tek bir pencere paylaştınız. Devam etmek için Tüm Ekran\'ı seçin.';
 $string['selectanswer'] = 'Lütfen bir cevap seçin';
 $string['serviceoption'] = 'Yüz Eşleşme Servis Seçeneği';
 $string['serviceoption_desc'] = 'Yüzleri eşleştirmek için kullanılacak servis';
+$string['sessionsremaining'] = 'Kalan Oturumlar:';
+$string['sessionsremainingupdatenote'] = 'Not: Kalan oturum sayısı 12 saatte bir güncellenir, bu nedenle son kullanımınız bir gecikmeyle yansıtılabilir.';
 $string['showprofileimage'] = 'Profil Resmi';
 $string['showprofileimagemsg'] = 'Profil resmi yüklenmemiş';
 $string['started'] = 'Başlangıç';
 $string['started_help'] = 'Test denemesinin başladığı tarih ve saat.';
-$string['sessionsremaining'] = 'Kalan Oturumlar:';
-$string['sessionsremainingupdatenote'] = 'Not: Kalan oturum sayısı 12 saatte bir güncellenir, bu nedenle son kullanımınız bir gecikmeyle yansıtılabilir.';
 $string['storeallimages'] = 'Tüm görselleri sakla';
 $string['storeallimages_help'] = 'Etkinleştirildiğinde, gözetim oturumu sırasında yalnızca uyarı tetikleyen görseller değil, tüm görseller saklanır.';
 $string['submitted'] = 'Gönderildi';
@@ -280,6 +300,11 @@ $string['viewallimages_checkbox'] = 'Testten kaydedilen tüm görselleri görün
 $string['viewaudio'] = 'Sesi dinle';
 $string['viewproctoringreport'] = 'Gözetim Raporunu Görüntüle';
 $string['viewstudentonline'] = 'Çevrimiçi Kullanıcıları Görüntüle';
+$string['warn_on_facetrack'] = 'Yüz takibi uyarılarını say';
+$string['warn_on_facetrack_help'] = 'Web kamerasının uyarı eşiğine saydığı uyarılar: yüz yok, birden fazla yüz, yüz eşleşmedi ve yüz kapalı. Kamera veya mikrofon kullanılamıyor uyarısı gösterilir ve sayıma dahil edilmez.';
+$string['warn_on_tabswitch'] = 'Sekme değiştirme uyarılarını say';
+$string['warn_on_tabswitch_help'] = 'Kullanıcı testten ayrıldığında uyarı eşiğine sayılan uyarılar: sekme veya pencere değiştirme ve test Moodle\'ın tam ekran açılır tarayıcı güvenliğini kullandığında tam ekrandan çıkma.';
+$string['warnalertsnoneselected'] = 'Sayılacak en az bir uyarı türü seçin veya uyarı eşiğini sınırsız olarak ayarlayın.';
 $string['warning'] = ' uyarı';
 $string['warning_email_body'] = 'Merhaba,
 
@@ -300,8 +325,6 @@ $string['warning_email_threshold'] = 'E-posta bildirimi tetikleme eşiği';
 $string['warning_email_threshold_help'] = 'Yalnızca uyarı eşiği Sınırsız olarak ayarlandığında geçerlidir. Bir öğrencinin uyarıları bu sayıya ulaştığında bildirim e-postası gönderir. E-posta bildirimlerini kapatmak için Devre Dışı olarak ayarlayın.';
 $string['warning_email_trigger_role'] = 'Bildirim alıcı rolü';
 $string['warning_email_trigger_role_help'] = 'Uyarı e-posta eşiğine ulaşıldığında bildirim e-postasını alacak ders rolünü seçin.';
-$string['warn_on_facetrack'] = 'Yüz takibi uyarılarını say';
-$string['warn_on_facetrack_help'] = 'Web kamerasının uyarı eşiğine saydığı uyarılar: yüz yok, birden fazla yüz, yüz eşleşmedi ve yüz kapalı. Kamera veya mikrofon kullanılamıyor uyarısı gösterilir ve sayıma dahil edilmez.';
 $string['warning_threshold'] = 'Gözetimli testte uyarı eşiği';
 $string['warning_threshold_help'] = 'Bir kullanıcının gözetimli testte diskalifiye edilmeden önce alabileceği maksimum uyarı sayısını ayarlayın.';
 $string['warningaws'] = 'Teste devam etmek için lütfen <a href="{$a}">AWS yapılandırmasını</a> tamamlayın.';

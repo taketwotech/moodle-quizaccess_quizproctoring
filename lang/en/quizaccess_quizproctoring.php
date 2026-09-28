@@ -15,14 +15,12 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Strings for the quizaccess_proctoring plugin.
+ * Strings for component 'quizaccess_quizproctoring', language 'en'.
  *
  * @package    quizaccess_quizproctoring
- * @subpackage proctoring
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -45,11 +43,13 @@ $string['audionotsupported'] = 'Your browser does not support the audio element.
 $string['audiosdeleted'] = 'Audios Deleted Successfully';
 $string['autosubmit'] = 'The warning threshold has been reached. Your quiz has been automatically submitted.';
 $string['autosubmitbyteacher'] = 'Your quiz has been submitted.';
+$string['awayscreenshot'] = 'Screen captured while away from the quiz';
 $string['buycredit'] = 'Buy credits';
 $string['checkgetuserinfo'] = 'Check Get User Info';
 $string['clickpicture'] = 'Please capture your picture before starting the exam';
 $string['confirmation'] = 'Confirmation';
 $string['confirmationconcent'] = 'I consent to webcam monitoring and recording for proctoring during this quiz.';
+$string['confirmationconsentscreenshare'] = 'I consent to screen sharing and monitoring for proctoring during this quiz.';
 $string['contactproctorlinksupport'] = 'Contact ProctorLink Support';
 $string['creditbalanceupdatenote'] = 'Note: Credit balance updates every 12 hours, so your latest usage might reflect with a delay.';
 $string['creditbaseplan'] = 'Credit-Based';
@@ -100,6 +100,12 @@ $string['enableprofilematch'] = 'Enable profile picture match';
 $string['enableprofilematch_help'] = 'When enabled, users must verify their profile picture before starting the quiz.';
 $string['enablerecordaudio'] = 'Enable audio recording';
 $string['enablerecordaudio_help'] = 'Allow the system to record audio during quiz attempts for proctoring purposes.';
+$string['enablescreenshare'] = 'Enable screen sharing';
+$string['enablescreenshare_help'] = 'Require students to share their screen before they can start the attempt.
+
+Students must share their entire screen. Sharing a single tab or window is rejected and the attempt cannot start until the whole screen is shared.
+
+The screen is not streamed to anyone. While the student is answering questions, a still of the shared screen is taken when they leave the quiz tab. Stills are not taken on the summary page or after they leave the quiz.';
 $string['enablestudentvideo'] = 'Enable user video during quiz';
 $string['enablestudentvideo_help'] = 'When enabled, users can view their own video during the quiz.';
 $string['enableteacherproctor'] = 'Live proctoring';
@@ -164,6 +170,7 @@ $string['notmatchedprofile'] = 'Your profile image does not match your current i
 $string['novideo'] = 'No Videos';
 $string['objectdetected'] = 'Suspicious objects detected. {$a}';
 $string['oneminute'] = '1 minute';
+$string['pagereloaded'] = 'Page reloaded during attempt';
 $string['pdf_analysis_title'] = 'PROCTORING ANALYSIS For QUIZ ID: {$a}';
 $string['pdf_assessment'] = 'Assessment';
 $string['pdf_course'] = 'Course';
@@ -191,6 +198,7 @@ $string['privacy:metadata'] = 'The Proctoring quiz access rule plugin does not s
 $string['proctoring_image_show'] = 'Show Proctoring Images';
 $string['proctoring_image_show_help'] = 'If set, Proctoring Images can be displayed on Proctoring Report page.';
 $string['proctoring_videolink'] = "Quiz proctoring video link";
+$string['proctoringaccessrestricted'] = 'Proctoring access on this site is restricted.';
 $string['proctoringaudio'] = 'Proctoring Audio';
 $string['proctoringaudio_help'] = 'Audio captured during the proctoring session for monitoring user activity.';
 $string['proctoringerror'] = 'This quiz has been set up so that it may only be attempted using the Proctoring.';
@@ -202,7 +210,6 @@ $string['proctoringimages_help'] = 'Images captured during the proctoring sessio
 $string['proctoringlink'] = 'Proctoring video link';
 $string['proctoringlink_help'] = "Provide a demo video link showcasing the quiz proctoring process.";
 $string['proctoringnotice'] = 'This quiz is configured to require proctored access for user attempts.';
-$string['proctoringaccessrestricted'] = 'Proctoring access on this site is restricted.';
 $string['proctoringreport'] = 'Proctoring User Report';
 $string['proctoringtimeinterval'] = 'Time interval';
 $string['proctoringtimeinterval_help'] = 'Set the time interval to define how frequently proctoring checks are performed during the quiz.';
@@ -231,15 +238,28 @@ $string['reviewattempts'] = 'Review Attempt';
 $string['reviewattempts_help'] = 'Review detailed logs of this user\'s attempt, including any proctoring alerts and suspicious activities.';
 $string['reviewattemptsu'] = 'Review attempt images for {$a}';
 $string['rightmovedetected'] = 'Looking right for more than 2 seconds. {$a}';
+$string['screensharebutton'] = 'Share my screen';
+$string['screensharefailed'] = 'Screen sharing could not be started. Please try again.';
+$string['screensharenotsupported'] = 'This browser cannot share your screen. Please use a desktop version of Chrome, Edge or Firefox.';
+$string['screenshareonly'] = 'Screen sharing only (no webcam)';
+$string['screenshareonly_help'] = 'Students share their entire screen for the whole attempt and the webcam is not used. No identity photo is taken and no webcam images are captured. Tab switches are still recorded. While the student is on the quiz questions, a still of the shared screen is taken when they leave the quiz tab. The screen is not captured on the summary page or after they leave the quiz.';
+$string['screenshareonlynotice'] = 'This quiz requires you to share your entire screen for the whole attempt. Your webcam will not be used.';
+$string['screenshareprompt'] = 'Share your screen';
+$string['screensharepromptbody'] = 'This quiz requires your entire screen to be shared for the duration of the attempt. Choose Entire Screen when your browser asks.';
+$string['screensharesharing'] = 'Screen shared';
+$string['screensharestarted'] = 'Screen sharing started';
+$string['screensharestopped'] = 'Screen sharing stopped';
+$string['screensharetabrejected'] = 'You shared a single tab. Choose Entire Screen to continue.';
+$string['screensharewindowrejected'] = 'You shared a single window. Choose Entire Screen to continue.';
 $string['selectanswer'] = 'Please select an answer';
 $string['serviceoption'] = 'Facematch Service Option';
 $string['serviceoption_desc'] = 'Service to match faces';
+$string['sessionsremaining'] = 'Sessions Remaining:';
+$string['sessionsremainingupdatenote'] = 'Note: Session remaining updates every 12 hours, so your latest usage might reflect with a delay.';
 $string['showprofileimage'] = 'Profile Image';
 $string['showprofileimagemsg'] = 'No profile picture uploaded';
 $string['started'] = 'Started';
 $string['started_help'] = 'The date and time when the quiz attempt began.';
-$string['sessionsremaining'] = 'Sessions Remaining:';
-$string['sessionsremainingupdatenote'] = 'Note: Session remaining updates every 12 hours, so your latest usage might reflect with a delay.';
 $string['storeallimages'] = 'Store all images';
 $string['storeallimages_help'] = 'When enabled, all images captured during proctoring sessions are stored, not just those triggering warnings.';
 $string['submitted'] = 'Submitted';
@@ -280,6 +300,11 @@ $string['viewallimages_checkbox'] = 'To view all images saved from the quiz, ple
 $string['viewaudio'] = 'Listen audio';
 $string['viewproctoringreport'] = 'View Proctoring Report';
 $string['viewstudentonline'] = 'View Online Users';
+$string['warn_on_facetrack'] = 'Count face track alerts';
+$string['warn_on_facetrack_help'] = 'Count alerts raised by the webcam towards the warning threshold: no face, more than one face, face not matched, and face covered. Camera or microphone unavailable still warns the student and does not count.';
+$string['warn_on_tabswitch'] = 'Count tab switch alerts';
+$string['warn_on_tabswitch_help'] = 'Count alerts raised when the user leaves the quiz towards the warning threshold: switching tab or window, and leaving full screen when the quiz uses Moodle\'s full screen pop-up browser security.';
+$string['warnalertsnoneselected'] = 'Select at least one alert type to count, or set the warning threshold to unlimited.';
 $string['warning'] = ' warning';
 $string['warning_email_body'] = 'Hi,
 
@@ -300,33 +325,6 @@ $string['warning_email_threshold'] = 'Email notification trigger threshold';
 $string['warning_email_threshold_help'] = 'Applies only when warning threshold is set to Unlimited. Sends a notification email when a student\'s warnings reach this number. Set to Disabled to turn off email notifications.';
 $string['warning_email_trigger_role'] = 'Notification recipient role';
 $string['warning_email_trigger_role_help'] = 'Select the course role that receives the notification email when the warning email threshold is reached.';
-$string['screensharestopped'] = 'Screen sharing stopped';
-$string['screensharestarted'] = 'Screen sharing started';
-$string['pagereloaded'] = 'Page reloaded during attempt';
-$string['awayscreenshot'] = 'Screen captured while away from the quiz';
-$string['screenshareonly'] = 'Screen sharing only (no webcam)';
-$string['screenshareonly_help'] = 'Students share their entire screen for the whole attempt and the webcam is not used. No identity photo is taken and no webcam images are captured. Tab switches are still recorded. The screen is not captured on the summary page or while the student is outside the quiz.';
-$string['screenshareonlynotice'] = 'This quiz requires you to share your entire screen for the whole attempt. Your webcam will not be used.';
-$string['confirmationconsentscreenshare'] = 'I consent to screen sharing and monitoring for proctoring during this quiz.';
-$string['enablescreenshare'] = 'Enable screen sharing';
-$string['enablescreenshare_help'] = 'Require students to share their screen before they can start the attempt.
-
-Students must share their entire screen. Sharing a single tab or window is rejected and the attempt cannot start until the whole screen is shared.
-
-The screen is not streamed to anyone. Screen stills are not taken on the summary page or while the student is outside the quiz.';
-$string['screenshareprompt'] = 'Share your screen';
-$string['screensharepromptbody'] = 'This quiz requires your entire screen to be shared for the duration of the attempt. Choose Entire Screen when your browser asks.';
-$string['screensharebutton'] = 'Share my screen';
-$string['screensharetabrejected'] = 'You shared a single tab. Choose Entire Screen to continue.';
-$string['screensharewindowrejected'] = 'You shared a single window. Choose Entire Screen to continue.';
-$string['screensharenotsupported'] = 'This browser cannot share your screen. Please use a desktop version of Chrome, Edge or Firefox.';
-$string['screensharefailed'] = 'Screen sharing could not be started. Please try again.';
-$string['screensharesharing'] = 'Screen shared';
-$string['warn_on_facetrack'] = 'Count face track alerts';
-$string['warn_on_facetrack_help'] = 'Count alerts raised by the webcam towards the warning threshold: no face, more than one face, face not matched, and face covered. Camera or microphone unavailable still warns the student and does not count.';
-$string['warn_on_tabswitch'] = 'Count tab switch alerts';
-$string['warn_on_tabswitch_help'] = 'Count alerts raised when the user leaves the quiz towards the warning threshold: switching tab or window, and leaving full screen when the quiz uses Moodle\'s full screen pop-up browser security.';
-$string['warnalertsnoneselected'] = 'Select at least one alert type to count, or set the warning threshold to unlimited.';
 $string['warning_threshold'] = 'Warning threshold during proctored quiz';
 $string['warning_threshold_help'] = 'Set the maximum number of warnings a user may receive before being disqualified from the proctored quiz.';
 $string['warningaws'] = 'Please complete <a href="{$a}">AWS configuration</a> to continue with quiz.';

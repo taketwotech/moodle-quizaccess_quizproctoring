@@ -1499,6 +1499,7 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
    is what calls getDisplayMedia(), which needs the click to land here. */
 /* Fallback backdrop only, for browsers with no <dialog>.showModal(). The
    native path paints its own ::backdrop in the top layer instead. */
+body.proctorlink-screenshare-gating::before,
 body.proctorlink-screenshare-fallback::before {
     content: "";
     position: fixed;

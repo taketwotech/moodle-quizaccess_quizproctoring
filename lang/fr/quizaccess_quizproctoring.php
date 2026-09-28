@@ -15,14 +15,12 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Strings for the quizaccess_quizproctoring plugin.
+ * Strings for component 'quizaccess_quizproctoring', language 'fr'.
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -45,11 +43,13 @@ $string['audionotsupported'] = 'Votre navigateur ne prend pas en charge l\'élé
 $string['audiosdeleted'] = 'Audios supprimés avec succès';
 $string['autosubmit'] = 'Le seuil d\'avertissement a été atteint. Votre quiz a été automatiquement soumis.';
 $string['autosubmitbyteacher'] = 'Votre questionnaire a été soumis.';
+$string['awayscreenshot'] = 'Écran capturé pendant l\'absence du quiz';
 $string['buycredit'] = 'Acheter des crédits';
 $string['checkgetuserinfo'] = 'Vérifier les informations utilisateur';
 $string['clickpicture'] = 'Veuillez capturer votre photo avant de commencer l\'examen';
 $string['confirmation'] = 'Confirmation';
 $string['confirmationconcent'] = 'Je consens à la surveillance et à l\'enregistrement par webcam pendant ce quiz.';
+$string['confirmationconsentscreenshare'] = 'Je consens au partage d\'écran et à la surveillance à des fins de proctorat pendant ce quiz.';
 $string['contactproctorlinksupport'] = 'Contacter le support ProctorLink';
 $string['creditbalanceupdatenote'] = 'Note : Le solde de crédit est mis à jour toutes les 12 heures, votre dernière utilisation peut donc être reflétée avec un délai.';
 $string['creditbaseplan'] = 'À base de crédit';
@@ -100,6 +100,12 @@ $string['enableprofilematch'] = 'Activer la correspondance de la photo de profil
 $string['enableprofilematch_help'] = 'Lorsqu\'elle est activée, les utilisateurs doivent vérifier leur photo de profil avant de commencer le quiz.';
 $string['enablerecordaudio'] = 'Activer l\'enregistrement audio';
 $string['enablerecordaudio_help'] = 'Permettre au système d\'enregistrer l\'audio pendant les tentatives de quiz à des fins de surveillance.';
+$string['enablescreenshare'] = 'Activer le partage d\'écran';
+$string['enablescreenshare_help'] = 'Exiger que les étudiants partagent leur écran avant de pouvoir commencer la tentative.
+
+Les étudiants doivent partager leur écran entier. Le partage d\'un seul onglet ou d\'une seule fenêtre est refusé et la tentative ne peut pas commencer tant que l\'écran entier n\'est pas partagé.
+
+L\'écran n\'est diffusé à personne. Pendant que l\'étudiant répond aux questions, une capture de l\'écran partagé est prise lorsqu\'il quitte l\'onglet du quiz. Aucune capture n\'est prise sur la page de résumé ni après qu\'il a quitté le quiz.';
 $string['enablestudentvideo'] = 'Activer la vidéo de l\'utilisateur pendant le quiz';
 $string['enablestudentvideo_help'] = 'Lorsqu\'elle est activée, les utilisateurs peuvent voir leur propre vidéo pendant le quiz.';
 $string['enableteacherproctor'] = 'Surveillance en direct';
@@ -164,6 +170,7 @@ $string['notmatchedprofile'] = 'Votre image de profil ne correspond pas à votre
 $string['novideo'] = 'Aucune vidéo';
 $string['objectdetected'] = 'Objets suspects détectés. {$a}';
 $string['oneminute'] = '1 minute';
+$string['pagereloaded'] = 'Page rechargée pendant la tentative';
 $string['pdf_analysis_title'] = 'ANALYSE DE SURVEILLANCE POUR LE QUIZ ID : {$a}';
 $string['pdf_assessment'] = 'Évaluation';
 $string['pdf_course'] = 'Cours';
@@ -191,6 +198,7 @@ $string['privacy:metadata'] = 'Le plugin de règle d\'accès au quiz surveillé 
 $string['proctoring_image_show'] = 'Afficher les images de surveillance';
 $string['proctoring_image_show_help'] = 'Si activé, les images de surveillance seront affichées sur la page de rapport.';
 $string['proctoring_videolink'] = 'Lien vidéo de surveillance du quiz';
+$string['proctoringaccessrestricted'] = 'L\'accès à la surveillance sur ce site est restreint.';
 $string['proctoringaudio'] = 'Audio de surveillance';
 $string['proctoringaudio_help'] = 'Audio capturé pendant la session de surveillance pour surveiller l\'activité de l\'utilisateur.';
 $string['proctoringerror'] = 'Ce quiz est configuré pour être tenté uniquement avec la surveillance.';
@@ -202,7 +210,6 @@ $string['proctoringimages_help'] = 'Images capturées pendant la session de surv
 $string['proctoringlink'] = 'Lien vidéo de surveillance';
 $string['proctoringlink_help'] = 'Fournissez un lien vers une vidéo de démonstration présentant le processus de surveillance du quiz.';
 $string['proctoringnotice'] = 'Ce quiz nécessite un accès surveillé pour les tentatives utilisateur.';
-$string['proctoringaccessrestricted'] = 'L\'accès à la surveillance sur ce site est restreint.';
 $string['proctoringreport'] = 'Rapport utilisateur de surveillance';
 $string['proctoringtimeinterval'] = 'Intervalle de temps';
 $string['proctoringtimeinterval_help'] = 'Définissez l\'intervalle de temps pour déterminer la fréquence des vérifications de surveillance pendant le quiz.';
@@ -231,15 +238,28 @@ $string['reviewattempts'] = 'Revoir la tentative';
 $string['reviewattempts_help'] = 'Consulter les journaux détaillés de cette tentative, y compris les alertes de surveillance et les activités suspectes.';
 $string['reviewattemptsu'] = 'Revoir les images de la tentative pour {$a}';
 $string['rightmovedetected'] = 'Regard vers la droite pendant plus de 2 secondes. {$a}';
+$string['screensharebutton'] = 'Partager mon écran';
+$string['screensharefailed'] = 'Le partage d\'écran n\'a pas pu être démarré. Veuillez réessayer.';
+$string['screensharenotsupported'] = 'Ce navigateur ne peut pas partager votre écran. Veuillez utiliser une version de bureau de Chrome, Edge ou Firefox.';
+$string['screenshareonly'] = 'Partage d\'écran uniquement (sans webcam)';
+$string['screenshareonly_help'] = 'Les étudiants partagent leur écran entier pendant toute la tentative et la webcam n\'est pas utilisée. Aucune photo d\'identité n\'est prise et aucune image de webcam n\'est capturée. Les changements d\'onglet sont toujours enregistrés. Pendant que l\'étudiant est sur les questions du quiz, une capture de l\'écran partagé est prise lorsqu\'il quitte l\'onglet du quiz. L\'écran n\'est pas capturé sur la page de résumé ni après qu\'il a quitté le quiz.';
+$string['screenshareonlynotice'] = 'Ce quiz exige que vous partagiez votre écran entier pendant toute la tentative. Votre webcam ne sera pas utilisée.';
+$string['screenshareprompt'] = 'Partagez votre écran';
+$string['screensharepromptbody'] = 'Ce quiz exige que votre écran entier soit partagé pendant toute la durée de la tentative. Choisissez Écran entier lorsque votre navigateur le demande.';
+$string['screensharesharing'] = 'Écran partagé';
+$string['screensharestarted'] = 'Partage d\'écran démarré';
+$string['screensharestopped'] = 'Partage d\'écran arrêté';
+$string['screensharetabrejected'] = 'Vous avez partagé un seul onglet. Choisissez Écran entier pour continuer.';
+$string['screensharewindowrejected'] = 'Vous avez partagé une seule fenêtre. Choisissez Écran entier pour continuer.';
 $string['selectanswer'] = 'Veuillez sélectionner une réponse';
 $string['serviceoption'] = 'Option du service de reconnaissance faciale';
 $string['serviceoption_desc'] = 'Service pour comparer les visages';
+$string['sessionsremaining'] = 'Sessions restantes :';
+$string['sessionsremainingupdatenote'] = 'Note : Le nombre de sessions restantes est mis à jour toutes les 12 heures, votre dernière utilisation peut donc être reflétée avec un délai.';
 $string['showprofileimage'] = 'Image de profil';
 $string['showprofileimagemsg'] = 'Aucune photo de profil téléchargée';
 $string['started'] = 'Commencé';
 $string['started_help'] = 'Date et heure de début de la tentative de quiz.';
-$string['sessionsremaining'] = 'Sessions restantes :';
-$string['sessionsremainingupdatenote'] = 'Note : Le nombre de sessions restantes est mis à jour toutes les 12 heures, votre dernière utilisation peut donc être reflétée avec un délai.';
 $string['storeallimages'] = 'Stocker toutes les images';
 $string['storeallimages_help'] = 'Lorsqu\'elle est activée, toutes les images capturées pendant la session de surveillance sont stockées, et pas seulement celles déclenchant des alertes.';
 $string['submitted'] = 'Soumis';
@@ -280,6 +300,11 @@ $string['viewallimages_checkbox'] = 'Pour voir toutes les images enregistrées d
 $string['viewaudio'] = 'Écouter l\'audio';
 $string['viewproctoringreport'] = 'Voir le rapport de surveillance';
 $string['viewstudentonline'] = 'Voir les utilisateurs en ligne';
+$string['warn_on_facetrack'] = 'Compter les alertes de suivi du visage';
+$string['warn_on_facetrack_help'] = 'Compter les alertes de la webcam dans le seuil d\'avertissement : aucun visage, plus d\'un visage, visage non correspondant et visage couvert. Caméra ou microphone indisponible avertit l\'étudiant et ne compte pas.';
+$string['warn_on_tabswitch'] = 'Compter les alertes de changement d\'onglet';
+$string['warn_on_tabswitch_help'] = 'Compter les alertes déclenchées lorsque l\'utilisateur quitte le quiz dans le seuil d\'avertissement : changement d\'onglet ou de fenêtre, et sortie du plein écran lorsque le quiz utilise la sécurité du navigateur plein écran de Moodle.';
+$string['warnalertsnoneselected'] = 'Sélectionnez au moins un type d\'alerte à compter, ou définissez le seuil d\'avertissement sur illimité.';
 $string['warning'] = ' avertissement';
 $string['warning_email_body'] = 'Bonjour,
 
@@ -300,8 +325,6 @@ $string['warning_email_threshold'] = 'Seuil de déclenchement des notifications 
 $string['warning_email_threshold_help'] = 'S\'applique uniquement lorsque le seuil d\'avertissements est défini sur Illimité. Envoie un e-mail de notification lorsque les avertissements d\'un étudiant atteignent ce nombre. Définissez sur Désactivé pour désactiver les notifications par e-mail.';
 $string['warning_email_trigger_role'] = 'Rôle destinataire de la notification';
 $string['warning_email_trigger_role_help'] = 'Sélectionnez le rôle du cours qui reçoit l\'e-mail de notification lorsque le seuil d\'e-mail d\'avertissement est atteint.';
-$string['warn_on_facetrack'] = 'Compter les alertes de suivi du visage';
-$string['warn_on_facetrack_help'] = 'Compter les alertes de la webcam dans le seuil d\'avertissement : aucun visage, plus d\'un visage, visage non correspondant et visage couvert. Caméra ou microphone indisponible avertit l\'étudiant et ne compte pas.';
 $string['warning_threshold'] = 'Seuil d\'avertissement pendant le quiz surveillé';
 $string['warning_threshold_help'] = 'Définir le nombre maximum d\'avertissements autorisés avant disqualification.';
 $string['warningaws'] = 'Veuillez compléter la <a href="{$a}">configuration AWS</a> pour continuer le quiz.';
