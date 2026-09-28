@@ -954,7 +954,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
             }
         }
 
-        upgrade_plugin_savepoint(true, 2026092800, 'quizaccess', 'quizproctoring');
+        upgrade_plugin_savepoint(true, 2026092700, 'quizaccess', 'quizproctoring');
     }
 
     return true;
