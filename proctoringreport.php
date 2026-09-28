@@ -240,32 +240,7 @@ if ($deleteuserid) {
     $usersrecords = $DB->get_records_sql($sql, $params);
     if ($all) {
         foreach ($usersrecords as $usersrecord) {
-            if (class_exists('\mod_quiz\quiz_settings')) {
-                $quizobj = \mod_quiz\quiz_settings::create($usersrecord->quizid, $usersrecord->userid);
-            } else {
-                $quizobj = \quiz::create($usersrecord->quizid, $usersrecord->userid);
-            }
-            $context = $quizobj->get_context();
-            $fs = get_file_storage();
-            $fileinfo = [
-                'contextid' => $context->id,
-                'component' => 'quizaccess_quizproctoring',
-                'filearea' => 'cameraimages',
-                'itemid' => $usersrecord->id,
-                'filepath' => '/',
-                'filename' => $usersrecord->userimg,
-            ];
-            $file = $fs->get_file(
-                $fileinfo['contextid'],
-                $fileinfo['component'],
-                $fileinfo['filearea'],
-                $fileinfo['itemid'],
-                $fileinfo['filepath'],
-                $fileinfo['filename']
-            );
-            if ($file) {
-                $file->delete();
-            }
+            quizaccess_quizproctoring_delete_camera_image($usersrecord);
 
             $tmpdir = $CFG->dataroot . '/proctorlink/';
             $tempfilepath = $tmpdir . $usersrecord->userimg;

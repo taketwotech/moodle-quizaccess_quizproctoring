@@ -204,6 +204,33 @@ function quizaccess_quizproctoring_get_user_profile_image_content($userid = null
 }
 
 /**
+ * Delete the stored camera image for one proctoring record.
+ *
+ * @param stdClass $record Image record with quizid, userid, id and userimg.
+ * @return void
+ */
+function quizaccess_quizproctoring_delete_camera_image($record) {
+    if (class_exists('\mod_quiz\quiz_settings')) {
+        $quizobj = \mod_quiz\quiz_settings::create($record->quizid, $record->userid);
+    } else {
+        $quizobj = \quiz::create($record->quizid, $record->userid);
+    }
+    $context = $quizobj->get_context();
+    $fs = get_file_storage();
+    $file = $fs->get_file(
+        $context->id,
+        'quizaccess_quizproctoring',
+        'cameraimages',
+        $record->id,
+        '/',
+        $record->userimg
+    );
+    if ($file) {
+        $file->delete();
+    }
+}
+
+/**
  * Serves the quizaccess proctoring files.
  *
  * @param stdClass $course course object
