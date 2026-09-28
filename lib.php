@@ -1054,8 +1054,14 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
         $params['attemptid'] = $attemptid;
     }
 
-    $processrecords = function(array $records, string $tablename = 'quizaccess_quizproctoring_da')
-            use (&$results, $starttime, $timebudget): bool {
+    $processrecords = function (
+        array $records,
+        string $tablename = 'quizaccess_quizproctoring_da'
+    ) use (
+        &$results,
+        $starttime,
+        $timebudget
+    ): bool {
         foreach ($records as $record) {
             $remainingtime = $timebudget - (microtime(true) - $starttime);
             if ($remainingtime < QUIZACCESS_QUIZPROCTORING_REPROCESS_MIN_REMAINING) {
