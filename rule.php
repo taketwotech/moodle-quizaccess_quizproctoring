@@ -194,9 +194,11 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // Only skip a second identity form inside the browser-security popup.
         // With security "none", startattempt.php must still run validate_preflight_check
         // so image_status is promoted from I to M as before.
-        if (!empty($SESSION->proctoringcheckedquizzes[$this->quiz->id])
-                && !empty($this->quiz->browsersecurity)
-                && $this->quiz->browsersecurity === 'securewindow') {
+        if (
+            !empty($SESSION->proctoringcheckedquizzes[$this->quiz->id])
+            && !empty($this->quiz->browsersecurity)
+            && $this->quiz->browsersecurity === 'securewindow'
+        ) {
             $onstartattempt = is_string($SCRIPT) && strpos($SCRIPT, 'startattempt.php') !== false;
             if ($onstartattempt || $attemptid) {
                 return false;

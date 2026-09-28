@@ -36,7 +36,7 @@ $mainimage = optional_param('mainimage', false, PARAM_BOOL);
 $tab = optional_param('tab', false, PARAM_BOOL);
 $deviceinfo = optional_param('deviceinfo', '', PARAM_TEXT);
 
-$domainblockedresponse = function() use ($mainimage, $attemptid, $img, $cmid) {
+$domainblockedresponse = function () use ($mainimage, $attemptid, $img, $cmid) {
     global $DB;
 
     // During a running exam attempt, do not surface the restricted-access alert.

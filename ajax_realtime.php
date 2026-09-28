@@ -100,7 +100,10 @@ if ($mainentry && $mainentry->iseyecheck == 1 && $validate === 'eyesnotopen') {
 }
 
 // Emit JSON for a realtime store attempt (handles moodle_exception as alert payload).
-$emitrealtimeviolation = function(string $status, bool $useeyecheckon = false) use (
+$emitrealtimeviolation = function (
+    string $status,
+    bool $useeyecheckon = false
+) use (
     $img,
     $cmid,
     $attemptid,

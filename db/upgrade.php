@@ -933,7 +933,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026092505, 'quizaccess', 'quizproctoring');
     }
 
-    if ($oldversion < 2026092800) {
+    if ($oldversion < 2026092700) {
         // Sites that already ran 2026092505 have the longer names. Shorten those too.
         $tablerenames = [
             'quizaccess_proctor_data' => 'quizaccess_quizproctoring_da',
