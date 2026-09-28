@@ -678,12 +678,28 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 if (!share || !only) {
                     return;
                 }
+                var face = document.getElementById('id_warn_on_facetrack');
+                var clearFaceCount = function() {
+                    if (!face || !face.checked) {
+                        return;
+                    }
+                    face.checked = false;
+                    face.dispatchEvent(new Event('change', {bubbles: true}));
+                };
                 share.addEventListener('change', function() {
                     if (share.value === '0' && only.value !== '0') {
                         only.value = '0';
                         only.dispatchEvent(new Event('change', {bubbles: true}));
                     }
                 });
+                only.addEventListener('change', function() {
+                    if (only.value === '1') {
+                        clearFaceCount();
+                    }
+                });
+                if (only.value === '1') {
+                    clearFaceCount();
+                }
             });
         ");
 
@@ -863,8 +879,10 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             'enablestudentvideo',
             'enablerecordaudio',
             'time_interval',
-            // Not warning_threshold: tab switches still happen without a webcam,
-            // so the threshold and the alert types it counts apply in both modes.
+            // Not warning_threshold or warn_on_tabswitch: tab switches still
+            // happen without a webcam. Face tracking does not, so that checkbox
+            // is hidden and save_settings() stores it as No.
+            'warn_on_facetrack',
             'warning_email_threshold',
             'warning_email_trigger_role',
             'proctoringvideo_link',
@@ -893,9 +911,15 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         mod_quiz_mod_form $quizform
     ) {
         $threshold = isset($data['warning_threshold']) ? (int) $data['warning_threshold'] : 0;
+        // Screen sharing only has no webcam, so face alerts are forced off and
+        // cannot be the alert type that satisfies a threshold.
+        $screenshareonly = !empty($data['enableproctoring'])
+            && !empty($data['enablescreenshare'])
+            && !empty($data['screenshareonly']);
+        $countface = !$screenshareonly && !empty($data['warn_on_facetrack']);
         if (
             !empty($data['enableproctoring']) && $threshold !== 0 &&
-            empty($data['warn_on_tabswitch']) && empty($data['warn_on_facetrack'])
+            empty($data['warn_on_tabswitch']) && !$countface
         ) {
             $errors['warn_on_tabswitch'] = get_string(
                 'warnalertsnoneselected',
@@ -960,7 +984,14 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             // nothing.
             $unlimited = empty($quiz->warning_threshold);
             $record->warn_on_tabswitch = ($unlimited || !empty($quiz->warn_on_tabswitch)) ? 1 : 0;
-            $record->warn_on_facetrack = ($unlimited || !empty($quiz->warn_on_facetrack)) ? 1 : 0;
+            // Screen sharing only has no webcam. The checkbox is hidden, and the
+            // stored value is No even when warnings are unlimited (that case
+            // otherwise stores both alert types as on).
+            if (!empty($record->screenshareonly)) {
+                $record->warn_on_facetrack = 0;
+            } else {
+                $record->warn_on_facetrack = ($unlimited || !empty($quiz->warn_on_facetrack)) ? 1 : 0;
+            }
             $record->storeallimages = $quiz->storeallimages;
             $record->time_interval = $quiz->time_interval;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;

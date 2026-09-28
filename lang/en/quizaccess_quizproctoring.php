@@ -305,7 +305,7 @@ $string['screensharestarted'] = 'Screen sharing started';
 $string['pagereloaded'] = 'Page reloaded during attempt';
 $string['awayscreenshot'] = 'Screen captured while away from the quiz';
 $string['screenshareonly'] = 'Screen sharing only (no webcam)';
-$string['screenshareonly_help'] = 'Students share their entire screen for the whole attempt and the webcam is not used. No identity photo is taken and no webcam images are captured. Tab switches are still recorded, together with a still of the shared screen.';
+$string['screenshareonly_help'] = 'Students share their entire screen for the whole attempt and the webcam is not used. No identity photo is taken and no webcam images are captured. Tab switches are still recorded. The screen is not captured on the summary page or while the student is outside the quiz.';
 $string['screenshareonlynotice'] = 'This quiz requires you to share your entire screen for the whole attempt. Your webcam will not be used.';
 $string['confirmationconsentscreenshare'] = 'I consent to screen sharing and monitoring for proctoring during this quiz.';
 $string['enablescreenshare'] = 'Enable screen sharing';
@@ -313,7 +313,7 @@ $string['enablescreenshare_help'] = 'Require students to share their screen befo
 
 Students must share their entire screen. Sharing a single tab or window is rejected and the attempt cannot start until the whole screen is shared.
 
-The screen is not streamed to anyone. It is captured in the student\'s own browser and only still images are stored, so screen sharing adds no live video load. While a student is away from the quiz tab the screen is captured repeatedly, and those stills appear in the report.';
+The screen is not streamed to anyone. Screen stills are not taken on the summary page or while the student is outside the quiz.';
 $string['screenshareprompt'] = 'Share your screen';
 $string['screensharepromptbody'] = 'This quiz requires your entire screen to be shared for the duration of the attempt. Choose Entire Screen when your browser asks.';
 $string['screensharebutton'] = 'Share my screen';
@@ -323,7 +323,7 @@ $string['screensharenotsupported'] = 'This browser cannot share your screen. Ple
 $string['screensharefailed'] = 'Screen sharing could not be started. Please try again.';
 $string['screensharesharing'] = 'Screen shared';
 $string['warn_on_facetrack'] = 'Count face track alerts';
-$string['warn_on_facetrack_help'] = 'Count alerts raised by the webcam towards the warning threshold: no face, more than one face, face not matched, face covered, eyes not open, head turned away, objects detected, and camera or microphone unavailable.';
+$string['warn_on_facetrack_help'] = 'Count alerts raised by the webcam towards the warning threshold: no face, more than one face, face not matched, and face covered. Camera or microphone unavailable still warns the student and does not count.';
 $string['warn_on_tabswitch'] = 'Count tab switch alerts';
 $string['warn_on_tabswitch_help'] = 'Count alerts raised when the user leaves the quiz towards the warning threshold: switching tab or window, and leaving full screen when the quiz uses Moodle\'s full screen pop-up browser security.';
 $string['warnalertsnoneselected'] = 'Select at least one alert type to count, or set the warning threshold to unlimited.';

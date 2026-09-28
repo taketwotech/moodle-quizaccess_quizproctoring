@@ -28,6 +28,25 @@ require_once($CFG->libdir . '/filelib.php');
 require_once(__DIR__ . '/compat.php');
 use mod_quiz\quiz_attempt;
 
+/**
+ * Raised when the warning threshold finishes the attempt.
+ *
+ * Carries the review redirect so AJAX callers can return it instead of letting
+ * a generic warning handler swallow the auto-submit.
+ */
+class quizproctoring_autosubmit_exception extends moodle_exception {
+    /** @var array */
+    public $redirectpayload;
+
+    /**
+     * @param array $payload Redirect payload for the attempt page
+     */
+    public function __construct(array $payload) {
+        $this->redirectpayload = $payload;
+        parent::__construct('autosubmit', 'quizaccess_quizproctoring');
+    }
+}
+
 define('QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED', 'nofacedetected');
 define('QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED', 'nocameradetected');
 define('QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED', 'nocameradisabled');
@@ -276,6 +295,22 @@ function quizaccess_quizproctoring_pluginfile(
 }
 
 /**
+ * Camera and microphone warnings.
+ *
+ * These still alert the student, but they never count towards the warning
+ * threshold. Turning a device off must not finish the attempt.
+ *
+ * @return array Status strings
+ */
+function quizaccess_quizproctoring_device_statuses() {
+    return [
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
+        QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
+    ];
+}
+
+/**
  * Violation statuses that can only come from a webcam or microphone.
  *
  * Nothing in a screen-sharing-only attempt can produce one, so they are refused
@@ -323,10 +358,15 @@ function quizaccess_quizproctoring_counted_statuses($settings) {
     }
     if ($countface) {
         // Head-turn alerts are read from the webcam as well, so they belong with
-        // the rest of the webcam group rather than on their own.
+        // the rest of the webcam group rather than on their own. Camera and
+        // microphone warnings are not in that group: they alert, and they do
+        // not move the threshold.
         $statuses = array_merge(
             $statuses,
-            quizaccess_quizproctoring_webcam_statuses(),
+            array_values(array_diff(
+                quizaccess_quizproctoring_webcam_statuses(),
+                quizaccess_quizproctoring_device_statuses()
+            )),
             [
                 QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
                 QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
@@ -398,9 +438,10 @@ function quizaccess_quizproctoring_effective_settings($settings) {
         // Microphone.
         'enablerecordaudio',
         // Hidden in the quiz form, so a stored value must not still act.
-        // warning_threshold stays: a tab switch is still a tab switch without a
-        // webcam, so the threshold and the alert types it counts work the same
-        // in both modes.
+        // warning_threshold and warn_on_tabswitch stay: a tab switch is still a
+        // tab switch without a webcam. Face tracking is not, and the quiz form
+        // saves that checkbox as No.
+        'warn_on_facetrack',
         'warning_email_threshold',
     ];
     foreach ($off as $field) {
@@ -712,6 +753,89 @@ function quizproctoring_compress_image($imagedata, $targetsize = 17500, $maxwidt
 }
 
 /**
+ * Review-page payload after the warning threshold finishes an attempt.
+ *
+ * @param int $attemptid Attempt id
+ * @return array JSON payload with redirect url
+ */
+function quizproctoring_autosubmit_redirect_payload($attemptid) {
+    $attemptobj = quiz_attempt::create($attemptid);
+    return [
+        'status' => 'true',
+        'redirect' => true,
+        'msg' => get_string('autosubmit', 'quizaccess_quizproctoring'),
+        'url' => $attemptobj->review_url()->out(false),
+    ];
+}
+
+/**
+ * Finish an in-progress attempt because the warning threshold was reached.
+ *
+ * @param int $userid User id
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id
+ * @return array JSON payload with redirect url
+ */
+function quizproctoring_autosubmit_attempt($userid, $quizid, $attemptid) {
+    global $DB;
+
+    $attemptobj = quiz_attempt::create($attemptid);
+    if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
+        $attemptobj->process_finish(time(), false);
+    }
+    $autosubmitdata = quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid);
+    if ($autosubmitdata && empty($autosubmitdata->isautosubmit)) {
+        $autosubmitdata->isautosubmit = 1;
+        $DB->update_record('quizaccess_main_proctor', $autosubmitdata);
+    }
+    return quizproctoring_autosubmit_redirect_payload($attemptid);
+}
+
+/**
+ * Store a proctoring image and send the auto-submit redirect when the threshold is hit.
+ *
+ * quizproctoring_storeimage() throws quizproctoring_autosubmit_exception once the
+ * counted warnings reach the threshold. Callers that only echo a success flag
+ * would otherwise hide that redirect from the attempt page.
+ *
+ * @param string $data User image in base64 format
+ * @param int $cmid Course module id
+ * @param int $attemptid Attempt id
+ * @param int $quizid Quiz id
+ * @param boolean $mainimage Main image flag
+ * @param string $status Status string
+ * @param string $response Response string
+ * @param boolean $storeallimg Store all images flag
+ * @return void
+ */
+function quizproctoring_ajax_storeimage(
+    $data,
+    $cmid,
+    $attemptid,
+    $quizid,
+    $mainimage,
+    $status = '',
+    $response = '',
+    $storeallimg = false
+) {
+    try {
+        quizproctoring_storeimage(
+            $data,
+            $cmid,
+            $attemptid,
+            $quizid,
+            $mainimage,
+            $status,
+            $response,
+            $storeallimg
+        );
+    } catch (quizproctoring_autosubmit_exception $e) {
+        echo json_encode($e->redirectpayload);
+        die();
+    }
+}
+
+/**
  * Proctoring images store.
  *
  * @package    quizaccess_quizproctoring
@@ -828,32 +952,19 @@ function quizproctoring_storeimage(
             // Only the alert types the teacher chose to count. An alert outside
             // them is still stored and still warns the student, but it never
             // ends the attempt.
+            $countedstatuses = quizaccess_quizproctoring_counted_statuses($quizaccessquizproctoring);
+            $thiscounts = in_array($status, $countedstatuses, true);
             $countedalerts = quizaccess_quizproctoring_count_alerts(
                 $quizaccessquizproctoring,
                 $USER->id,
                 $quizid,
                 $attemptid
             );
-            $counting = !empty(quizaccess_quizproctoring_counted_statuses($quizaccessquizproctoring));
 
-            if ($counting && $countedalerts >= $quizaccessquizproctoring->warning_threshold) {
-                // Submit quiz.
-                $attemptobj = quiz_attempt::create($attemptid);
-                if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
-                    $attemptobj->process_finish(time(), false);
-                }
-                $autosubmitdata = quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
-                if ($autosubmitdata) {
-                    $autosubmitdata->isautosubmit = 1;
-                    $DB->update_record('quizaccess_main_proctor', $autosubmitdata);
-                }
-                echo json_encode([
-                    'status' => 'true',
-                    'redirect' => 'true',
-                    'msg' => get_string('autosubmit', 'quizaccess_quizproctoring'),
-                    'url' => $attemptobj->review_url()->out(),
-                ]);
-                die();
+            if ($thiscounts && $countedalerts >= (int) $quizaccessquizproctoring->warning_threshold) {
+                throw new quizproctoring_autosubmit_exception(
+                    quizproctoring_autosubmit_attempt($USER->id, $quizid, $attemptid)
+                );
             } else {
                 if ($status) {
                     $left = $quizaccessquizproctoring->warning_threshold - $countedalerts;
@@ -913,11 +1024,17 @@ function quizproctoring_storeimage_realtime_response(
 ) {
     try {
         quizproctoring_storeimage($data, $cmid, $attemptid, $quizid, $mainimage, $status, $response);
+    } catch (quizproctoring_autosubmit_exception $e) {
+        return $e->redirectpayload;
     } catch (moodle_exception $e) {
         $payload = [
             'errorcode' => 1,
             'error' => $e->getMessage(),
         ];
+        // Camera and microphone alerts still pop up. They do not count.
+        if (in_array($status, quizaccess_quizproctoring_device_statuses(), true)) {
+            $payload['counted'] = false;
+        }
         if ($eyecheckon && $status === QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED) {
             $payload['status'] = 'eyecheckon';
         }

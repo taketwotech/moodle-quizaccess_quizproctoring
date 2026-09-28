@@ -300,6 +300,8 @@ $string['warning_email_threshold'] = 'Seuil de déclenchement des notifications 
 $string['warning_email_threshold_help'] = 'S\'applique uniquement lorsque le seuil d\'avertissements est défini sur Illimité. Envoie un e-mail de notification lorsque les avertissements d\'un étudiant atteignent ce nombre. Définissez sur Désactivé pour désactiver les notifications par e-mail.';
 $string['warning_email_trigger_role'] = 'Rôle destinataire de la notification';
 $string['warning_email_trigger_role_help'] = 'Sélectionnez le rôle du cours qui reçoit l\'e-mail de notification lorsque le seuil d\'e-mail d\'avertissement est atteint.';
+$string['warn_on_facetrack'] = 'Compter les alertes de suivi du visage';
+$string['warn_on_facetrack_help'] = 'Compter les alertes de la webcam dans le seuil d\'avertissement : aucun visage, plus d\'un visage, visage non correspondant et visage couvert. Caméra ou microphone indisponible avertit l\'étudiant et ne compte pas.';
 $string['warning_threshold'] = 'Seuil d\'avertissement pendant le quiz surveillé';
 $string['warning_threshold_help'] = 'Définir le nombre maximum d\'avertissements autorisés avant disqualification.';
 $string['warningaws'] = 'Veuillez compléter la <a href="{$a}">configuration AWS</a> pour continuer le quiz.';

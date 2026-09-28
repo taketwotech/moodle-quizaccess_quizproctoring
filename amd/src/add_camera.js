@@ -1791,6 +1791,9 @@ function($, str, ModalFactory, EyeTracking) {
             clearInterval(localProctorImageInterval);
             localProctorImageInterval = null;
         }
+        // Summary and view are outside the attempt questions. Drop any screen
+        // still that was queued, and do not grab another while this page shows.
+        pauseScreenStillCapture();
         proctorCaptureInFlight = false;
         lastMediaDisabledAlertAt = 0;
         liveStudentIframeReady = false;
@@ -2001,6 +2004,9 @@ function($, str, ModalFactory, EyeTracking) {
     function resumeParentCameraKeepShellNow() {
         document.body.classList.remove('proctorlink-on-view');
         document.body.classList.remove('proctorlink-on-summary');
+        if (screenShareGranted && screenStillCaptureAllowed()) {
+            startVisibleBaselineCapture();
+        }
         if (pausedStudentIframeSrc) {
             var container = document.querySelector('.student-iframe-container');
             if (!container) {
@@ -4696,18 +4702,18 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     // --- Local screen capture -------------------------------------------------
-    // The screen is captured in this document and never published anywhere. The
-    // evidence stills are drawn locally and posted to ajax.php, so screen sharing
-    // costs nothing on the streaming service: no room, no participant, no
-    // connection minutes. getDisplayMedia() is called straight from the student's
-    // click on the panel below, which is what satisfies the transient user
-    // activation requirement.
+    // The screen is shared in this document and never published anywhere.
+    // Stills are not taken on the summary page or while the student is outside
+    // the quiz. getDisplayMedia() is called straight from the student's click
+    // on the panel below, which is what satisfies the transient user activation
+    // requirement.
 
     var screenCaptureStream = null;
     var screenCaptureTrack = null;
     var screenCaptureVideo = null;
-    var screenStillLastTime = -1;
     var screenSharePanel = null;
+    var awayCaptureTimer = null;
+    var baselineTimer = null;
 
     /**
      * Decide whether a captured track really is the whole screen.
@@ -4777,7 +4783,6 @@ function($, str, ModalFactory, EyeTracking) {
             screenCaptureVideo.srcObject = null;
             screenCaptureVideo = null;
         }
-        screenStillLastTime = -1;
     }
 
     /**
@@ -4834,7 +4839,6 @@ function($, str, ModalFactory, EyeTracking) {
                 });
             }
             screenCaptureVideo = video;
-            screenStillLastTime = -1;
 
             // The browser's own "Stop sharing" bar ends the track without going
             // through any of our UI, so this is the only reliable signal.
@@ -4842,7 +4846,6 @@ function($, str, ModalFactory, EyeTracking) {
                 releaseScreenCapture();
                 screenShareGranted = false;
                 stopVisibleBaselineCapture();
-                visibleScreenHash = null;
                 stopAwayScreenCapture();
                 if (screenShareRequired) {
                     showScreenShareGate();
@@ -4865,79 +4868,6 @@ function($, str, ModalFactory, EyeTracking) {
                 );
             }
             return false;
-        });
-    }
-
-    /**
-     * Grab a still of the captured screen as it looks right now.
-     *
-     * Reads the live track through ImageCapture, which pulls from the capture
-     * pipeline directly. Drawing the <video> element instead produces a report
-     * full of the exam page: the element is detached and the tab is hidden at
-     * exactly the moment these captures are wanted, so the browser stops
-     * advancing it and every draw returns the last frame from before the student
-     * switched away. The element is kept only as a fallback for browsers with no
-     * ImageCapture, and there only when currentTime proves the frame moved on.
-     *
-     * @param {number} maxWidth Downscale target, 0 for native size
-     * @param {number} quality JPEG quality
-     * @return {Promise} Promise resolving to a data URI or null
-     */
-    function grabLocalScreenStill(maxWidth, quality) {
-        var draw = function(source, width, height) {
-            if (!width || !height) {
-                return null;
-            }
-            var scale = (maxWidth > 0 && width > maxWidth) ? (maxWidth / width) : 1;
-            var canvas = document.createElement('canvas');
-            canvas.width = Math.round(width * scale);
-            canvas.height = Math.round(height * scale);
-            var ctx = canvas.getContext('2d');
-            if (!ctx) {
-                return null;
-            }
-            ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-            // JPEG, not PNG: a full desktop as PNG is several megabytes and this
-            // rides on a form post.
-            return canvas.toDataURL('image/jpeg', quality || 0.6);
-        };
-
-        var fallback = function() {
-            var video = screenCaptureVideo;
-            if (!video || !video.videoWidth) {
-                return null;
-            }
-            if (video.currentTime === screenStillLastTime) {
-                return null;
-            }
-            screenStillLastTime = video.currentTime;
-            return draw(video, video.videoWidth, video.videoHeight);
-        };
-
-        var track = screenCaptureTrack;
-        if (!track || track.readyState !== 'live') {
-            return Promise.resolve(null);
-        }
-        if (typeof window.ImageCapture !== 'function') {
-            return Promise.resolve(fallback());
-        }
-        return new Promise(function(resolve) {
-            var grabber;
-            try {
-                grabber = new window.ImageCapture(track);
-            } catch (e) {
-                resolve(fallback());
-                return;
-            }
-            grabber.grabFrame().then(function(bitmap) {
-                var out = draw(bitmap, bitmap.width, bitmap.height);
-                if (typeof bitmap.close === 'function') {
-                    bitmap.close();
-                }
-                resolve(out || fallback());
-            }).catch(function() {
-                resolve(fallback());
-            });
         });
     }
 
@@ -5066,145 +4996,38 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
-     * Get a still of the shared screen.
+     * Screen stills belong only on the quiz attempt page, while that page is showing.
      *
-     * Kept as a promise with the same shape the capture scheduler already
-     * expects, so the away-capture timing, the exam-page baseline check and the
-     * tab-switch record are all unchanged by the move off the streaming service.
-     * Resolves to null rather than rejecting: a missing screenshot must never
-     * stop the record from being written.
+     * The summary page is part of finishing, not of answering. A hidden tab, another
+     * application, or any Moodle page that is not attempt.php is outside the quiz.
+     * Neither is photographed.
      *
-     * @param {number} timeoutMs Give up after this long
-     * @param {Object} [opts] Optional maxWidth and quality for the capture
-     * @return {Promise} Promise resolving to a data URI or null
+     * @return {boolean}
      */
-    function requestScreenStill(timeoutMs, opts) {
-        if (!screenShareGranted || !screenCaptureTrack) {
-            return Promise.resolve(null);
+    function screenStillCaptureAllowed() {
+        if (document.visibilityState === 'hidden' || shouldSuppressMediaAlerts()) {
+            return false;
         }
-        var maxwidth = (opts && opts.maxWidth) || 0;
-        var quality = (opts && opts.quality) || 0.6;
-        return new Promise(function(resolve) {
-            var done = false;
-            var finish = function(value) {
-                if (!done) {
-                    done = true;
-                    resolve(value);
-                }
-            };
-            // A throttled hidden tab can leave grabFrame() pending, and the
-            // scheduler must not stall waiting on it.
-            window.setTimeout(function() {
-                finish(null);
-            }, timeoutMs || 1200);
-            grabLocalScreenStill(maxwidth, quality).then(finish, function() {
-                finish(null);
-            });
-        });
+        return isQuizIframeOnAttemptPage();
     }
 
     /**
-     * Record a screen-sharing lifecycle event against the attempt.
+     * Stop every screen-still timer and discard a frame taken off the attempt.
      *
-     * @param {string} eventname One of the screen statuses
-     * @param {int} cmid Course module id
-     * @param {int} attemptid Attempt id
-     * @param {boolean} mainimage Main image flag
-     * @param {string} [screenimg] Optional still of the shared screen
      * @return {void}
      */
-    function recordScreenEvent(eventname, cmid, attemptid, mainimage, screenimg) {
-        if (!cmid || !attemptid) {
-            return;
-        }
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-            method: 'POST',
-            data: {
-                cmid: cmid,
-                attemptid: attemptid,
-                mainimage: mainimage,
-                screenevent: eventname,
-                screenimg: screenimg || ''
-            }
-        });
+    function pauseScreenStillCapture() {
+        stopAwayScreenCapture();
+        stopVisibleBaselineCapture();
     }
 
-
     /**
-
-    /**
-
-    /**
-     * Gaps between successive captures while the candidate is away, in ms.
-     *
-     * Front-loaded on purpose. Whatever they switched to is on screen straight
-     * away, so the first seconds are worth the most; the last value repeats for
-     * the rest of the absence. The first capture is taken at the moment of the
-     * switch, before this schedule starts.
-     */
-    var AWAY_CAPTURE_GAPS = [5000, 10000, 15000, 20000, 30000];
-    /**
-     * Ceiling on stills per absence. At the schedule above this covers roughly
-     * eight minutes away, which is long past the point the attempt is in doubt,
-     * and it stops a candidate who walks off for an hour from filling the
-     * attempt with images the reviewer has to page through.
-     */
-    var AWAY_CAPTURE_MAX = 20;
-    /** Ceiling on capture attempts per absence, stored or discarded. */
-    var AWAY_CAPTURE_ATTEMPTS_MAX = 40;
-    /** How often the exam-page reference is refreshed while the tab is visible. */
-    var AWAY_BASELINE_REFRESH = 20000;
-    /** Downscale away stills: a window title stays readable at 1280 wide. */
-    var AWAY_CAPTURE_WIDTH = 1280;
-    /** Grace before the first away still, so the window switch has landed. */
-    var AWAY_FIRST_CAPTURE_DELAY = 2000;
-    /**
-     * How alike a still may be to the exam page before it is thrown away.
-     *
-     * Compared as a fraction of differing bits in a 16x16 average hash. Well
-     * under a tenth means "this is the same screen": a page that merely scrolled
-     * or blinked a cursor lands here, while a different application does not.
-     */
-    var AWAY_BASELINE_MATCH = 0.08;
-
-    var awayCaptureTimer = null;
-    var awayCaptureSession = null;
-    var pendingSwitchStill = null;
-    var visibleScreenHash = null;
-    var baselineTimer = null;
-
-    /**
-     * Keep a current fingerprint of the exam page while the candidate is on it.
-     *
-     * Only the hash is kept; the image is thrown away immediately. This is the
-     * reference an away still is measured against, and it has to be built while
-     * the tab is visible, because once the tab is hidden the screen may already
-     * be showing something else. Refreshed on a slow timer so that scrolling and
-     * answering questions do not drift it out of date.
+     * Screen stills are not taken on the summary page or outside the quiz.
      *
      * @return {void}
      */
     function startVisibleBaselineCapture() {
-        if (baselineTimer) {
-            return;
-        }
-        var tick = function() {
-            if (!screenShareGranted || document.visibilityState !== 'visible') {
-                return;
-            }
-            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
-                .then(hashScreenStill)
-                .then(function(hash) {
-                    // Only trust a reference taken while still on the exam page.
-                    if (hash && document.visibilityState === 'visible') {
-                        visibleScreenHash = hash;
-                    }
-                })
-                .catch(function() {});
-        };
-        tick();
-        baselineTimer = window.setInterval(tick, AWAY_BASELINE_REFRESH);
+        stopVisibleBaselineCapture();
     }
 
     /**
@@ -5220,222 +5043,7 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
-     * Reduce a still to a 16x16 average hash.
-     *
-     * Coarse on purpose. The question is only "is this the same screen as the
-     * exam page", so detail is noise; a scrolled page or a blinking cursor has
-     * to read as the same image or the guard is useless.
-     *
-     * @param {string} dataurl Image data URI
-     * @return {Promise} Promise resolving to an array of bits, or null
-     */
-    function hashScreenStill(dataurl) {
-        return new Promise(function(resolve) {
-            if (!dataurl) {
-                resolve(null);
-                return;
-            }
-            var img = new Image();
-            img.onload = function() {
-                try {
-                    var size = 16;
-                    var canvas = document.createElement('canvas');
-                    canvas.width = size;
-                    canvas.height = size;
-                    var ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, 0, 0, size, size);
-                    var px = ctx.getImageData(0, 0, size, size).data;
-                    var greys = [];
-                    var total = 0;
-                    for (var i = 0; i < px.length; i += 4) {
-                        var grey = px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114;
-                        greys.push(grey);
-                        total += grey;
-                    }
-                    var mean = total / greys.length;
-                    resolve(greys.map(function(g) {
-                        return g >= mean ? 1 : 0;
-                    }));
-                } catch (e) {
-                    resolve(null);
-                }
-            };
-            img.onerror = function() {
-                resolve(null);
-            };
-            img.src = dataurl;
-        });
-    }
-
-    /**
-     * True when a still is effectively the exam page the candidate left behind.
-     *
-     * @param {Array} hash Hash of the still under test
-     * @param {Array} baseline Hash of the exam page for this absence
-     * @return {boolean} Whether the two are the same screen
-     */
-    function matchesAwayBaseline(hash, baseline) {
-        if (!hash || !baseline || hash.length !== baseline.length) {
-            return false;
-        }
-        var diff = 0;
-        for (var i = 0; i < hash.length; i++) {
-            if (hash[i] !== baseline[i]) {
-                diff++;
-            }
-        }
-        return (diff / hash.length) <= AWAY_BASELINE_MATCH;
-    }
-
-    /**
-     * Start capturing the shared screen while the candidate is on another tab or
-     * application.
-     *
-     * The still that matters most is the one taken as the tab goes hidden: by
-     * the time they come back the screen shows the quiz again, which is why a
-     * single capture on return was never evidence of anything. That first
-     * capture is also held for the tab-switch record itself, so the violation
-     * row shows what they switched to.
-     *
-     * Timers in a hidden tab are throttled, and heavily so after five minutes,
-     * meaning the schedule is a request rather than a guarantee. Each capture
-     * reschedules the next one from its own completion instead of running on a
-     * fixed interval, so late is late rather than a burst of catch-up posts.
-     *
-     * @param {int} cmid Course module id
-     * @param {int} attemptid Attempt id
-     * @param {boolean} mainimage Main image flag
-     * @return {void}
-     */
-    function startAwayScreenCapture(cmid, attemptid, mainimage) {
-        if (!screenShareGranted || !cmid || !attemptid) {
-            return;
-        }
-        stopAwayScreenCapture();
-        pendingSwitchStill = null;
-        // Each absence owns a session object. A capture that is still in flight
-        // when the candidate returns will resolve after the next absence has
-        // begun, and comparing identity is what stops that stale chain from
-        // queueing a second timer alongside the live one and doubling the rate.
-        var session = {
-            cmid: cmid,
-            attemptid: attemptid,
-            mainimage: mainimage,
-            count: 0,
-            baseline: null
-        };
-        awayCaptureSession = session;
-        // The reference for "this is still the exam page" is the fingerprint
-        // taken while the tab was last visible. It cannot be taken now: on a
-        // quick switch the screen already shows the other application by the
-        // time this runs, and a reference built from that would discard the very
-        // evidence it exists to protect.
-        session.baseline = visibleScreenHash;
-
-        // Let the switch actually finish before looking. Firing the instant
-        // visibilitychange arrives catches the screen mid-transition, with the
-        // exam page still painted, which is the last thing the report should
-        // hold: it reads as though the candidate never left.
-        awayCaptureTimer = window.setTimeout(function() {
-            awayCaptureTimer = null;
-            if (awayCaptureSession !== session ||
-                    document.visibilityState === 'visible' ||
-                    !screenShareGranted) {
-                return;
-            }
-            captureAwayStill(session, true);
-        }, AWAY_FIRST_CAPTURE_DELAY);
-    }
-
-    /**
-     * Take one away still and queue the next.
-     *
-     * @param {Object} session The absence this capture belongs to
-     * @param {boolean} first True for the capture taken at the moment of switch
-     * @return {void}
-     */
-    function captureAwayStill(session, first) {
-        // A longer timeout than the foreground path uses: the iframe doing the
-        // drawing sits in this same hidden tab, so it is throttled too.
-        requestScreenStill(4000, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
-            .then(function(img) {
-                if (!img || awayCaptureSession !== session) {
-                    return null;
-                }
-                return hashScreenStill(img).then(function(hash) {
-                    // Still showing the exam page. That happens when the switch
-                    // has not landed yet, or when whatever they opened does not
-                    // cover the quiz. Either way it is not evidence, so drop it
-                    // and let the next tick try again.
-                    if (matchesAwayBaseline(hash, session.baseline)) {
-                        return null;
-                    }
-                    return img;
-                });
-            })
-            .then(function(img) {
-                if (!img || awayCaptureSession !== session) {
-                    return;
-                }
-                session.count += 1;
-                if (first || !pendingSwitchStill) {
-                    // Held for the tab-switch record written on return, so that
-                    // row shows what the candidate switched to.
-                    pendingSwitchStill = img;
-                }
-                // Recorded now as well, so the evidence survives a candidate who
-                // never comes back and lets the attempt time out.
-                recordScreenEvent(
-                    'awayscreenshot',
-                    session.cmid,
-                    session.attemptid,
-                    session.mainimage,
-                    img
-                );
-            })
-            .then(function() {
-                scheduleNextAwayCapture(session);
-            }, function() {
-                scheduleNextAwayCapture(session);
-            });
-    }
-
-    /**
-     * Queue the next away capture, spacing it by the schedule.
-     *
-     * @param {Object} session The absence this capture belongs to
-     * @return {void}
-     */
-    function scheduleNextAwayCapture(session) {
-        session.attempts = (session.attempts || 0) + 1;
-        // Attempts are bounded as well as stored stills. A candidate whose other
-        // window does not cover the quiz produces a still that matches the exam
-        // page every time, and without this the loop would keep asking for the
-        // whole absence and never store a thing.
-        if (awayCaptureSession !== session ||
-                document.visibilityState === 'visible' ||
-                session.count >= AWAY_CAPTURE_MAX ||
-                session.attempts >= AWAY_CAPTURE_ATTEMPTS_MAX) {
-            return;
-        }
-        var idx = Math.min(
-            Math.max(session.count - 1, 0),
-            AWAY_CAPTURE_GAPS.length - 1
-        );
-        awayCaptureTimer = window.setTimeout(function() {
-            awayCaptureTimer = null;
-            if (awayCaptureSession !== session ||
-                    document.visibilityState === 'visible' ||
-                    !screenShareGranted) {
-                return;
-            }
-            captureAwayStill(session, false);
-        }, AWAY_CAPTURE_GAPS[idx]);
-    }
-
-    /**
-     * Stop the away capture loop. The still it captured is left in place for the
-     * tab-switch record that follows.
+     * Stop a screen-still timer left over from an earlier build.
      *
      * @return {void}
      */
@@ -5444,7 +5052,6 @@ function($, str, ModalFactory, EyeTracking) {
             window.clearTimeout(awayCaptureTimer);
             awayCaptureTimer = null;
         }
-        awayCaptureSession = null;
     }
 
     /**
@@ -5758,7 +5365,8 @@ function($, str, ModalFactory, EyeTracking) {
                             showPluginErrorPopup(response);
                             return;
                         }
-                        if (proctorlinkWarningCounts.facetrack) {
+                        if (proctorlinkWarningCounts.facetrack &&
+                                warningCountsTowardThreshold(response)) {
                             var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
                             var leftwarnings = Math.max(warningsl - 1, 0);
                             localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
@@ -6554,7 +6162,8 @@ function($, str, ModalFactory, EyeTracking) {
                 if (screenShareOnly) {
                     // No webcam: no camera, no interval captures, and no resume
                     // state (left null, so nothing can restart the camera later).
-                    // Tab switches still warn and keep a still of the screen.
+                    // Tab switches still warn. The screen is not captured on the
+                    // summary page or while the student is outside the quiz.
                     attemptMediaResume = null;
                     bindTabSwitchListener(cmid, attemptid, mainimage);
                     reportScreenShareOnlyDevice(cmid, attemptid);
@@ -7309,16 +6918,15 @@ function($, str, ModalFactory, EyeTracking) {
                 onVisibility(document.visibilityState);
             }
             if (document.visibilityState === 'visible') {
-                stopAwayScreenCapture();
+                pauseScreenStillCapture();
                 visibilitychange(cmid, attemptid, mainimage);
                 scheduleProctorCatchUpOnVisible();
-                // Back on the quiz: start refreshing the exam-page reference
-                // again, and take one straight away so a candidate who leaves
-                // again immediately is still measured against the right screen.
-                startVisibleBaselineCapture();
+                if (screenStillCaptureAllowed()) {
+                    startVisibleBaselineCapture();
+                }
             } else {
-                stopVisibleBaselineCapture();
-                startAwayScreenCapture(cmid, attemptid, mainimage);
+                // Hidden tab or another application: do not photograph it.
+                pauseScreenStillCapture();
             }
         });
     }
@@ -7332,9 +6940,9 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {void}
      */
     function visibilitychange(cmid, attemptid, mainimage) {
-        if (document.body.classList.contains('proctorlink-on-summary') ||
-                document.body.classList.contains('proctorlink-on-view') ||
-                shouldSuppressMediaAlerts()) {
+        // Only a switch away from the question page counts. The summary page
+        // and any page outside the quiz attempt are not recorded.
+        if (!isQuizIframeOnAttemptPage() || shouldSuppressMediaAlerts()) {
             return;
         }
 
@@ -7342,43 +6950,66 @@ function($, str, ModalFactory, EyeTracking) {
         // recorded; they just leave the remaining-warnings count alone, because
         // they can no longer bring the attempt any closer to being submitted.
         let message = M.util.get_string('tabwarning', 'quizaccess_quizproctoring');
+        var thresholdReached = false;
         if (proctorlinkWarningCounts.tabswitch) {
             var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
             var leftwarnings = Math.max(warningsl - 1, 0);
             localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
+            thresholdReached = leftwarnings === 0 && warningsl > 0;
             if (leftwarnings === 1) {
                 message = M.util.get_string('tabwarningoneleft', 'quizaccess_quizproctoring');
             } else if (leftwarnings > 1) {
                 message = M.util.get_string('tabwarningmultiple', 'quizaccess_quizproctoring', leftwarnings);
             }
         }
-        $(document).trigger('popup', message);
+        // The last counted warning is decided by the server. Showing "do not
+        // leave" here would let the student dismiss it and keep answering
+        // after the attempt should already have been submitted.
+        if (!thresholdReached) {
+            $(document).trigger('popup', message);
+        }
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
-        // Only the still taken while the candidate was away is worth anything
-        // here. Capturing at this point would photograph the exam page they have
-        // just come back to, which is not evidence of anything and reads in the
-        // report as though they never left. No still means no image on the
-        // record; the tab switch itself is still logged.
-        var switchstill = pendingSwitchStill;
-        pendingSwitchStill = null;
-        Promise.resolve(switchstill || '').then(function(screenimg) {
+        // The tab switch is logged. A still of the summary page, or of whatever
+        // is outside the quiz, is not.
         $.ajax({
         url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
         method: 'POST',
+        dataType: 'json',
         data: {
             cmid: cmid,
             attemptid: attemptid,
             mainimage: mainimage,
             tab: true,
-            screenimg: screenimg || ''
+            screenimg: ''
         },
             success: function(response) {
-                if (response && response.redirect && response.url) {
-                    redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
+                if (!applyTabSwitchServerResponse(response, attemptid) && thresholdReached) {
+                    $(document).trigger('popup', message);
+                }
+            },
+            error: function(xhr) {
+                var payload = xhr && (xhr.responseJSON || parseProctoringAjaxResponse(xhr.responseText));
+                if (!applyTabSwitchServerResponse(payload, attemptid) && thresholdReached) {
+                    $(document).trigger('popup', message);
                 }
             }
         });
-        });
+    }
+
+    /**
+     * Leave the attempt when a counted tab switch has used up the threshold.
+     *
+     * @param {Object|string|null} response AJAX payload
+     * @param {number} attemptid Attempt id
+     * @return {boolean} True when the review redirect was started
+     */
+    function applyTabSwitchServerResponse(response, attemptid) {
+        response = parseProctoringAjaxResponse(response);
+        if (response && response.redirect && response.url) {
+            redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -8585,7 +8216,9 @@ function handleRealtimeWarningResponse(response, fallbackmessage, cmid, attempti
         return;
     }
     $(document).trigger('popup', response.error || fallbackmessage);
-    decrementWarningCounter();
+    if (warningCountsTowardThreshold(response)) {
+        decrementWarningCounter();
+    }
     trackWarningAndMaybeQueueEmail(cmid, attemptid);
 }
 
@@ -8616,6 +8249,25 @@ function handleRealtimeWarningXhrError(xhr, fallbackmessage, cmid, attemptid) {
     if (fallbackmessage) {
         $(document).trigger('popup', fallbackmessage);
     }
+}
+
+/**
+ * Camera and microphone warnings pop up and do not move the threshold.
+ *
+ * @param {Object} response AJAX payload
+ * @return {boolean}
+ */
+function warningCountsTowardThreshold(response) {
+    if (!response) {
+        return true;
+    }
+    if (response.counted === false) {
+        return false;
+    }
+    var code = String(response.errorcode || '');
+    return code !== 'nocameradetected' &&
+        code !== 'nocameradisabled' &&
+        code !== 'nomicrophonedisabled';
 }
 
 /**

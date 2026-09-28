@@ -300,6 +300,8 @@ $string['warning_email_threshold'] = 'E-posta bildirimi tetikleme eşiği';
 $string['warning_email_threshold_help'] = 'Yalnızca uyarı eşiği Sınırsız olarak ayarlandığında geçerlidir. Bir öğrencinin uyarıları bu sayıya ulaştığında bildirim e-postası gönderir. E-posta bildirimlerini kapatmak için Devre Dışı olarak ayarlayın.';
 $string['warning_email_trigger_role'] = 'Bildirim alıcı rolü';
 $string['warning_email_trigger_role_help'] = 'Uyarı e-posta eşiğine ulaşıldığında bildirim e-postasını alacak ders rolünü seçin.';
+$string['warn_on_facetrack'] = 'Yüz takibi uyarılarını say';
+$string['warn_on_facetrack_help'] = 'Web kamerasının uyarı eşiğine saydığı uyarılar: yüz yok, birden fazla yüz, yüz eşleşmedi ve yüz kapalı. Kamera veya mikrofon kullanılamıyor uyarısı gösterilir ve sayıma dahil edilmez.';
 $string['warning_threshold'] = 'Gözetimli testte uyarı eşiği';
 $string['warning_threshold_help'] = 'Bir kullanıcının gözetimli testte diskalifiye edilmeden önce alabileceği maksimum uyarı sayısını ayarlayın.';
 $string['warningaws'] = 'Teste devam etmek için lütfen <a href="{$a}">AWS yapılandırmasını</a> tamamlayın.';

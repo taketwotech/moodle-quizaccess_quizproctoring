@@ -34,8 +34,6 @@ $cmid = required_param('cmid', PARAM_INT);
 $attemptid = required_param('attemptid', PARAM_INT);
 $mainimage = optional_param('mainimage', false, PARAM_BOOL);
 $tab = optional_param('tab', false, PARAM_BOOL);
-// Screenshot of the shared screen, captured at the moment of a tab switch.
-$screenimg = optional_param('screenimg', '', PARAM_RAW);
 // A screen-sharing lifecycle event with no image of its own.
 $screenevent = optional_param('screenevent', '', PARAM_ALPHA);
 $deviceinfo = optional_param('deviceinfo', '', PARAM_TEXT);
@@ -60,7 +58,7 @@ $domainblockedresponse = function() use ($mainimage, $attemptid, $img, $cmid) {
                         ]
                     )
                 ) {
-                    quizproctoring_storeimage(
+                    quizproctoring_ajax_storeimage(
                         $img,
                         $cmid,
                         $attemptid,
@@ -98,6 +96,11 @@ if (!$mainimage) {
         'quiz' => $cm->instance,
     ]);
     if ($attemptstate !== 'inprogress') {
+        $finishedentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
+        if ($finishedentry && !empty($finishedentry->isautosubmit)) {
+            echo json_encode(quizproctoring_autosubmit_redirect_payload($attemptid));
+            die();
+        }
         echo json_encode(['success' => 1]);
         die();
     }
@@ -119,9 +122,9 @@ if (optional_param('devicesync', 0, PARAM_BOOL)) {
     die();
 }
 
-// Screen-sharing-only quizzes never use the webcam, so only tab switches and
-// away captures are recorded. Anything else can only come from a browser still
-// running a cached copy of the old script, and would store a no-camera warning.
+// Screen-sharing-only quizzes never use the webcam, so only tab switches are
+// recorded. Anything else can only come from a browser still running a cached
+// copy of the old script, and would store a no-camera warning.
 if (
     !$tab && $screenevent === '' &&
     $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $cm->instance])
@@ -132,42 +135,22 @@ if (
 
 $tmpdir = $CFG->dataroot . '/proctorlink';
 $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
+if ($mainentry && !empty($mainentry->isautosubmit)) {
+    echo json_encode(quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid));
+    die();
+}
 if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab && $screenevent !== '') {
-        try {
-            // Only the away captures are recorded. The screen-sharing lifecycle
-            // events that used to be written here produced imageless rows that
-            // rendered as a split-screen placeholder and gave the reviewer
-            // nothing to look at. Accepting nothing else keeps a browser running
-            // a cached copy of the old script from writing them again.
-            if (in_array($screenevent, QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES, true)) {
-                // Away captures always carry a still of the shared screen.
-                // Stored as-is and never sent for face analysis; it is a
-                // desktop, not a face.
-                $eventimage = '';
-                if ($screenimg !== '' && preg_match('#^data:image/(png|jpeg|jpg);base64,#i', $screenimg)) {
-                    $eventimage = $screenimg;
-                }
-                quizproctoring_storeimage(
-                    $eventimage,
-                    $cmid,
-                    $attemptid,
-                    $cm->instance,
-                    $mainimage,
-                    $screenevent,
-                    ''
-                );
-            }
-            echo json_encode(['success' => 1]);
-        } catch (moodle_exception $e) {
-            echo json_encode(['success' => 1]);
-        }
+        // Screen stills are not stored. They photographed the summary page and
+        // whatever the student had open outside the quiz. A cached script may
+        // still post them; acknowledge the request and keep nothing.
+        echo json_encode(['success' => 1]);
         die();
     }
 
     if (!$img && !$tab) {
         try {
-            quizproctoring_storeimage(
+            quizproctoring_ajax_storeimage(
                 $img,
                 $cmid,
                 $attemptid,
@@ -188,16 +171,10 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
 
     if (!$img && $tab) {
         try {
-            // A shared screen gives the reviewer what the candidate switched to,
-            // which the webcam cannot show. Stored on the same tab-switch record
-            // so the evidence and the event stay together. Deliberately not sent
-            // for face analysis -- it is a desktop, not a face.
-            $tabimage = '';
-            if ($screenimg !== '' && preg_match('#^data:image/(png|jpeg|jpg);base64,#i', $screenimg)) {
-                $tabimage = $screenimg;
-            }
-            quizproctoring_storeimage(
-                $tabimage,
+            // No still on a tab switch. That frame is the summary page or
+            // something outside the quiz, and it must not be stored.
+            quizproctoring_ajax_storeimage(
+                '',
                 $cmid,
                 $attemptid,
                 $cm->instance,
@@ -206,6 +183,8 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 ''
             );
             echo json_encode(['success' => 1]);
+        } catch (quizproctoring_autosubmit_exception $e) {
+            echo json_encode($e->redirectpayload);
         } catch (moodle_exception $e) {
             echo json_encode(['success' => 1]);
         }
@@ -349,7 +328,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             if ($mainimage) {
                 $mainimagefailed = true;
             } else {
-                quizproctoring_storeimage(
+                quizproctoring_ajax_storeimage(
                     $img,
                     $cmid,
                     $attemptid,
@@ -362,7 +341,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             break;
         case QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED:
             if (!$mainimage) {
-                quizproctoring_storeimage(
+                quizproctoring_ajax_storeimage(
                     $img,
                     $cmid,
                     $attemptid,
@@ -382,7 +361,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             break;
         case QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED:
             if (!$mainimage) {
-                quizproctoring_storeimage(
+                quizproctoring_ajax_storeimage(
                     $img,
                     $cmid,
                     $attemptid,
@@ -402,7 +381,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             break;
         case QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED:
             if (!$mainimage) {
-                quizproctoring_storeimage(
+                quizproctoring_ajax_storeimage(
                     $img,
                     $cmid,
                     $attemptid,
@@ -422,7 +401,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             break;
         case QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED:
             if (!$mainimage) {
-                quizproctoring_storeimage(
+                quizproctoring_ajax_storeimage(
                     $img,
                     $cmid,
                     $attemptid,
@@ -442,7 +421,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             break;
         case QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED:
             if (!$mainimage) {
-                quizproctoring_storeimage(
+                quizproctoring_ajax_storeimage(
                     $img,
                     $cmid,
                     $attemptid,
@@ -486,7 +465,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             ]
         )) && !$mainimage && $validate === ''
     ) {
-        quizproctoring_storeimage(
+        quizproctoring_ajax_storeimage(
             $img,
             $cmid,
             $attemptid,
