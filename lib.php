@@ -28,6 +28,25 @@ require_once($CFG->libdir . '/filelib.php');
 require_once(__DIR__ . '/compat.php');
 use mod_quiz\quiz_attempt;
 
+/**
+ * Raised when the warning threshold finishes the attempt.
+ *
+ * Carries the review redirect so AJAX callers can return it instead of letting
+ * a generic warning handler swallow the auto-submit.
+ */
+class quizproctoring_autosubmit_exception extends moodle_exception {
+    /** @var array */
+    public $redirectpayload;
+
+    /**
+     * @param array $payload Redirect payload for the attempt page
+     */
+    public function __construct(array $payload) {
+        $this->redirectpayload = $payload;
+        parent::__construct('autosubmit', 'quizaccess_quizproctoring');
+    }
+}
+
 define('QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED', 'nofacedetected');
 define('QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED', 'nocameradetected');
 define('QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED', 'nocameradisabled');
@@ -42,10 +61,44 @@ define('QUIZACCESS_QUIZPROCTORING_FACEMASKTHRESHOLD', 80);
 define('QUIZACCESS_QUIZPROCTORING_COMPLETION_PASSED', 'completionpassed');
 define('QUIZACCESS_QUIZPROCTORING_COMPLETION_FAILED', 'completionfailed');
 define('QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED', 'minimizedetected');
+// Another window was used beside the quiz: focus moved away while the quiz
+// stayed on screen, which no tab-switch event reports because the page is never
+// hidden.
+define('QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED', 'splitscreendetected');
 define('QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED', 'leftmovedetected');
 define('QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED', 'rightmovedetected');
 define('QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED', 'objectdetected');
+define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED', 'screensharestopped');
+define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED', 'screensharestarted');
+define('QUIZACCESS_QUIZPROCTORING_PAGERELOADED', 'pagereloaded');
+define('QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT', 'awayscreenshot');
+/**
+ * Statuses that describe the shared screen rather than the webcam.
+ *
+ * Used by the reports to pick a screen icon over the camera placeholder. The
+ * three lifecycle statuses are no longer written; they stay listed so rows
+ * already in the database from earlier builds still render sensibly.
+ *
+ * These are deliberately absent from the warning-threshold lists in
+ * quizaccess_quizproctoring_storeimage(), because they are evidence rather than
+ * violations. One tab switch stays worth one warning however many stills we
+ * capture while the candidate is away.
+ */
+define('QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES', [
+    QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED,
+    QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED,
+    QUIZACCESS_QUIZPROCTORING_PAGERELOADED,
+    QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+]);
+/** Screen statuses the client is still allowed to record. */
+define('QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES', [
+    QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
+// Sent in place of both images when a screen-sharing-only attempt starts. The
+// validation service does no image work for it; the call exists so the attempt
+// is logged and counted as a session.
+define('QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY', 'screenshareonly');
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_BATCH_SIZE', 80);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET', 45);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_API_TIMEOUT', 10);
@@ -273,6 +326,211 @@ function quizaccess_quizproctoring_pluginfile(
 }
 
 /**
+ * Camera and microphone warnings.
+ *
+ * These still alert the student, but they never count towards the warning
+ * threshold. Turning a device off must not finish the attempt.
+ *
+ * @return array Status strings
+ */
+function quizaccess_quizproctoring_device_statuses() {
+    return [
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
+        QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
+    ];
+}
+
+/**
+ * Violation statuses that can only come from a webcam or microphone.
+ *
+ * Nothing in a screen-sharing-only attempt can produce one, so they are refused
+ * when reported and left out of that quiz's reports. Both spellings of the eye
+ * check are listed: the browser sends one and the stored row carries the other.
+ *
+ * @return array Status strings
+ */
+function quizaccess_quizproctoring_webcam_statuses() {
+    return [
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
+        QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
+        QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
+        QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
+        QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
+        QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
+        QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
+        QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
+        'eyesnotopen',
+    ];
+}
+
+/**
+ * Statuses that count towards the warning threshold for a quiz.
+ *
+ * A teacher can hold the threshold to tab switches, to webcam alerts, or keep
+ * both. Quizzes saved before this setting existed have both flags at 1, which is
+ * what they always did: every alert counted. Alerts that are not counted are
+ * still recorded and still warn the student; they simply never end the attempt.
+ *
+ * An empty list means nothing counts. The settings form refuses to save that
+ * while a threshold is set, so it can only arise from a hand-edited row.
+ *
+ * @param stdClass|false|null $settings Row from quizaccess_quizproctoring
+ * @return array Status strings
+ */
+function quizaccess_quizproctoring_counted_statuses($settings) {
+    $counttab = !isset($settings->warn_on_tabswitch) || !empty($settings->warn_on_tabswitch);
+    $countface = !isset($settings->warn_on_facetrack) || !empty($settings->warn_on_facetrack);
+
+    $statuses = [];
+    if ($counttab) {
+        // Split screen belongs with tab switches: both are the student working
+        // somewhere other than the quiz, and a teacher who does not count one
+        // would not expect the other to end the attempt.
+        $statuses[] = QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED;
+        $statuses[] = QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED;
+    }
+    if ($countface) {
+        // Head-turn alerts are read from the webcam as well, so they belong with
+        // the rest of the webcam group rather than on their own. Camera and
+        // microphone warnings are not in that group: they alert, and they do
+        // not move the threshold.
+        $statuses = array_merge(
+            $statuses,
+            array_values(array_diff(
+                quizaccess_quizproctoring_webcam_statuses(),
+                quizaccess_quizproctoring_device_statuses()
+            )),
+            [
+                QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
+                QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
+            ]
+        );
+    }
+    return array_values(array_unique($statuses));
+}
+
+/**
+ * Count the alerts already stored for an attempt that reach the threshold.
+ *
+ * @param stdClass|false|null $settings Row from quizaccess_quizproctoring
+ * @param int $userid User id
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id
+ * @return int Number of counted alerts
+ */
+function quizaccess_quizproctoring_count_alerts($settings, $userid, $quizid, $attemptid) {
+    global $DB;
+
+    $counted = quizaccess_quizproctoring_counted_statuses($settings);
+    if (empty($counted)) {
+        return 0;
+    }
+
+    list($insql, $params) = $DB->get_in_or_equal($counted, SQL_PARAMS_NAMED, 'status');
+    $params += [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'image_status' => 'A',
+    ];
+    $sql = "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
+             WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+               AND image_status = :image_status AND status $insql";
+    return (int) $DB->count_records_sql($sql, $params);
+}
+
+/**
+ * Quiz proctoring settings as they apply while an attempt runs.
+ *
+ * Screen sharing only uses neither the webcam nor the microphone, so everything
+ * that depends on them is off for as long as it is on. Applied when the settings
+ * are read rather than when they are saved: a quiz switched back to using the
+ * webcam then still has the teacher's own choices, instead of the zeroes an
+ * earlier save would have left behind.
+ *
+ * @param stdClass|false|null $settings Row from quizaccess_quizproctoring
+ * @return stdClass|false|null The row to act on, unchanged unless screen sharing only
+ */
+function quizaccess_quizproctoring_effective_settings($settings) {
+    if (empty($settings) || empty($settings->screenshareonly)) {
+        return $settings;
+    }
+
+    $effective = clone $settings;
+    $off = [
+        // Webcam.
+        'storeallimages',
+        'enableuploadidentity',
+        'enableprofilematch',
+        'enablestudentvideo',
+        'enableeyecheck',
+        'enableeyecheckreal',
+        'enableobjectdetect',
+        // Live proctoring streams the webcam.
+        'enableteacherproctor',
+        // Microphone.
+        'enablerecordaudio',
+        // Hidden in the quiz form, so a stored value must not still act.
+        // warning_threshold and warn_on_tabswitch stay: a tab switch is still a
+        // tab switch without a webcam. Face tracking is not, and the quiz form
+        // saves that checkbox as No.
+        'warn_on_facetrack',
+        'warning_email_threshold',
+    ];
+    foreach ($off as $field) {
+        if (property_exists($effective, $field)) {
+            $effective->$field = 0;
+        }
+    }
+    return $effective;
+}
+
+/**
+ * Count a screen-sharing-only attempt as a session.
+ *
+ * These attempts send no images, and the validation log is the only thing that
+ * counts a session, so the attempt is logged once with a static value in place
+ * of both images. Remembered in the session so later pages of the attempt do not
+ * call again. A repeat would be harmless anyway, as sessions are counted once per
+ * attempt.
+ *
+ * @param int $userid user id
+ * @param int $quizid quiz id
+ * @param int $attemptid attempt id
+ * @return void
+ */
+function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizid, $attemptid) {
+    global $SESSION;
+    if (empty($attemptid)) {
+        return;
+    }
+    if (!empty($SESSION->proctorlinkscreenshareonlycounted[$attemptid])) {
+        return;
+    }
+    $imagedata = [
+        'primary' => QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY,
+        'target' => QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY,
+        'type' => QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY,
+    ];
+    try {
+        // Short timeout: this runs while the attempt page renders.
+        $response = \quizaccess_quizproctoring\api::proctor_image_api($imagedata, $userid, $quizid, $attemptid, 5);
+    } catch (\Throwable $e) {
+        $response = false;
+    }
+    // Remember only once the service answered, so an unreachable service is
+    // retried on the next page of the attempt.
+    if ($response !== false) {
+        if (empty($SESSION->proctorlinkscreenshareonlycounted)) {
+            $SESSION->proctorlinkscreenshareonlycounted = [];
+        }
+        $SESSION->proctorlinkscreenshareonlycounted[$attemptid] = true;
+    }
+}
+
+/**
  * Camera start on page
  *
  * @param int $cmid course module id
@@ -285,6 +543,14 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // When the attempt page loads inside the proctoring shell iframe, skip all heavy
     // DB work and camera initialisation — the parent frame already owns the stream
     // (works for both live and non-live proctoring).
+    // Before the iframe shortcut below: after preflight the attempt page is
+    // loaded inside the proctoring shell iframe, so that is where the count has
+    // to happen.
+    $screenshareonly = (int) $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid]);
+    if ($screenshareonly && !empty($attemptid)) {
+        quizaccess_quizproctoring_count_screenshareonly_session($USER->id, $quizid, $attemptid);
+    }
+
     $fetchdest = $_SERVER['HTTP_SEC_FETCH_DEST'] ?? '';
     if ($fetchdest === 'iframe') {
         // Still bind the main identity row (attemptid=0) to this attempt.
@@ -304,7 +570,9 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // Update main image attempt id as soon as user landed on attempt page.
     $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
     $warningsleft = 0;
-    $quizaproctoring = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+    $quizaproctoring = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
     $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
     $SESSION->proctorlink_version = $plugin->release;
     set_config('proctorlink_version', $plugin->release, 'quizaccess_quizproctoring');
@@ -345,30 +613,8 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $DB->update_record('quizaccess_quizproctoring_ma', $proctoreddata);
     } else {
         if (isset($quizaproctoring->warning_threshold) && $quizaproctoring->warning_threshold != 0) {
-            $inparams = [
-                'param1' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                'param2' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                'param3' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                'param4' => QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-                'param5' => QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
-                'param6' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
-                'param7' => QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
-                'param8' => QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
-                'param9' => QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
-                'param10' => QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
-                'param11' => QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
-                'param12' => QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
-                'userid' => $user->id,
-                'quizid' => $quizid,
-                'attemptid' => $attemptid,
-                'image_status' => 'A',
-            ];
-            $sql = "SELECT * from {quizaccess_quizproctoring_da} where userid = :userid AND
-            quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
-            AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
-            :param11,:param12)";
-            $errorrecords = $DB->get_records_sql($sql, $inparams);
-            $warningsleft = $quizaproctoring->warning_threshold - count($errorrecords);
+            $warningsleft = $quizaproctoring->warning_threshold -
+                quizaccess_quizproctoring_count_alerts($quizaproctoring, $user->id, $quizid, $attemptid);
         }
     }
     $fullname = $user->id . '-' . $user->firstname . ' ' . $user->lastname;
@@ -420,13 +666,21 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         '$usergroup',
         $detectionval,
         $warningemailthreshold,
-        " . (int)$quizaproctoring->storeallimages . ");
+        " . (int)$quizaproctoring->storeallimages . ",
+        " . (int)($quizaproctoring->enablescreenshare ?? 0) . ",
+        " . $screenshareonly . ",
+        " . (int)($quizaproctoring->warn_on_tabswitch ?? 1) . ",
+        " . (int)($quizaproctoring->warn_on_facetrack ?? 1) . ");
     });
     M.util.js_complete();", true);
     $PAGE->requires->strings_for_js([
         'tabwarning',
         'tabwarningoneleft',
         'tabwarningmultiple',
+        'splitscreenwarning',
+        'splitscreenwarningoneleft',
+        'splitscreenwarningmultiple',
+        'splitscreennudge',
         'warningsleft',
         'warning',
         'warnings',
@@ -434,6 +688,13 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         'nocameradisabled',
         'nocameradetected',
         'nocameradetectedm',
+        'screenshareprompt',
+        'screensharepromptbody',
+        'screensharebutton',
+        'screensharetabrejected',
+        'screensharewindowrejected',
+        'screensharenotsupported',
+        'screensharefailed',
     ], 'quizaccess_quizproctoring');
 }
 
@@ -531,6 +792,89 @@ function quizproctoring_compress_image($imagedata, $targetsize = 17500, $maxwidt
 }
 
 /**
+ * Review-page payload after the warning threshold finishes an attempt.
+ *
+ * @param int $attemptid Attempt id
+ * @return array JSON payload with redirect url
+ */
+function quizproctoring_autosubmit_redirect_payload($attemptid) {
+    $attemptobj = quiz_attempt::create($attemptid);
+    return [
+        'status' => 'true',
+        'redirect' => true,
+        'msg' => get_string('autosubmit', 'quizaccess_quizproctoring'),
+        'url' => $attemptobj->review_url()->out(false),
+    ];
+}
+
+/**
+ * Finish an in-progress attempt because the warning threshold was reached.
+ *
+ * @param int $userid User id
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id
+ * @return array JSON payload with redirect url
+ */
+function quizproctoring_autosubmit_attempt($userid, $quizid, $attemptid) {
+    global $DB;
+
+    $attemptobj = quiz_attempt::create($attemptid);
+    if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
+        $attemptobj->process_finish(time(), false);
+    }
+    $autosubmitdata = quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid);
+    if ($autosubmitdata && empty($autosubmitdata->isautosubmit)) {
+        $autosubmitdata->isautosubmit = 1;
+        $DB->update_record('quizaccess_quizproctoring_ma', $autosubmitdata);
+    }
+    return quizproctoring_autosubmit_redirect_payload($attemptid);
+}
+
+/**
+ * Store a proctoring image and send the auto-submit redirect when the threshold is hit.
+ *
+ * quizproctoring_storeimage() throws quizproctoring_autosubmit_exception once the
+ * counted warnings reach the threshold. Callers that only echo a success flag
+ * would otherwise hide that redirect from the attempt page.
+ *
+ * @param string $data User image in base64 format
+ * @param int $cmid Course module id
+ * @param int $attemptid Attempt id
+ * @param int $quizid Quiz id
+ * @param boolean $mainimage Main image flag
+ * @param string $status Status string
+ * @param string $response Response string
+ * @param boolean $storeallimg Store all images flag
+ * @return void
+ */
+function quizproctoring_ajax_storeimage(
+    $data,
+    $cmid,
+    $attemptid,
+    $quizid,
+    $mainimage,
+    $status = '',
+    $response = '',
+    $storeallimg = false
+) {
+    try {
+        quizproctoring_storeimage(
+            $data,
+            $cmid,
+            $attemptid,
+            $quizid,
+            $mainimage,
+            $status,
+            $response,
+            $storeallimg
+        );
+    } catch (quizproctoring_autosubmit_exception $e) {
+        echo json_encode($e->redirectpayload);
+        die();
+    }
+}
+
+/**
  * Proctoring images store.
  *
  * @package    quizaccess_quizproctoring
@@ -557,7 +901,9 @@ function quizproctoring_storeimage(
     $storeallimg = false
 ) {
     global $CFG, $USER, $DB, $COURSE;
-    $quizaccessquizproctoring = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+    $quizaccessquizproctoring = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
 
     // Keep green / pending interval snapshots to the quiz time interval.
     // Warning images (face missing, tab switch, etc.) are still stored immediately.
@@ -642,51 +988,25 @@ function quizproctoring_storeimage(
     if (!$mainimage && $status != '' && $status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
         $errorstring = '';
         if (isset($quizaccessquizproctoring->warning_threshold) && $quizaccessquizproctoring->warning_threshold != 0) {
-            $inparams = [
-                'param1' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                'param2' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                'param3' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                'param4' => QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-                'param5' => QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
-                'param6' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
-                'param7' => QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
-                'param8' => QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
-                'param9' => QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
-                'param10' => QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
-                'param11' => QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
-                'param12' => QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
-                'userid' => $USER->id,
-                'quizid' => $quizid,
-                'attemptid' => $attemptid,
-                'image_status' => 'A',
-            ];
-            $sql = "SELECT * from {quizaccess_quizproctoring_da} where userid = :userid AND
-            quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
-            AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
-            :param11,:param12)";
-            $errorrecords = $DB->get_records_sql($sql, $inparams);
+            // Only the alert types the teacher chose to count. An alert outside
+            // them is still stored and still warns the student, but it never
+            // ends the attempt.
+            $countedstatuses = quizaccess_quizproctoring_counted_statuses($quizaccessquizproctoring);
+            $thiscounts = in_array($status, $countedstatuses, true);
+            $countedalerts = quizaccess_quizproctoring_count_alerts(
+                $quizaccessquizproctoring,
+                $USER->id,
+                $quizid,
+                $attemptid
+            );
 
-            if (count($errorrecords) >= $quizaccessquizproctoring->warning_threshold) {
-                // Submit quiz.
-                $attemptobj = quiz_attempt::create($attemptid);
-                if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
-                    $attemptobj->process_finish(time(), false);
-                }
-                $autosubmitdata = quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
-                if ($autosubmitdata) {
-                    $autosubmitdata->isautosubmit = 1;
-                    $DB->update_record('quizaccess_quizproctoring_ma', $autosubmitdata);
-                }
-                echo json_encode([
-                    'status' => 'true',
-                    'redirect' => 'true',
-                    'msg' => get_string('autosubmit', 'quizaccess_quizproctoring'),
-                    'url' => $attemptobj->review_url()->out(),
-                ]);
-                die();
+            if ($thiscounts && $countedalerts >= (int) $quizaccessquizproctoring->warning_threshold) {
+                throw new quizproctoring_autosubmit_exception(
+                    quizproctoring_autosubmit_attempt($USER->id, $quizid, $attemptid)
+                );
             } else {
                 if ($status) {
-                    $left = $quizaccessquizproctoring->warning_threshold - count($errorrecords);
+                    $left = $quizaccessquizproctoring->warning_threshold - $countedalerts;
                     if ($COURSE->lang == 'fr' || $COURSE->lang == 'fr_ca') {
                         if ($left == 1) {
                             $left = $left . get_string('avertissement', 'quizaccess_quizproctoring');
@@ -743,11 +1063,17 @@ function quizproctoring_storeimage_realtime_response(
 ) {
     try {
         quizproctoring_storeimage($data, $cmid, $attemptid, $quizid, $mainimage, $status, $response);
+    } catch (quizproctoring_autosubmit_exception $e) {
+        return $e->redirectpayload;
     } catch (moodle_exception $e) {
         $payload = [
             'errorcode' => 1,
             'error' => $e->getMessage(),
         ];
+        // Camera and microphone alerts still pop up. They do not count.
+        if (in_array($status, quizaccess_quizproctoring_device_statuses(), true)) {
+            $payload['counted'] = false;
+        }
         if ($eyecheckon && $status === QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED) {
             $payload['status'] = 'eyecheckon';
         }
@@ -986,7 +1312,9 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
     }
 
     $data1 = base64_encode($imagedata);
-    $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $record->quizid]);
+    $proctoringdata = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $record->quizid])
+    );
     $target = '';
     $mainentry = $DB->get_record('quizaccess_quizproctoring_ma', [
         'userid' => $record->userid,
@@ -1428,7 +1756,7 @@ function quizaccess_quizproctoring_store_plan_display(array $data) {
  * @return string|false
  */
 function quizaccess_quizproctoring_get_signing_key() {
-    return '4f1f573499732ee97f1c8b850cce55745d9c999dca8914f7a68407bdd3f804b8';
+    return '6d82ba7b889b15cb76f1791b22d80235d539226a343d03e14fcf20d185dcc5f1';
 }
 
 /**

@@ -137,11 +137,16 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $button = '';
         $notice = '';
         $context = context_module::instance($id);
+        // Only live proctoring puts a student in the live room. Screen sharing is
+        // captured in the student's own browser and never published, so a
+        // screen-sharing-only quiz has an empty room and the button would lead
+        // the teacher to a page with nothing on it.
         if (
-            $DB->record_exists('quizaccess_quizproctoring', [
-                'quizid' => $getquiz->instance,
-                'enableteacherproctor' => 1,
-            ])
+            $DB->record_exists_select(
+                'quizaccess_quizproctoring',
+                'quizid = :quizid AND enableteacherproctor = 1',
+                ['quizid' => $getquiz->instance]
+            )
         ) {
             if (has_capability('quizaccess/quizproctoring:quizproctoringonlinestudent', $context)) {
                 $button = $OUTPUT->single_button(
@@ -241,36 +246,20 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         global $PAGE, $DB, $USER, $COURSE;
 
         $securewindow = $DB->get_record('quiz', ['id' => $this->quiz->id]);
-        $proctoringdata = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $this->quiz->id]);
+        $proctoringdata = quizaccess_quizproctoring_effective_settings(
+            $DB->get_record('quizaccess_quizproctoring', ['quizid' => $this->quiz->id])
+        );
         $studenthexstring = get_config('quizaccess_quizproctoring', 'quizproctoringhexstring');
         $fullname = $USER->id . '-' . $USER->firstname . ' ' . $USER->lastname;
         $warningsleft = isset($proctoringdata->warning_threshold) ? (int)$proctoringdata->warning_threshold : 0;
         // When continuing an in-progress attempt, subtract warnings already stored for it.
         if (!empty($attemptid) && $warningsleft > 0) {
-            $inparams = [
-                'param1' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                'param2' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                'param3' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                'param4' => QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-                'param5' => QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
-                'param6' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
-                'param7' => QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
-                'param8' => QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
-                'param9' => QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
-                'param10' => QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED,
-                'param11' => QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED,
-                'param12' => QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED,
-                'userid' => $USER->id,
-                'quizid' => $this->quiz->id,
-                'attemptid' => $attemptid,
-                'image_status' => 'A',
-            ];
-            $sql = "SELECT * from {quizaccess_quizproctoring_da} where userid = :userid AND
-            quizid = :quizid AND attemptid = :attemptid AND image_status = :image_status
-            AND status IN (:param1,:param2,:param3,:param4,:param5,:param6,:param7,:param8,:param9,:param10,
-            :param11,:param12)";
-            $errorrecords = $DB->get_records_sql($sql, $inparams);
-            $warningsleft = max(0, $warningsleft - count($errorrecords));
+            $warningsleft = max(0, $warningsleft - quizaccess_quizproctoring_count_alerts(
+                $proctoringdata,
+                $USER->id,
+                $this->quiz->id,
+                $attemptid
+            ));
         }
         $warningemailthreshold = isset($proctoringdata->warning_email_threshold)
             ? (int)$proctoringdata->warning_email_threshold : 0;
@@ -324,6 +313,10 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 $detectionval,
                 $warningemailthreshold,
                 (int) $proctoringdata->storeallimages,
+                (int) ($proctoringdata->enablescreenshare ?? 0),
+                (int) ($proctoringdata->screenshareonly ?? 0),
+                (int) ($proctoringdata->warn_on_tabswitch ?? 1),
+                (int) ($proctoringdata->warn_on_facetrack ?? 1),
             ]
         );
         $PAGE->requires->strings_for_js(
@@ -336,21 +329,35 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'tabwarning',
                 'tabwarningoneleft',
                 'tabwarningmultiple',
+                'splitscreenwarning',
+                'splitscreenwarningoneleft',
+                'splitscreenwarningmultiple',
+                'splitscreennudge',
                 'warningsleft',
                 'warning',
                 'warnings',
+                'screenshareprompt',
+                'screensharepromptbody',
+                'screensharebutton',
+                'screensharetabrejected',
+                'screensharewindowrejected',
+                'screensharenotsupported',
+                'screensharefailed',
             ],
             'quizaccess_quizproctoring'
         );
+        // Screen sharing only: no webcam, so no lighting notice, no profile
+        // match, no identity photo and no video preview.
+        $screenshareonly = !empty($proctoringdata->screenshareonly);
         $element = $mform->addElement(
             'static',
             'proctoringmsg',
             '',
-            get_string('notice', 'quizaccess_quizproctoring')
+            get_string($screenshareonly ? 'screenshareonlynotice' : 'notice', 'quizaccess_quizproctoring')
         );
         $element->setAttributes(['class' => 'proctoringmsg']);
 
-        if ($proctoringdata->enableprofilematch == 1) {
+        if (!$screenshareonly && $proctoringdata->enableprofilematch == 1) {
             $datauri = null;
             $profileimage = quizaccess_quizproctoring_get_user_profile_image_content($USER->id);
             if ($profileimage !== '') {
@@ -374,12 +381,14 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 );
             }
         }
-        $mform->addElement(
-            'static',
-            'proctoringmessage',
-            '',
-            get_string('reqproctormsg', 'quizaccess_quizproctoring')
-        );
+        if (!$screenshareonly) {
+            $mform->addElement(
+                'static',
+                'proctoringmessage',
+                '',
+                get_string('reqproctormsg', 'quizaccess_quizproctoring')
+            );
+        }
 
         $filemanageroptions = [];
         $filemanageroptions['accepted_types'] = '*';
@@ -400,14 +409,19 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $canvastag = html_writer::tag('canvas', '', ['id' => 'canvas', 'width' => '320', 'height' => '240', 'class' => 'hidden']);
         $html .= html_writer::div($canvastag, 'col-md-9');
         $html .= html_writer::end_tag('div');
-        $mform->addElement('html', $html);
+        if (!$screenshareonly) {
+            $mform->addElement('html', $html);
+        }
 
         // Add consent checkbox at the top.
         $mform->addElement(
             'advcheckbox',
             'consentcheckbox',
             '',
-            get_string('confirmationconcent', 'quizaccess_quizproctoring'),
+            get_string(
+                $screenshareonly ? 'confirmationconsentscreenshare' : 'confirmationconcent',
+                'quizaccess_quizproctoring'
+            ),
             ['class' => 'consentcheckbox']
         );
 
@@ -433,7 +447,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $html .= html_writer::div($button, 'col-md-9');
         $html .= html_writer::end_tag('div');
 
-        $mform->addElement('html', $html);
+        if (!$screenshareonly) {
+            $mform->addElement('html', $html);
+        }
         if (!empty($proctoringdata) && $proctoringdata->enableuploadidentity == 1) {
             $mform->addElement(
                 'filemanager',
@@ -445,7 +461,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         }
         $mform->addElement('hidden', 'userimageset', '', ['id' => 'userimageset']);
         $mform->setType('userimageset', PARAM_INT);
-        $mform->setDefault('userimageset', 0);
+        // Nothing to capture in screen-sharing-only mode, so the photo step is
+        // already satisfied.
+        $mform->setDefault('userimageset', $screenshareonly ? 1 : 0);
 
         // Video button.
         if ($proctoringdata->proctoringvideo_link) {
@@ -484,6 +502,35 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $attemptid = $attemptid ? $attemptid : 0;
         $record->attemptid = $attemptid;
         $record->image_status = 'I';
+
+        // Screen sharing only takes no identity photo, so the capture that
+        // normally writes this row with an empty status never runs. An I row
+        // with no status is never accepted by is_preflight_check_required(), so
+        // attempt.php sent the student straight back to this form on every
+        // Start. Write the row here complete instead, reusing one left by an
+        // earlier Start so repeated attempts do not pile up rows.
+        if ($DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $this->quiz->id])) {
+            $existing = $DB->get_record('quizaccess_quizproctoring_ma', [
+                'userid' => $USER->id,
+                'quizid' => $this->quiz->id,
+                'attemptid' => $attemptid,
+                'deleted' => 0,
+            ], '*', IGNORE_MULTIPLE);
+            if ($existing) {
+                $existing->image_status = 'M';
+                $existing->status = '';
+                $existing->timemodified = time();
+                $DB->update_record('quizaccess_quizproctoring_ma', $existing);
+            } else {
+                $record->image_status = 'M';
+                $record->status = '';
+                $record->timecreated = time();
+                $record->timemodified = time();
+                $DB->insert_record('quizaccess_quizproctoring_ma', $record);
+            }
+            return $errors;
+        }
+
         // We probably have an entry already in DB.
         $file = file_get_draft_area_info($useridentity);
         if (
@@ -589,15 +636,78 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $element = $mform->addElement('static', 'planstatus', '', $planstatus);
         $element->setAttributes(['class' => 'planstatus']);
 
-        // Allow admin or teacher to setup proctored quiz.
+        // Live proctoring is hidden from the settings form for now, but kept as a
+        // hidden field rather than dropped. save_settings() rewrites the whole
+        // row from the submitted form, so removing the element outright would
+        // silently turn live proctoring off for every quiz already using it the
+        // next time someone saved unrelated settings. Carrying the value through
+        // leaves those quizzes untouched, keeps new ones on the default of off,
+        // and makes bringing the option back a one-line change.
+        $mform->addElement('hidden', 'enableteacherproctor');
+        $mform->setType('enableteacherproctor', PARAM_INT);
+        $mform->setDefault('enableteacherproctor', 0);
+
+        // Screen sharing is independent of live proctoring: either, both or
+        // neither can be on. Live proctoring supplies camera and microphone;
+        // this supplies the screen.
         $mform->addElement(
             'selectyesno',
-            'enableteacherproctor',
-            get_string('enableteacherproctor', 'quizaccess_quizproctoring')
+            'enablescreenshare',
+            get_string('enablescreenshare', 'quizaccess_quizproctoring')
         );
-        $mform->addHelpButton('enableteacherproctor', 'enableteacherproctor', 'quizaccess_quizproctoring');
-        $mform->setDefault('enableteacherproctor', 0);
-        $mform->hideIf('enableteacherproctor', 'enableproctoring', 'eq', '0');
+        $mform->addHelpButton('enablescreenshare', 'enablescreenshare', 'quizaccess_quizproctoring');
+        $mform->setDefault('enablescreenshare', 0);
+        $mform->hideIf('enablescreenshare', 'enableproctoring', 'eq', '0');
+
+        // Screen sharing without the webcam. Only offered once screen sharing is
+        // on, since it is screen sharing that proctors the attempt in this mode.
+        $mform->addElement(
+            'selectyesno',
+            'screenshareonly',
+            get_string('screenshareonly', 'quizaccess_quizproctoring')
+        );
+        $mform->addHelpButton('screenshareonly', 'screenshareonly', 'quizaccess_quizproctoring');
+        $mform->setDefault('screenshareonly', 0);
+        $mform->hideIf('screenshareonly', 'enableproctoring', 'eq', '0');
+        $mform->hideIf('screenshareonly', 'enablescreenshare', 'eq', '0');
+
+        // Other options hide while "Screen sharing only" is Yes. A form rule
+        // cannot also require screen sharing to be on, so turning screen sharing
+        // off sets it back to No here; otherwise those options would stay hidden
+        // behind a field the teacher can no longer see. A native event, so
+        // Moodle's form dependency handling re-evaluates what to show.
+        global $PAGE;
+        $PAGE->requires->js_amd_inline("
+            require([], function() {
+                var share = document.getElementById('id_enablescreenshare');
+                var only = document.getElementById('id_screenshareonly');
+                if (!share || !only) {
+                    return;
+                }
+                var face = document.getElementById('id_warn_on_facetrack');
+                var clearFaceCount = function() {
+                    if (!face || !face.checked) {
+                        return;
+                    }
+                    face.checked = false;
+                    face.dispatchEvent(new Event('change', {bubbles: true}));
+                };
+                share.addEventListener('change', function() {
+                    if (share.value === '0' && only.value !== '0') {
+                        only.value = '0';
+                        only.dispatchEvent(new Event('change', {bubbles: true}));
+                    }
+                });
+                only.addEventListener('change', function() {
+                    if (only.value === '1') {
+                        clearFaceCount();
+                    }
+                });
+                if (only.value === '1') {
+                    clearFaceCount();
+                }
+            });
+        ");
 
         // Allow admin or teacher to capture all images not just warning images.
         $mform->addElement(
@@ -698,6 +808,22 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->setDefault('warning_threshold', 0);
         $mform->hideIf('warning_threshold', 'enableproctoring', 'eq', '0');
 
+        // Which alerts count towards that threshold. Only meaningful once a
+        // threshold is set: with warnings unlimited nothing ever auto-submits,
+        // so there is nothing to choose between. Both default to on, which is
+        // how every quiz behaved before this setting existed.
+        foreach (['warn_on_tabswitch', 'warn_on_facetrack'] as $countsetting) {
+            $mform->addElement(
+                'advcheckbox',
+                $countsetting,
+                get_string($countsetting, 'quizaccess_quizproctoring')
+            );
+            $mform->addHelpButton($countsetting, $countsetting, 'quizaccess_quizproctoring');
+            $mform->setDefault($countsetting, 1);
+            $mform->hideIf($countsetting, 'enableproctoring', 'eq', '0');
+            $mform->hideIf($countsetting, 'warning_threshold', 'eq', 0);
+        }
+
         // Optional email trigger threshold when warnings are unlimited.
         $emailthresholds = [];
         $emailthresholds[0] = get_string('disabled', 'quizaccess_quizproctoring');
@@ -748,6 +874,65 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->addElement('text', 'proctoringvideo_link', get_string('proctoring_videolink', 'quizaccess_quizproctoring'));
         $mform->addHelpButton('proctoringvideo_link', 'proctoringlink', 'quizaccess_quizproctoring');
         $mform->setType('proctoringvideo_link', PARAM_URL);
+
+        // Screen sharing only leaves just the three switches that lead to it.
+        // Everything else is hidden, and save_settings() turns off the ones
+        // that would otherwise still take effect.
+        $screenshareonlyhidden = [
+            'storeallimages',
+            'enableuploadidentity',
+            'enableprofilematch',
+            'enablestudentvideo',
+            'enablerecordaudio',
+            'time_interval',
+            // Not warning_threshold or warn_on_tabswitch: tab switches still
+            // happen without a webcam. Face tracking does not, so that checkbox
+            // is hidden and save_settings() stores it as No.
+            'warn_on_facetrack',
+            'warning_email_threshold',
+            'warning_email_trigger_role',
+            'proctoringvideo_link',
+        ];
+        foreach ($screenshareonlyhidden as $name) {
+            $mform->hideIf($name, 'screenshareonly', 'eq', '1');
+        }
+    }
+
+    /**
+     * Refuse a warning threshold that counts nothing.
+     *
+     * A threshold with neither alert type ticked can never be reached, so the
+     * attempt would never auto-submit while the form still claims a limit.
+     *
+     * @param array $errors Errors so far
+     * @param array $data Submitted form data
+     * @param array $files Submitted files
+     * @param mod_quiz_mod_form $quizform The quiz settings form
+     * @return array Errors
+     */
+    public static function validate_settings_form_fields(
+        array $errors,
+        array $data,
+        $files,
+        mod_quiz_mod_form $quizform
+    ) {
+        $threshold = isset($data['warning_threshold']) ? (int) $data['warning_threshold'] : 0;
+        // Screen sharing only has no webcam, so face alerts are forced off and
+        // cannot be the alert type that satisfies a threshold.
+        $screenshareonly = !empty($data['enableproctoring'])
+            && !empty($data['enablescreenshare'])
+            && !empty($data['screenshareonly']);
+        $countface = !$screenshareonly && !empty($data['warn_on_facetrack']);
+        if (
+            !empty($data['enableproctoring']) && $threshold !== 0 &&
+            empty($data['warn_on_tabswitch']) && !$countface
+        ) {
+            $errors['warn_on_tabswitch'] = get_string(
+                'warnalertsnoneselected',
+                'quizaccess_quizproctoring'
+            );
+        }
+        return $errors;
     }
 
     /**
@@ -770,6 +955,10 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->enableeyecheck = 0;
             $record->enablerecordaudio = 0;
             $record->enableobjectdetect = 0;
+            $record->enablescreenshare = 0;
+            $record->screenshareonly = 0;
+            $record->warn_on_tabswitch = 1;
+            $record->warn_on_facetrack = 1;
             $record->storeallimages = 0;
             $record->time_interval = 0;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
@@ -792,6 +981,23 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->enableeyecheck = 0;
             $record->enablerecordaudio = isset($quiz->enablerecordaudio) ? $quiz->enablerecordaudio : 0;
             $record->enableobjectdetect = 0;
+            $record->enablescreenshare = isset($quiz->enablescreenshare)
+                ? (int)$quiz->enablescreenshare : 0;
+            $record->screenshareonly = ($record->enablescreenshare && !empty($quiz->screenshareonly)) ? 1 : 0;
+            // With warnings unlimited the choice is hidden and cannot auto-submit
+            // anything, so both are stored on: a teacher who later sets a
+            // threshold gets the old behaviour rather than a quiz that counts
+            // nothing.
+            $unlimited = empty($quiz->warning_threshold);
+            $record->warn_on_tabswitch = ($unlimited || !empty($quiz->warn_on_tabswitch)) ? 1 : 0;
+            // Screen sharing only has no webcam. The checkbox is hidden, and the
+            // stored value is No even when warnings are unlimited (that case
+            // otherwise stores both alert types as on).
+            if (!empty($record->screenshareonly)) {
+                $record->warn_on_facetrack = 0;
+            } else {
+                $record->warn_on_facetrack = ($unlimited || !empty($quiz->warn_on_facetrack)) ? 1 : 0;
+            }
             $record->storeallimages = $quiz->storeallimages;
             $record->time_interval = $quiz->time_interval;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
@@ -800,6 +1006,10 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $roleid = isset($quiz->warning_email_trigger_role) ? (int)$quiz->warning_email_trigger_role : 0;
             $record->warning_email_trigger_role = $roleid > 0 ? $roleid : self::get_first_trigger_role_id();
             $record->proctoringvideo_link = $quiz->proctoringvideo_link;
+            // The options hidden by screen sharing only are saved as the teacher
+            // left them, not zeroed: turning it back off would otherwise lose
+            // their choices silently. They are ignored while it is on, by
+            // quizaccess_quizproctoring_effective_settings().
             $DB->insert_record('quizaccess_quizproctoring', $record);
         }
     }
@@ -842,8 +1052,10 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         return [
             'enableproctoring,enableteacherproctor,storeallimages,enableprofilematch,
             enablestudentvideo,time_interval,enableeyecheck,enableeyecheckreal,
-            enableuploadidentity,enablerecordaudio,enableobjectdetect,warning_threshold,
-            warning_email_threshold,warning_email_trigger_role,proctoringvideo_link',
+            enableuploadidentity,enablerecordaudio,enableobjectdetect,enablescreenshare,screenshareonly,
+            warn_on_tabswitch,warn_on_facetrack,
+            warning_threshold,warning_email_threshold,warning_email_trigger_role,
+            proctoringvideo_link',
             'LEFT JOIN {quizaccess_quizproctoring} proctorlink ON proctorlink.quizid = quiz.id',
             [],
         ];

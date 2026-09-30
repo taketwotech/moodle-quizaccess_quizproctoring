@@ -35,6 +35,11 @@ $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
 
 $proctorsettings = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+// Screen sharing only never asks for the microphone, so a stored "record audio"
+// setting must not accept uploads while it is on.
+if (!empty($proctorsettings->screenshareonly)) {
+    $proctorsettings->enablerecordaudio = 0;
+}
 if (empty($proctorsettings) || empty($proctorsettings->enablerecordaudio)) {
     echo json_encode([
         'status' => 'error',

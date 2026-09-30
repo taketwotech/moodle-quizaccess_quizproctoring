@@ -52,7 +52,9 @@ if ($proctoringimageshow == 1) {
         get_string('quizaccess_quizproctoring', 'quizaccess_quizproctoring'),
         '/mod/quiz/accessrule/quizproctoring/reviewattempts.php'
     );
-    $storerecord = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance]);
+    $storerecord = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance])
+    );
     $enableteacherproctor = $storerecord->enableteacherproctor ?? 0;
     $enableteacherproctorjs = $enableteacherproctor;
     $enableeyecheckreal = $storerecord->enableeyecheckreal ?? 0;

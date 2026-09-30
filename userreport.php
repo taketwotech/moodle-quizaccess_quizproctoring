@@ -26,6 +26,8 @@
 require_once(__DIR__ . '/../../../../config.php');
 require_login();
 require_once($CFG->libdir . '/pdflib.php');
+// Defines the QUIZACCESS_QUIZPROCTORING_* status constants this report reads.
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
@@ -98,16 +100,34 @@ function preprocessimage($sourcepath, $tempdir) {
     return $temppath;
 }
 
+$params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
+
+// Screen sharing only never uses the webcam or microphone, so warnings about
+// either say nothing about this attempt. Rows can still exist from an attempt
+// taken before the quiz was switched over, and they were being listed.
+$statusfilter = '';
+$screenshareonly = (bool) $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid]);
+if ($screenshareonly) {
+    list($notinsql, $notinparams) = $DB->get_in_or_equal(
+        quizaccess_quizproctoring_webcam_statuses(),
+        SQL_PARAMS_NAMED,
+        'nostatus',
+        false
+    );
+    // A null status is the identity row and the ordinary interval captures, so
+    // it has to survive the filter.
+    $statusfilter = " AND (status IS NULL OR status $notinsql)";
+    $params += $notinparams;
+}
+
 $sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma}
         WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
-        ORDER BY id ASC";
-$params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
+         $statusfilter ORDER BY id ASC";
 $getmimages = $DB->get_records_sql($sqlm, $params);
 
 $sql = "SELECT * FROM {quizaccess_quizproctoring_da}
         WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
-         AND image_status != 'M' ORDER BY id ASC";
-$params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
+         AND image_status != 'M' $statusfilter ORDER BY id ASC";
 $getimages = $DB->get_records_sql($sql, $params);
 $combinedimages = array_merge($getmimages, $getimages);
 
@@ -178,8 +198,22 @@ if (!file_exists($tempdir)) {
 foreach ($combinedimages as $img) {
     $processedpath = null;
     if (empty($img->userimg)) {
-        if ($img->status === 'minimizedetected') {
+        // Screen sharing only takes no identity photo, so that row carries no
+        // image, and the camera placeholder printed in its place read as a
+        // camera failure in every downloaded report. Tab switches and screen
+        // events keep their own placeholders: those say something.
+        $isscreenrow = $img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED ||
+            $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED ||
+            in_array((string) $img->status, QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES, true);
+        if ($screenshareonly && !$isscreenrow) {
+            continue;
+        }
+        if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
+        } else if ($img->status === 'minimizedetected') {
             $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/tabswitch.png';
+        } else if (in_array($img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
+            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
         } else {
             $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/nocamera.png';
         }

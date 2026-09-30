@@ -132,7 +132,7 @@ class api {
         global $SESSION;
         self::init();
         $curl = new \curl();
-        $url = 'https://proctoring.taketwotechnologies.com/validate';
+        $url = 'https://proctor-automation-dev.taketwotechnologies.com/validate';
         $accesstoken = self::$accesstoken;
         $accesstokensecret = self::$accesstokensecret;
         $domain = self::domain();
