@@ -912,101 +912,6 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026090501, 'quizaccess', 'quizproctoring');
     }
 
-    if ($oldversion < 2026090504) {
-        $table = new xmldb_table('quizaccess_quizproctoring');
-
-        // Screen sharing is a plain yes/no and is independent of live
-        // proctoring. Existing quizzes default to 0, so upgrading never turns it
-        // on for a quiz that was already running without it.
-        $field = new xmldb_field(
-            'enablescreenshare',
-            XMLDB_TYPE_INTEGER,
-            '1',
-            null,
-            XMLDB_NOTNULL,
-            null,
-            '0',
-            'enableobjectdetect'
-        );
-        if (!$dbman->field_exists($table, $field)) {
-            $dbman->add_field($table, $field);
-        }
-
-        // Drop the short-lived three-way column this replaces. Only present on
-        // sites that installed the interim build.
-        $old = new xmldb_field('screensharemode');
-        if ($dbman->field_exists($table, $old)) {
-            $dbman->drop_field($table, $old);
-        }
-
-        upgrade_plugin_savepoint(true, 2026090504, 'quizaccess', 'quizproctoring');
-    }
-
-    if ($oldversion < 2026091600) {
-        $table = new xmldb_table('quizaccess_quizproctoring');
-
-        // Sites on the 2026090900 release never got enablescreenshare: that
-        // build did not have it, and being newer than 2026090504 they skip the
-        // step above. Add it here first, or the column below has nothing to
-        // follow and the ALTER fails.
-        $screenshare = new xmldb_field(
-            'enablescreenshare',
-            XMLDB_TYPE_INTEGER,
-            '1',
-            null,
-            XMLDB_NOTNULL,
-            null,
-            '0',
-            'enableobjectdetect'
-        );
-        if (!$dbman->field_exists($table, $screenshare)) {
-            $dbman->add_field($table, $screenshare);
-        }
-
-        // Screen sharing without the webcam. Existing quizzes default to 0, so
-        // upgrading never takes the webcam away from a quiz that uses it.
-        $field = new xmldb_field(
-            'screenshareonly',
-            XMLDB_TYPE_INTEGER,
-            '1',
-            null,
-            XMLDB_NOTNULL,
-            null,
-            '0',
-            'enablescreenshare'
-        );
-        if (!$dbman->field_exists($table, $field)) {
-            $dbman->add_field($table, $field);
-        }
-
-        upgrade_plugin_savepoint(true, 2026091600, 'quizaccess', 'quizproctoring');
-    }
-
-    if ($oldversion < 2026092400) {
-        $table = new xmldb_table('quizaccess_quizproctoring');
-
-        // Which alerts count towards the warning threshold. Both default to 1,
-        // which is what every quiz did before this setting existed: every alert
-        // counted. An upgrade therefore changes no quiz's behaviour.
-        foreach (['warn_on_tabswitch', 'warn_on_facetrack'] as $name) {
-            $field = new xmldb_field(
-                $name,
-                XMLDB_TYPE_INTEGER,
-                '1',
-                null,
-                XMLDB_NOTNULL,
-                null,
-                '1',
-                $name === 'warn_on_tabswitch' ? 'screenshareonly' : 'warn_on_tabswitch'
-            );
-            if (!$dbman->field_exists($table, $field)) {
-                $dbman->add_field($table, $field);
-            }
-        }
-
-        upgrade_plugin_savepoint(true, 2026092400, 'quizaccess', 'quizproctoring');
-    }
-
     if ($oldversion < 2026092505) {
         // Rename tables so they use the quizaccess_quizproctoring prefix required by Moodle.
         // Names stay within the 28 character limit.
@@ -1050,6 +955,65 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         }
 
         upgrade_plugin_savepoint(true, 2026092700, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026092804) {
+        // Screen sharing and which alerts count. One step covers sites that
+        // already passed 2026092701 and sites that are still older.
+        // Existing quizzes default to screen sharing off, and to counting every
+        // alert, which is what they did before these columns existed.
+        $table = new xmldb_table('quizaccess_quizproctoring');
+
+        $screenshare = new xmldb_field(
+            'enablescreenshare',
+            XMLDB_TYPE_INTEGER,
+            '1',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'enableobjectdetect'
+        );
+        if (!$dbman->field_exists($table, $screenshare)) {
+            $dbman->add_field($table, $screenshare);
+        }
+
+        $old = new xmldb_field('screensharemode');
+        if ($dbman->field_exists($table, $old)) {
+            $dbman->drop_field($table, $old);
+        }
+
+        $screenshareonly = new xmldb_field(
+            'screenshareonly',
+            XMLDB_TYPE_INTEGER,
+            '1',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'enablescreenshare'
+        );
+        if (!$dbman->field_exists($table, $screenshareonly)) {
+            $dbman->add_field($table, $screenshareonly);
+        }
+
+        foreach (['warn_on_tabswitch', 'warn_on_facetrack'] as $name) {
+            $field = new xmldb_field(
+                $name,
+                XMLDB_TYPE_INTEGER,
+                '1',
+                null,
+                XMLDB_NOTNULL,
+                null,
+                '1',
+                $name === 'warn_on_tabswitch' ? 'screenshareonly' : 'warn_on_tabswitch'
+            );
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026092804, 'quizaccess', 'quizproctoring');
     }
 
     return true;
