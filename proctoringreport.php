@@ -64,8 +64,9 @@ $PAGE->navbar->add(
     '/mod/quiz/accessrule/quizproctoring/proctoringreport.php'
 );
 $PAGE->requires->css(new moodle_url('https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css'));
-$PAGE->requires->js(new moodle_url('https://code.jquery.com/jquery-3.7.0.min.js'), true);
-$PAGE->requires->js(new moodle_url('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js'), true);
+// DataTables is loaded below onto Moodle's own jQuery. A second jQuery from a
+// CDN is removed by Moodle's noConflict(true), so the table plugin is not on
+// the jQuery the page actually uses and the first visit never requests rows.
 $storerecord = quizaccess_quizproctoring_effective_settings(
     $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
 );
@@ -82,8 +83,13 @@ if ($groupid && empty($allowedgroups[$groupid])) {
 }
 
 $PAGE->requires->js_init_code("
+    require(['jquery'], function($) {
     var proctoringReportTable = null;
-    $(document).ready(function() {
+    function startProctoringReport() {
+        if ($.fn.dataTable && $.fn.dataTable.isDataTable('#proctoringreporttable')) {
+            proctoringReportTable = $('#proctoringreporttable').DataTable();
+            return;
+        }
         proctoringReportTable = $('#proctoringreporttable').DataTable({
             serverSide: true,
             processing: true,
@@ -122,7 +128,7 @@ $PAGE->requires->js_init_code("
         $('#groupid').on('change', function() {
             proctoringReportTable.ajax.reload();
         });
-    });
+    }
 
     function getSelectedGroupId() {
         return $('#groupid').length ? $('#groupid').val() : 0;
@@ -217,6 +223,26 @@ $PAGE->requires->js_init_code("
                 button.prop('disabled', false).text('" . get_string('exportcsv', 'quizaccess_quizproctoring') . "');
             }
         });
+    });
+
+    if ($.fn.DataTable) {
+        startProctoringReport();
+    } else {
+        fetch('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js')
+            .then(function(response) {
+                return response.text();
+            })
+            .then(function(src) {
+                // Hide AMD define so DataTables attaches to this jQuery instance.
+                var loader = new Function('jQuery', 'define', 'exports', 'module', src);
+                loader($, undefined, undefined, undefined);
+                startProctoringReport();
+                return null;
+            })
+            .catch(function() {
+                return null;
+            });
+    }
     });
 
 ");
