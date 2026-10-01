@@ -636,16 +636,15 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $element = $mform->addElement('static', 'planstatus', '', $planstatus);
         $element->setAttributes(['class' => 'planstatus']);
 
-        // Live proctoring is hidden from the settings form for now, but kept as a
-        // hidden field rather than dropped. save_settings() rewrites the whole
-        // row from the submitted form, so removing the element outright would
-        // silently turn live proctoring off for every quiz already using it the
-        // next time someone saved unrelated settings. Carrying the value through
-        // leaves those quizzes untouched, keeps new ones on the default of off,
-        // and makes bringing the option back a one-line change.
-        $mform->addElement('hidden', 'enableteacherproctor');
-        $mform->setType('enableteacherproctor', PARAM_INT);
+        // Allow admin or teacher to setup proctored quiz.
+        $mform->addElement(
+            'selectyesno',
+            'enableteacherproctor',
+            get_string('enableteacherproctor', 'quizaccess_quizproctoring')
+        );
+        $mform->addHelpButton('enableteacherproctor', 'enableteacherproctor', 'quizaccess_quizproctoring');
         $mform->setDefault('enableteacherproctor', 0);
+        $mform->hideIf('enableteacherproctor', 'enableproctoring', 'eq', '0');
 
         // Screen sharing is independent of live proctoring: either, both or
         // neither can be on. Live proctoring supplies camera and microphone;
@@ -790,12 +789,11 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->hideIf('time_interval', 'enableproctoring', 'eq', '0');
 
         $thresholds = [];
-        for ($i = 0; $i <= 50; $i += 5) {
-            if ($i == 0) {
-                $thresholds[$i] = 'Unlimited';
-            } else {
-                $thresholds[$i] = $i;
-            }
+        $thresholds[0] = 'Unlimited';
+        $thresholds[2] = 2;
+        $thresholds[3] = 3;
+        for ($i = 5; $i <= 50; $i += 5) {
+            $thresholds[$i] = $i;
         }
         // Allow admin to setup warnings threshold.
         $mform->addElement(
