@@ -63,8 +63,10 @@ if ($proctoringimageshow == 1) {
     $enableaudiojs = $enableaudio ? 1 : 0;
 
     $PAGE->requires->css(new moodle_url('https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css'));
-    $PAGE->requires->js(new moodle_url('https://code.jquery.com/jquery-3.7.0.min.js'), true);
-    $PAGE->requires->js(new moodle_url('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js'), true);
+    // Same as the proctoring report: do not load a second jQuery. Moodle calls
+    // noConflict(true) on its own copy, so a CDN DataTables plugin never runs
+    // on the first visit and the attempts table stays empty until refresh.
+    $lightboxjs = (new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/lightbox.min.js'))->out(false);
 
     $columnsconfig = [
         '{ orderable: true }',
@@ -96,10 +98,15 @@ if ($proctoringimageshow == 1) {
     $columnsjs = '[' . implode(',', $columnsconfig) . ']';
 
     $PAGE->requires->js_init_code("
-        $(document).ready(function() {
+        require(['jquery'], function($) {
             var enableteacherproctor = {$enableteacherproctorjs};
             var enableeyecheckreal = {$enableeyecheckrealjs};
-            window.attemptsReportTable = $('#attemptsreporttable').DataTable({
+            function startAttemptsReport() {
+                if ($.fn.dataTable && $.fn.dataTable.isDataTable('#attemptsreporttable')) {
+                    window.attemptsReportTable = $('#attemptsreporttable').DataTable();
+                    return;
+                }
+                window.attemptsReportTable = $('#attemptsreporttable').DataTable({
                 serverSide: true,
                 processing: true,
                 ajax: {
@@ -133,7 +140,44 @@ if ($proctoringimageshow == 1) {
                     infoFiltered: '(filtered from _MAX_ total records)'
                 }
             });
+            }
 
+            function loadScript(url, onload) {
+                fetch(url).then(function(response) {
+                    return response.text();
+                }).then(function(src) {
+                    // Hide AMD define so the file attaches to Moodle's jQuery.
+                    var loader = new Function('jQuery', 'define', 'exports', 'module', src);
+                    loader($, undefined, undefined, undefined);
+                    onload();
+                    return null;
+                }).catch(function() {
+                    return null;
+                });
+            }
+
+            window.jQuery = $;
+            loadScript(" . json_encode($lightboxjs) . ", function() {
+                if (typeof lightbox === 'undefined' || !lightbox.init) {
+                    return;
+                }
+                var originalInit = lightbox.init.bind(lightbox);
+                var started = false;
+                lightbox.init = function() {
+                    if (started) {
+                        return;
+                    }
+                    started = true;
+                    originalInit();
+                };
+                lightbox.init();
+            });
+
+            if ($.fn.DataTable) {
+                startAttemptsReport();
+            } else {
+                loadScript('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js', startAttemptsReport);
+            }
         });
     ");
 
@@ -142,8 +186,7 @@ if ($proctoringimageshow == 1) {
         'attemptstarted', 'proctoringidentity', 'allimages', 'eyeofferror',
         'alerts', 'proctoringaudio', 'reprocessimages', 'reprocessimages_busy', 'reprocessimages_processing',
         'reprocessimages_error'], 'quizaccess_quizproctoring');
-    $PAGE->requires->css(new moodle_url($CFG->wwwroot . '/mod/quiz/accessrule/quizproctoring/libraries/css/lightbox.min.css'));
-    $PAGE->requires->js(new moodle_url($CFG->wwwroot . '/mod/quiz/accessrule/quizproctoring/libraries/js/lightbox.min.js'), true);
+    $PAGE->requires->css(new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/css/lightbox.min.css'));
 
     echo '<input type="hidden" id="storeallimages" name="storeallimages" value="' . $storerecord->storeallimages . '" />';
     echo '<input type="hidden" id="enableteacherproctor" name="enableteacherproctor" value="' . $enableteacherproctor . '" />';
