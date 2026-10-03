@@ -137,6 +137,7 @@ if ($enableteacherproctor == 1) {
 
 $sql = "SELECT qmp.id, qmp.attemptid, qmp.user_identity, qmp.deviceinfo,
         qmp.isautosubmit, qmp.issubmitbyteacher, qmp.iseyecheck, qmp.iseyedisabledbyteacher,
+        qmp.proctoringstate, qmp.proctoringreason,
         qa.timestart, qa.timefinish, qa.attempt, qa.sumgrades
         $alertselect
         FROM {quizaccess_quizproctoring_ma} qmp
@@ -253,6 +254,9 @@ foreach ($records as $record) {
         new moodle_url('/mod/quiz/review.php', ['attempt' => $attempt->id]),
         $attempttext
     );
+    if (($record->proctoringstate ?? '') === 'paused') {
+        $attempturl .= quizaccess_quizproctoring_notproctored_markup($record->proctoringreason ?? '');
+    }
 
     $timestart = userdate($attempt->timestart, get_string('strftimerecent', 'langconfig'));
     $finishtime = $timetaken = get_string('inprogress', 'quiz');

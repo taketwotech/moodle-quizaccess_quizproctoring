@@ -699,6 +699,8 @@ function($, ModalFactory, Templates, str, notification) {
                                 return 'warning-image';
                             case 'pending':
                                 return 'pending-image';
+                            case 'notproctored':
+                                return 'notproctored-image';
                             default:
                                 return 'green-image';
                         }

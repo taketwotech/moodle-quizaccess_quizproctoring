@@ -849,7 +849,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
                 $signature = hash_hmac('sha256', $canonical, $key);
 
                 $curl = new \curl();
-                $url = 'https://api.proctorlink.com/create';
+                $url = 'https://app-dev.proctorlink.com/create';
                 $headers = [
                     'Content-Type: application/json',
                     'x-proctorlink-timestamp: ' . $timestamp,
@@ -1014,6 +1014,24 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         }
 
         upgrade_plugin_savepoint(true, 2026092804, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026100101) {
+        // Session decision for an attempt: whether its images are analysed.
+        $table = new xmldb_table('quizaccess_quizproctoring_ma');
+        $fields = [
+            new xmldb_field('proctoringstate', XMLDB_TYPE_CHAR, '20', null, null, null, null, 'warningemailtriggered'),
+            new xmldb_field('proctored', XMLDB_TYPE_INTEGER, '1', null, null, null, null, 'proctoringstate'),
+            new xmldb_field('sessionid', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'proctored'),
+            new xmldb_field('proctoringreason', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'sessionid'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026100101, 'quizaccess', 'quizproctoring');
     }
 
     return true;

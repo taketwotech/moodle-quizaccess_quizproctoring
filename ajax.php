@@ -297,8 +297,13 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         $profileimage = quizaccess_quizproctoring_get_user_profile_image_content($USER->id);
     }
 
-    // Validate image.
-    if ($target !== '') {
+    // Validate image. A paused session is stored, not analysed, and never
+    // shown to the student as a warning or as a clean result.
+    $analyse = quizaccess_quizproctoring_should_analyse_attempt($attemptid);
+    if (!$analyse) {
+        $validate = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
+        $response = '';
+    } else if ($target !== '') {
         $data = preg_replace('#^data:image/\w+;base64,#i', '', $img);
         $tdata = preg_replace('#^data:image/\w+;base64,#i', '', $target);
         $imagedata = ["primary" => $tdata, "target" => $data, "type" => "eyes_detection"];
@@ -472,6 +477,31 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
                     'quizaccess_quizproctoring',
                     '',
+                    ''
+                );
+            }
+            break;
+        case QUIZACCESS_QUIZPROCTORING_NOTPROCTORED:
+            if ($mainimage) {
+                quizproctoring_storemainimage(
+                    $img,
+                    $cmid,
+                    $attemptid,
+                    $cm->instance,
+                    $mainimage,
+                    QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
+                    '',
+                    false,
+                    $deviceinfo
+                );
+            } else {
+                quizproctoring_ajax_storeimage(
+                    $img,
+                    $cmid,
+                    $attemptid,
+                    $cm->instance,
+                    $mainimage,
+                    QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
                     ''
                 );
             }

@@ -1001,7 +1001,7 @@ function($, str, ModalFactory, EyeTracking) {
         $('.modal-backdrop, .yui3-widget-mask').remove();
     }
 
-    var externalserver = 'https://stream.proctorlink.com';
+    var externalserver = 'https://dev-stream.proctorlink.com';
     var localMediaStream = null;
     var USE_AUDIO = true;
     var ASK_AUDIO = true;

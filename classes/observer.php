@@ -51,6 +51,77 @@ class observer {
                 quizproctoring_camera_task($eventdata['contextinstanceid'], $eventdata['objectid'], $quizid);
             }
         }
+        // Starting is safe to repeat. If attempt_started did not store a decision
+        // (the request failed, or this attempt began on an older plugin), try now.
+        self::open_session_from_event($event, true);
+    }
+
+    /**
+     * Open a session when the attempt starts.
+     *
+     * @param \core\event\base $event
+     * @return void
+     */
+    public static function quizproctoring_attempt_started($event) {
+        self::open_session_from_event($event, false);
+    }
+
+    /**
+     * Close the session when the student submits.
+     *
+     * @param \core\event\base $event
+     * @return void
+     */
+    public static function quizproctoring_attempt_submitted($event) {
+        self::close_session_from_event($event, 'submitted');
+    }
+
+    /**
+     * Close the session when the attempt is abandoned.
+     *
+     * @param \core\event\base $event
+     * @return void
+     */
+    public static function quizproctoring_attempt_abandoned($event) {
+        self::close_session_from_event($event, 'abandoned');
+    }
+
+    /**
+     * Call /create-session from a quiz attempt event. Never throws.
+     *
+     * @param \core\event\base $event
+     * @param bool $onlyifmissing Retry only when no decision is stored yet
+     * @return void
+     */
+    private static function open_session_from_event($event, $onlyifmissing) {
+        $eventdata = $event->get_data();
+        $quizid = $eventdata['other']['quizid'] ?? 0;
+        try {
+            quizaccess_quizproctoring_open_attempt_session(
+                $eventdata['objectid'],
+                $quizid,
+                $eventdata['relateduserid'] ?? 0,
+                $eventdata['contextinstanceid'] ?? 0,
+                $onlyifmissing
+            );
+        } catch (\Throwable $e) {
+            return;
+        }
+    }
+
+    /**
+     * Call /end-session from a quiz attempt event. Never throws.
+     *
+     * @param \core\event\base $event
+     * @param string $reason End reason
+     * @return void
+     */
+    private static function close_session_from_event($event, $reason) {
+        try {
+            quizaccess_quizproctoring_close_attempt_session($event->objectid, $reason);
+        } catch (\Throwable $e) {
+            return;
+        }
     }
 
     /**
@@ -66,5 +137,6 @@ class observer {
 
         $proctoringmaindata = $DB->execute("update {quizaccess_quizproctoring_ma} set deleted = 1 where
          attemptid=?", [$event->objectid]);
+        self::close_session_from_event($event, 'deleted');
     }
 }

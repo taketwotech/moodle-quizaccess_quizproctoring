@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/quiz/accessrule/quizproctoring/db" VERSION="2026092804" COMMENT="XMLDB file for Moodle mod/quiz/accessrule/quizproctoring"
+<XMLDB PATH="mod/quiz/accessrule/quizproctoring/db" VERSION="2026100101" COMMENT="XMLDB file for Moodle mod/quiz/accessrule/quizproctoring"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../../../lib/xmldb/xmldb.xsd"
 >
@@ -81,6 +81,10 @@
         <FIELD NAME="iseyedisabledbyteacher" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Track if eye tracking was disabled by teacher"/>
         <FIELD NAME="deviceinfo" TYPE="char" LENGTH="50" NOTNULL="false" SEQUENCE="false" COMMENT="Device information (Windows, Mac, Mobile, etc.)"/>
         <FIELD NAME="warningemailtriggered" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Indicates if warning email was triggered for this attempt"/>
+        <FIELD NAME="proctoringstate" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="proctored, overdraft or paused"/>
+        <FIELD NAME="proctored" TYPE="int" LENGTH="1" NOTNULL="false" SEQUENCE="false" COMMENT="1 when images should be analysed"/>
+        <FIELD NAME="sessionid" TYPE="char" LENGTH="40" NOTNULL="false" SEQUENCE="false" COMMENT="Dashboard session id"/>
+        <FIELD NAME="proctoringreason" TYPE="char" LENGTH="40" NOTNULL="false" SEQUENCE="false" COMMENT="Why a session was paused"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>

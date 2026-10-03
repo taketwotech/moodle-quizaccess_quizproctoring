@@ -95,6 +95,9 @@ define('QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
 ]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
+// Captured while the attempt's session is paused. Not a warning and not an
+// approval: an empty status is what the reports treat as a clean image.
+define('QUIZACCESS_QUIZPROCTORING_NOTPROCTORED', 'notproctored');
 // Sent in place of both images when a screen-sharing-only attempt starts. The
 // validation service does no image work for it; the call exists so the attempt
 // is logged and counted as a session.
@@ -506,6 +509,11 @@ function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizi
     if (empty($attemptid)) {
         return;
     }
+    // A paused session stores nothing through /validate. The attempt itself
+    // was already opened with /create-session.
+    if (!quizaccess_quizproctoring_should_analyse_attempt($attemptid)) {
+        return;
+    }
     if (!empty($SESSION->proctorlinkscreenshareonlycounted[$attemptid])) {
         return;
     }
@@ -819,6 +827,9 @@ function quizproctoring_autosubmit_attempt($userid, $quizid, $attemptid) {
     global $DB;
 
     $attemptobj = quiz_attempt::create($attemptid);
+    // Record the real reason before finish fires attempt_submitted, which
+    // would otherwise close the session as an ordinary submit. The first end wins.
+    quizaccess_quizproctoring_close_attempt_session($attemptid, 'terminated');
     if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
         $attemptobj->process_finish(time(), false);
     }
@@ -907,7 +918,13 @@ function quizproctoring_storeimage(
 
     // Keep green / pending interval snapshots to the quiz time interval.
     // Warning images (face missing, tab switch, etc.) are still stored immediately.
-    if (!$mainimage && ($status === '' || $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING)) {
+    if (
+        !$mainimage && (
+            $status === '' ||
+            $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING ||
+            $status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED
+        )
+    ) {
         $interval = (int) ($quizaccessquizproctoring->time_interval ?? 0);
         if ($interval > 0) {
             $last = $DB->get_field_sql(
@@ -915,12 +932,13 @@ function quizproctoring_storeimage(
                    FROM {quizaccess_quizproctoring_da}
                   WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
                     AND deleted = 0 AND image_status <> 'M'
-                    AND (status = '' OR status IS NULL OR status = :pending)",
+                    AND (status = '' OR status IS NULL OR status = :pending OR status = :notproctored)",
                 [
                     'userid' => $USER->id,
                     'quizid' => $quizid,
                     'attemptid' => $attemptid,
                     'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+                    'notproctored' => QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
                 ]
             );
             if ($last && (time() - (int) $last) < $interval) {
@@ -985,7 +1003,12 @@ function quizproctoring_storeimage(
         file_put_contents($tmpdir . $imagename, $compresseddata);
     }
 
-    if (!$mainimage && $status != '' && $status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
+    // notproctored is evidence that analysis was skipped. It is not a warning.
+    if (
+        !$mainimage && $status != '' &&
+        $status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING &&
+        $status !== QUIZACCESS_QUIZPROCTORING_NOTPROCTORED
+    ) {
         $errorstring = '';
         if (isset($quizaccessquizproctoring->warning_threshold) && $quizaccessquizproctoring->warning_threshold != 0) {
             // Only the alert types the teacher chose to count. An alert outside
@@ -1166,32 +1189,29 @@ function quizproctoring_storemainimage(
     global $USER, $DB, $COURSE, $CFG;
 
     // We are all good, store the image.
+    $preservedsession = null;
     if ($mainimage) {
-        if (
-            $qpd = $DB->get_record(
-                'quizaccess_quizproctoring_ma',
-                [
-                    'userid' => $USER->id,
-                    'quizid' => $quizid,
-                    'attemptid' => $attemptid,
-                    'image_status' => 'M',
-                ]
-            )
-        ) {
-            $DB->delete_records('quizaccess_quizproctoring_ma', ['id' => $qpd->id]);
-        }
-        if (
-            $qpd = $DB->get_record(
-                'quizaccess_quizproctoring_ma',
-                [
-                    'userid' => $USER->id,
-                    'quizid' => $quizid,
-                    'attemptid' => $attemptid,
-                    'image_status' => 'I',
-                ]
-            )
-        ) {
-            $DB->delete_records('quizaccess_quizproctoring_ma', ['id' => $qpd->id]);
+        // Replacing the identity row must keep the session decision. The row is
+        // deleted and inserted again, and an empty status would read as approved.
+        $keepsession = function ($row) use (&$preservedsession) {
+            if ($preservedsession || !$row || empty($row->proctoringstate)) {
+                return;
+            }
+            $preservedsession = $row;
+        };
+        // One attempt can briefly have a session stub and an identity row.
+        // Replace every one of them, and keep the decision from whichever has it.
+        foreach (['M', 'I'] as $imagestatus) {
+            $rows = $DB->get_records('quizaccess_quizproctoring_ma', [
+                'userid' => $USER->id,
+                'quizid' => $quizid,
+                'attemptid' => $attemptid,
+                'image_status' => $imagestatus,
+            ]);
+            foreach ($rows as $row) {
+                $keepsession($row);
+                $DB->delete_records('quizaccess_quizproctoring_ma', ['id' => $row->id]);
+            }
         }
         $globaleyepref = get_user_preferences('eye_detection_global', null, $USER->id);
         $eyedetectionvalue = ($globaleyepref !== null) ? $globaleyepref : 1;
@@ -1218,6 +1238,12 @@ function quizproctoring_storemainimage(
     // Store device information if provided.
     if (!empty($deviceinfo)) {
         $record->deviceinfo = $deviceinfo;
+    }
+    if (!empty($preservedsession)) {
+        $record->proctoringstate = $preservedsession->proctoringstate;
+        $record->proctored = $preservedsession->proctored;
+        $record->sessionid = $preservedsession->sessionid;
+        $record->proctoringreason = $preservedsession->proctoringreason;
     }
     $id = $DB->insert_record('quizaccess_quizproctoring_ma', $record);
 
@@ -1295,6 +1321,13 @@ function quizaccess_quizproctoring_count_pending_images($quizid, $userid = null,
  */
 function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizaccess_quizproctoring_da') {
     global $DB, $CFG;
+
+    if (!quizaccess_quizproctoring_should_analyse_attempt($record->attemptid)) {
+        $record->status = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
+        $record->timemodified = time();
+        $DB->update_record($tablename, $record);
+        return ['status' => 'processed', 'recordid' => $record->id, 'result' => QUIZACCESS_QUIZPROCTORING_NOTPROCTORED];
+    }
 
     if (empty($record->userimg)) {
         return ['status' => 'failed', 'recordid' => $record->id];
@@ -1585,6 +1618,270 @@ function quizaccess_quizproctoring_is_credit_plan(array $display) {
 }
 
 /**
+ * Whether this attempt's images should be sent to /validate.
+ *
+ * No stored decision (older plugin, or /create-session failed) means analyse,
+ * which is what the plugin did before sessions existed. A paused session does not.
+ *
+ * @param int $attemptid quiz_attempts.id
+ * @return bool
+ */
+function quizaccess_quizproctoring_should_analyse_attempt($attemptid) {
+    global $DB;
+
+    $attemptid = (int) $attemptid;
+    if ($attemptid <= 0) {
+        return true;
+    }
+
+    $decision = $DB->get_record_sql(
+        "SELECT proctoringstate, proctored
+           FROM {quizaccess_quizproctoring_ma}
+          WHERE attemptid = :attemptid AND deleted = 0
+            AND proctoringstate IS NOT NULL AND proctoringstate <> ''
+          ORDER BY timemodified DESC, id DESC",
+        ['attemptid' => $attemptid],
+        IGNORE_MULTIPLE
+    );
+    if (!$decision) {
+        return true;
+    }
+    if ($decision->proctoringstate === 'paused' || (int) $decision->proctored === 0) {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Whether /create-session has already stored a decision for this attempt.
+ *
+ * @param int $attemptid quiz_attempts.id
+ * @return bool
+ */
+function quizaccess_quizproctoring_attempt_has_session_decision($attemptid) {
+    global $DB;
+
+    return $DB->record_exists_select(
+        'quizaccess_quizproctoring_ma',
+        "attemptid = :attemptid AND deleted = 0 AND proctoringstate IS NOT NULL AND proctoringstate <> ''",
+        ['attemptid' => (int) $attemptid]
+    );
+}
+
+/**
+ * Open the dashboard session for an attempt and store the decision.
+ *
+ * Safe to call again: a second /create-session returns the same session and
+ * does not charge. A failed call stores nothing, so a later page can retry,
+ * and until then images are still analysed.
+ *
+ * @param int $attemptid quiz_attempts.id
+ * @param int $quizid quiz.id
+ * @param int $userid Student user id
+ * @param int $cmid Course module id
+ * @param bool $onlyifmissing Skip the call when a decision is already stored
+ * @return void
+ */
+function quizaccess_quizproctoring_open_attempt_session(
+    $attemptid,
+    $quizid,
+    $userid,
+    $cmid,
+    $onlyifmissing = false
+) {
+    global $DB;
+
+    $attemptid = (int) $attemptid;
+    $quizid = (int) $quizid;
+    if ($attemptid <= 0 || $quizid <= 0) {
+        return;
+    }
+    if (!$DB->record_exists('quizaccess_quizproctoring', ['quizid' => $quizid, 'enableproctoring' => 1])) {
+        return;
+    }
+    if ($onlyifmissing && quizaccess_quizproctoring_attempt_has_session_decision($attemptid)) {
+        return;
+    }
+
+    $preview = (bool) $DB->get_field('quiz_attempts', 'preview', ['id' => $attemptid]);
+    try {
+        $decision = \quizaccess_quizproctoring\api::create_session(
+            $attemptid,
+            $quizid,
+            $userid,
+            $cmid,
+            $preview
+        );
+    } catch (\Throwable $e) {
+        return;
+    }
+    if (!is_array($decision) || empty($decision['state'])) {
+        return;
+    }
+    quizaccess_quizproctoring_save_session_decision($userid, $quizid, $attemptid, $decision);
+}
+
+/**
+ * Close the dashboard session. Never blocks submit and never retries.
+ *
+ * @param int $attemptid quiz_attempts.id
+ * @param string $reason submitted, abandoned, deleted, terminated or explicit
+ * @return void
+ */
+function quizaccess_quizproctoring_close_attempt_session($attemptid, $reason) {
+    $attemptid = (int) $attemptid;
+    if ($attemptid <= 0) {
+        return;
+    }
+    try {
+        \quizaccess_quizproctoring\api::end_session($attemptid, $reason);
+    } catch (\Throwable $e) {
+        return;
+    }
+}
+
+/**
+ * Write the /create-session answer onto the attempt's main proctor row.
+ *
+ * @param int $userid Student user id
+ * @param int $quizid quiz.id
+ * @param int $attemptid quiz_attempts.id
+ * @param array $decision Decoded create-session body
+ * @return void
+ */
+function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $attemptid, array $decision) {
+    global $DB;
+
+    $userid = (int) $userid;
+    $quizid = (int) $quizid;
+    $attemptid = (int) $attemptid;
+    $fields = new stdClass();
+    $fields->proctoringstate = clean_param($decision['state'], PARAM_ALPHANUMEXT);
+    $fields->proctored = !empty($decision['proctored']) ? 1 : 0;
+    $fields->sessionid = clean_param($decision['sessionId'] ?? '', PARAM_ALPHANUMEXT);
+    $fields->proctoringreason = clean_param($decision['reason'] ?? '', PARAM_ALPHANUMEXT);
+    $fields->timemodified = time();
+
+    // Attach to the identity row the reports already show. Preflight stores it
+    // with attemptid 0, sometimes still as I, until the attempt page binds it.
+    $lookups = [
+        ['attemptid' => $attemptid, 'image_status' => 'M'],
+        ['attemptid' => 0, 'image_status' => 'M'],
+        ['attemptid' => $attemptid, 'image_status' => 'I'],
+        ['attemptid' => 0, 'image_status' => 'I'],
+    ];
+    $main = false;
+    foreach ($lookups as $lookup) {
+        $main = $DB->get_record('quizaccess_quizproctoring_ma', [
+            'userid' => $userid,
+            'quizid' => $quizid,
+            'attemptid' => $lookup['attemptid'],
+            'image_status' => $lookup['image_status'],
+            'deleted' => 0,
+        ]);
+        if ($main) {
+            break;
+        }
+    }
+    if ($main) {
+        $fields->id = $main->id;
+        $fields->attemptid = $attemptid;
+        if ($main->image_status !== 'M') {
+            $fields->image_status = 'M';
+        }
+        $DB->update_record('quizaccess_quizproctoring_ma', $fields);
+        return;
+    }
+
+    $record = new stdClass();
+    $record->userid = $userid;
+    $record->quizid = $quizid;
+    $record->attemptid = $attemptid;
+    $record->user_identity = 0;
+    $record->image_status = 'M';
+    $record->timecreated = time();
+    $record->timemodified = $fields->timemodified;
+    $record->deleted = 0;
+    $record->status = '';
+    $record->isautosubmit = 0;
+    $record->issubmitbyteacher = 0;
+    $record->iseyedisabledbyteacher = 0;
+    $record->warningemailtriggered = 0;
+    $record->proctoringstate = $fields->proctoringstate;
+    $record->proctored = $fields->proctored;
+    $record->sessionid = $fields->sessionid;
+    $record->proctoringreason = $fields->proctoringreason;
+    $DB->insert_record('quizaccess_quizproctoring_ma', $record);
+}
+
+/**
+ * Most recent session decision stored for a quiz.
+ *
+ * @param int $quizid quiz.id
+ * @return stdClass|false
+ */
+function quizaccess_quizproctoring_latest_session_decision($quizid) {
+    global $DB;
+
+    return $DB->get_record_sql(
+        "SELECT proctoringstate, proctoringreason
+           FROM {quizaccess_quizproctoring_ma}
+          WHERE quizid = :quizid AND deleted = 0
+            AND proctoringstate IS NOT NULL AND proctoringstate <> ''
+          ORDER BY timemodified DESC, id DESC",
+        ['quizid' => (int) $quizid],
+        IGNORE_MULTIPLE
+    );
+}
+
+/**
+ * Reviewer-facing label for a paused attempt. Never shown to the student.
+ *
+ * @param string|null $reason credits_exhausted, free_allowance_used or no_plan
+ * @return string
+ */
+function quizaccess_quizproctoring_notproctored_label($reason) {
+    switch ((string) $reason) {
+        case 'credits_exhausted':
+            return get_string('notproctored_sessionbalance', 'quizaccess_quizproctoring');
+        case 'free_allowance_used':
+            return get_string('notproctored_freeallowance', 'quizaccess_quizproctoring');
+        case 'no_plan':
+            return get_string('notproctored_noplan', 'quizaccess_quizproctoring');
+        default:
+            return get_string('notproctored', 'quizaccess_quizproctoring');
+    }
+}
+
+/**
+ * HTML label so a paused attempt is not read as a clean one.
+ *
+ * @param string|null $reason Session reason from /create-session
+ * @return string
+ */
+function quizaccess_quizproctoring_notproctored_markup($reason) {
+    return html_writer::div(
+        s(quizaccess_quizproctoring_notproctored_label($reason)),
+        'alert alert-warning mt-1 mb-0 py-1 px-2'
+    );
+}
+
+/**
+ * Render a credit or session balance. A negative balance is overdraft, not -40/100.
+ *
+ * @param int $remaining Remaining credits or sessions. Negative means overdraft used.
+ * @param int $total Plan total
+ * @return string
+ */
+function quizaccess_quizproctoring_format_balance($remaining, $total) {
+    $remaining = (int) $remaining;
+    if ($remaining < 0) {
+        return get_string('sessionoverdraft', 'quizaccess_quizproctoring', abs($remaining));
+    }
+    return $remaining . '/' . (int) $total;
+}
+
+/**
  * Resolve remaining and total credits from display data with config fallback.
  *
  * @param array $display Stored display data.
@@ -1677,7 +1974,7 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
             $parts = [
                 '<strong>' . get_string('activeplan', 'quizaccess_quizproctoring') . '</strong> ' . s($activeplan),
                 '<strong>' . get_string('creditsremaining', 'quizaccess_quizproctoring') . '</strong> ' .
-                $plancredits . '/' . $plantotalcredits,
+                quizaccess_quizproctoring_format_balance($plancredits, $plantotalcredits),
             ];
             $line = implode(' <span class="plan-separator">|</span> ', $parts);
             $actionlink = quizaccess_quizproctoring_plan_action_link($display['action'] ?? 'buycredits');
@@ -1701,7 +1998,7 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
             $remaining = (int)($display['remainingSessions'] ?? 0);
             $total = (int)($display['totalSessions'] ?? 0);
             $parts[] = '<strong>' . get_string('sessionsremaining', 'quizaccess_quizproctoring') . '</strong> ' .
-                $remaining . '/' . $total;
+                quizaccess_quizproctoring_format_balance($remaining, $total);
         }
 
         $expirydate = quizaccess_quizproctoring_format_plan_expiry_date($display);

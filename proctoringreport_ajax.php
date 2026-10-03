@@ -150,6 +150,7 @@ if ($needfullcounts) {
                 SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
                     THEN 1 ELSE 0 END) AS totalimages,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
+                    AND status <> 'notproctored'
                     THEN 1 ELSE 0 END) AS warnings
             FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizidimg AND deleted = 0
@@ -197,6 +198,7 @@ if ($needfullcounts) {
                 SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
                     THEN 1 ELSE 0 END) AS totalimages,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
+                    AND status <> 'notproctored'
                     THEN 1 ELSE 0 END) AS warnings
             FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizid AND deleted = 0 AND userid $insql
@@ -231,10 +233,35 @@ if ($enableaudio && !empty($records)) {
     ", array_merge(['quizid' => $quizid], $inparams));
 }
 
+$pausedlabels = [];
+if (!empty($records)) {
+    [$pausedsql, $pausedparams] = $DB->get_in_or_equal(array_keys($records), SQL_PARAMS_NAMED, 'puid');
+    $pausedparams['quizid'] = $quizid;
+    $pausedparams['paused'] = 'paused';
+    $pausedrows = $DB->get_records_sql(
+        "SELECT id, userid, proctoringreason
+           FROM {quizaccess_quizproctoring_ma}
+          WHERE quizid = :quizid AND deleted = 0 AND proctoringstate = :paused
+            AND userid $pausedsql
+          ORDER BY timemodified DESC, id DESC",
+        $pausedparams
+    );
+    foreach ($pausedrows as $pausedrow) {
+        if (!isset($pausedlabels[$pausedrow->userid])) {
+            $pausedlabels[$pausedrow->userid] = quizaccess_quizproctoring_notproctored_markup(
+                $pausedrow->proctoringreason
+            );
+        }
+    }
+}
+
 $data = [];
 foreach ($records as $r) {
     $fullname = $r->firstname . ' ' . $r->lastname;
     $namelink = html_writer::link(new moodle_url('/user/view.php', ['id' => $r->id]), $fullname);
+    if (!empty($pausedlabels[$r->id])) {
+        $namelink .= $pausedlabels[$r->id];
+    }
     $lastattempt = $r->lastattempt ? userdate($r->lastattempt, get_string('strftimerecent', 'langconfig')) : '-';
 
     $reviewurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/reviewattempts.php', [

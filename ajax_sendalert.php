@@ -28,6 +28,7 @@ require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->libdir . '/completionlib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once(__DIR__ . '/compat.php');
+require_once(__DIR__ . '/lib.php');
 require_login();
 global $DB, $USER;
 use mod_quiz\quiz_attempt;
@@ -63,6 +64,8 @@ $PAGE->set_context($context);
 
 if ($quizsubmit) {
     $attemptobj = quiz_attempt::create($attemptid);
+    // Before finish, so the session records terminated rather than submitted.
+    quizaccess_quizproctoring_close_attempt_session($attemptid, 'terminated');
     $attemptobj->process_finish(time(), false);
     $autosubmitdata = $DB->get_record('quizaccess_quizproctoring_ma', [
         'userid' => $userid,

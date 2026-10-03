@@ -28,8 +28,20 @@ defined('MOODLE_INTERNAL') || die();
 
 $observers = [
     [
+        'eventname' => '\mod_quiz\event\attempt_started',
+        'callback' => '\quizaccess_quizproctoring\observer::quizproctoring_attempt_started',
+    ],
+    [
         'eventname' => '\mod_quiz\event\attempt_viewed',
         'callback' => '\quizaccess_quizproctoring\observer::quizproctoring_start_camera',
+    ],
+    [
+        'eventname' => '\mod_quiz\event\attempt_submitted',
+        'callback' => '\quizaccess_quizproctoring\observer::quizproctoring_attempt_submitted',
+    ],
+    [
+        'eventname' => '\mod_quiz\event\attempt_abandoned',
+        'callback' => '\quizaccess_quizproctoring\observer::quizproctoring_attempt_abandoned',
     ],
     [
         'eventname' => '\mod_quiz\event\attempt_deleted',

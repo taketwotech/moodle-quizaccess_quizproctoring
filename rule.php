@@ -169,6 +169,16 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 get_string('viewproctoringreport', 'quizaccess_quizproctoring'),
                 'get'
             );
+            $latestdecision = quizaccess_quizproctoring_latest_session_decision($getquiz->instance);
+            if ($latestdecision && $latestdecision->proctoringstate === 'paused') {
+                $buylink = quizaccess_quizproctoring_plan_action_link('buycredits');
+                $button .= html_writer::div(
+                    quizaccess_quizproctoring_notproctored_label($latestdecision->proctoringreason) .
+                    ' ' . get_string('sessionpausednotice', 'quizaccess_quizproctoring') .
+                    ($buylink !== '' ? ' ' . $buylink : ''),
+                    'alert alert-warning mt-2'
+                );
+            }
         }
         $isactive = get_config('quizaccess_quizproctoring', 'getuserinfo');
         if ($isactive === '0' && $isadmin) {

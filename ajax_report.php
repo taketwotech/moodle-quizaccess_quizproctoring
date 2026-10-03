@@ -39,7 +39,8 @@ $offset = ($page - 1) * $perpage;
 
 $addsql = '';
 if (!$all) {
-    $addsql = " (status != '') AND ";
+    // Warnings only. A paused capture is not a warning and not an approval.
+    $addsql = " (status != '' AND status != '" . QUIZACCESS_QUIZPROCTORING_NOTPROCTORED . "') AND ";
 }
 $sql = "SELECT * FROM {quizaccess_quizproctoring_da}
         WHERE " . $addsql . "userid = " . $userid . "
@@ -151,6 +152,8 @@ foreach ($getimages as $img) {
         $imagestatusstr = 'main image';
     } else if ($img->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
         $imagestatusstr = 'pending';
+    } else if ($img->status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
+        $imagestatusstr = 'notproctored';
     } else if ($img->status != '') {
         $imagestatusstr = 'warning';
     } else {

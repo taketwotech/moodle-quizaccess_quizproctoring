@@ -56,6 +56,17 @@ class api {
     private static $proctorlinkversion = null;
 
     /**
+     * Plan and session endpoints. They share one host, so set-endpoints.sh
+     * rewrites all three together.
+     */
+    const URL_PLAN_DETAILS = 'https://app-dev.proctorlink.com/plan-details';
+    const URL_CREATE_SESSION = 'https://app-dev.proctorlink.com/create-session';
+    const URL_END_SESSION = 'https://app-dev.proctorlink.com/end-session';
+
+    /** Seconds to wait for a session call. Observers run inside the student request. */
+    const SESSION_TIMEOUT = 4;
+
+    /**
      * Initialize Facematch Endpoint
      *
      * @return null
@@ -208,7 +219,7 @@ class api {
     public static function getuserinfo() {
         self::init();
         $curl = new \curl();
-        $url = 'https://api.proctorlink.com/getuserinfo';
+        $url = 'https://app-dev.proctorlink.com/getuserinfo';
         $accesstoken = self::$accesstoken;
         $accesstokensecret = self::$accesstokensecret;
         $header = [
@@ -260,7 +271,7 @@ class api {
         );
 
         $curl = new \curl();
-        $url = 'https://api.proctorlink.com/plan-details';
+        $url = self::URL_PLAN_DETAILS;
         $headers = [
             'Content-Type: application/json',
             'x-proctorlink-timestamp: ' . $timestamp,
@@ -273,6 +284,121 @@ class api {
             return null;
         }
         return $response;
+    }
+
+    /**
+     * Open a billed session for an attempt.
+     *
+     * Authorised by the site access and secret keys, not the plan-details HMAC.
+     * Any failure returns null. The attempt must still start, and with no stored
+     * decision the plugin keeps analysing images as it does today.
+     *
+     * @param int $attemptid quiz_attempts.id
+     * @param int $quizid quiz.id
+     * @param int $userid Student user id
+     * @param int $cmid Course module id
+     * @param bool $preview Teacher preview. Recorded and proctored, never charged.
+     * @return array|null Decoded 200 body, or null when the call did not succeed
+     */
+    public static function create_session($attemptid, $quizid, $userid, $cmid, $preview = false) {
+        global $CFG;
+
+        self::init();
+        if (empty(self::$accesstoken) || empty(self::$accesstokensecret)) {
+            return null;
+        }
+
+        $payload = [
+            'domain' => $CFG->wwwroot,
+            'attemptid' => (int) $attemptid,
+            'preview' => (bool) $preview,
+        ];
+        if (!empty($quizid)) {
+            $payload['quizid'] = (int) $quizid;
+        }
+        if (!empty($userid)) {
+            $payload['userid'] = (int) $userid;
+        }
+        if (!empty($cmid)) {
+            $payload['cmid'] = (int) $cmid;
+        }
+
+        $decoded = self::post_session(self::URL_CREATE_SESSION, $payload);
+        if (!is_array($decoded) || empty($decoded['state'])) {
+            return null;
+        }
+        return $decoded;
+    }
+
+    /**
+     * Close an attempt session. Failures are ignored by the caller.
+     *
+     * A missing session is not an error: the service answers ended: false.
+     * Calling again is safe and does not charge.
+     *
+     * @param int $attemptid quiz_attempts.id
+     * @param string $reason submitted, abandoned, deleted, terminated or explicit
+     * @return void
+     */
+    public static function end_session($attemptid, $reason) {
+        global $CFG;
+
+        self::init();
+        if (empty(self::$accesstoken) || empty(self::$accesstokensecret) || empty($attemptid)) {
+            return;
+        }
+
+        $allowed = ['submitted', 'abandoned', 'deleted', 'terminated', 'explicit'];
+        if (!in_array($reason, $allowed, true)) {
+            $reason = 'explicit';
+        }
+
+        self::post_session(self::URL_END_SESSION, [
+            'domain' => $CFG->wwwroot,
+            'attemptid' => (int) $attemptid,
+            'reason' => $reason,
+        ]);
+    }
+
+    /**
+     * POST a session endpoint with the site keys and a short timeout.
+     *
+     * @param string $url Endpoint URL
+     * @param array $payload JSON body
+     * @return array|null Decoded object on HTTP 200, otherwise null
+     */
+    private static function post_session($url, array $payload) {
+        $postdata = json_encode($payload);
+        if ($postdata === false) {
+            return null;
+        }
+
+        try {
+            $curl = new \curl();
+            $curl->setHeader([
+                'Content-Type: application/json',
+                'access-token: ' . self::$accesstoken,
+                'secret-token: ' . self::$accesstokensecret,
+            ]);
+            $curl->setopt([
+                'CURLOPT_TIMEOUT' => self::SESSION_TIMEOUT,
+                'CURLOPT_CONNECTTIMEOUT' => self::SESSION_TIMEOUT,
+            ]);
+            $response = $curl->post($url, $postdata);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        if ($response === false || $response === '' || $response === null) {
+            return null;
+        }
+        $info = $curl->get_info();
+        $httpcode = (int) ($info['http_code'] ?? 0);
+        if ($httpcode !== 200) {
+            return null;
+        }
+        $decoded = json_decode($response, true);
+        return is_array($decoded) ? $decoded : null;
     }
 
     /**
