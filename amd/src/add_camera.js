@@ -7476,9 +7476,12 @@ function($, str, ModalFactory, EyeTracking) {
                 if (screenShareOnly) {
                     // No webcam: no camera, no interval captures, and no resume
                     // state (left null, so nothing can restart the camera later).
-                    // Tab switches still warn. The screen is not captured on the
-                    // summary page or while the student is outside the quiz.
+                    // Tab switches still warn. The Camera object is only here so
+                    // those warnings have somewhere to appear. The screen is not
+                    // captured on the summary page or while the student is
+                    // outside the quiz.
                     attemptMediaResume = null;
+                    new Camera(cmid, mainimage, attemptid, quizid);
                     bindTabSwitchListener(cmid, attemptid, mainimage);
                     reportScreenShareOnlyDevice(cmid, attemptid);
                     return;
