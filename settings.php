@@ -102,6 +102,13 @@ if ($hassiteconfig && !empty($USER->id)) {
             $defaultroleid = $role->id;
         }
     }
+    $settings->add(new admin_setting_configcheckbox(
+        'quizaccess_quizproctoring/showquizextras',
+        get_string('showquizextras', 'quizaccess_quizproctoring'),
+        get_string('showquizextras_desc', 'quizaccess_quizproctoring'),
+        0
+    ));
+
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/warning_email_trigger_role',
         get_string('warning_email_trigger_role', 'quizaccess_quizproctoring'),

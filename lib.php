@@ -384,7 +384,10 @@ function quizaccess_quizproctoring_webcam_statuses() {
  */
 function quizaccess_quizproctoring_counted_statuses($settings) {
     $counttab = !isset($settings->warn_on_tabswitch) || !empty($settings->warn_on_tabswitch);
-    $countface = !isset($settings->warn_on_facetrack) || !empty($settings->warn_on_facetrack);
+    // Face alerts only happen during the exam in Verify live. Monitor records
+    // tab and focus. Verify later checks faces after the exam, not as warnings.
+    $countface = quizaccess_quizproctoring_session_mode($settings) === 'verify_live'
+        && (!isset($settings->warn_on_facetrack) || !empty($settings->warn_on_facetrack));
 
     $statuses = [];
     if ($counttab) {
@@ -678,7 +681,8 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         " . (int)($quizaproctoring->enablescreenshare ?? 0) . ",
         " . $screenshareonly . ",
         " . (int)($quizaproctoring->warn_on_tabswitch ?? 1) . ",
-        " . (int)($quizaproctoring->warn_on_facetrack ?? 1) . ");
+        " . (quizaccess_quizproctoring_session_mode($quizaproctoring) === 'verify_live'
+            ? (int)($quizaproctoring->warn_on_facetrack ?? 1) : 0) . ");
     });
     M.util.js_complete();", true);
     $PAGE->requires->strings_for_js([
@@ -1391,6 +1395,49 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
         $validate = \quizaccess_quizproctoring\api::validate($response, $data1, '', true);
     }
 
+    // Verify later compares the identity photo with the profile picture once,
+    // after the exam. Interval frames are compared with that photo instead.
+    if (
+        $validate === '' &&
+        $target === '' &&
+        $proctoringdata &&
+        quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_later' &&
+        !empty($proctoringdata->enableprofilematch)
+    ) {
+        $profileimage = quizaccess_quizproctoring_get_user_profile_image_content($record->userid);
+        if ($profileimage !== '') {
+            $imagecontent = base64_encode($profileimage);
+            $profileresponse = \quizaccess_quizproctoring\api::proctor_image_api(
+                ['primary' => $data1, 'target' => $imagecontent],
+                $record->userid,
+                $record->quizid,
+                $record->attemptid,
+                QUIZACCESS_QUIZPROCTORING_REPROCESS_API_TIMEOUT
+            );
+            if ($profileresponse === 'Unauthorized') {
+                return ['status' => 'failed', 'recordid' => $record->id, 'reason' => 'unauthorized'];
+            }
+            $profileresp = \quizaccess_quizproctoring\api::validate(
+                $profileresponse,
+                $data1,
+                $imagecontent,
+                false
+            );
+            if ($profileresp === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
+                return ['status' => 'pending', 'recordid' => $record->id];
+            }
+            if (in_array($profileresp, [
+                QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
+                QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
+                QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
+                QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
+            ], true)) {
+                $validate = $profileresp;
+                $response = $profileresponse;
+            }
+        }
+    }
+
     if ($response === 'Unauthorized') {
         return ['status' => 'failed', 'recordid' => $record->id, 'reason' => 'unauthorized'];
     }
@@ -1493,6 +1540,88 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
             $remaininglimit
         );
         $processrecords($mainrecords, 'quizaccess_quizproctoring_ma');
+    }
+
+    return $results;
+}
+
+/**
+ * Check Verify later images after the exam has ended.
+ *
+ * Frames taken during the attempt are stored unverified. This sends finished
+ * and abandoned attempts through the same face check the live mode uses, and
+ * does not warn the student.
+ *
+ * @return array processed, pending, failed and timedout
+ */
+function quizaccess_quizproctoring_verify_later_images() {
+    global $DB;
+
+    $identityids = $DB->get_fieldset_sql(
+        "SELECT ma.id
+           FROM {quizaccess_quizproctoring_ma} ma
+           JOIN {quizaccess_quizproctoring} qp ON qp.quizid = ma.quizid
+           JOIN {quiz_attempts} qa ON qa.id = ma.attemptid
+          WHERE qp.proctoringmode = :mode
+            AND qa.state IN ('finished', 'abandoned')
+            AND ma.deleted = 0
+            AND ma.image_status = 'M'
+            AND (ma.status = '' OR ma.status IS NULL)
+            AND (ma.response = '' OR ma.response IS NULL)",
+        ['mode' => 'verify_later']
+    );
+    if ($identityids) {
+        list($insql, $inparams) = $DB->get_in_or_equal($identityids, SQL_PARAMS_NAMED, 'mid');
+        $inparams['pending'] = QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING;
+        $DB->execute(
+            "UPDATE {quizaccess_quizproctoring_ma}
+                SET status = :pending
+              WHERE id $insql",
+            $inparams
+        );
+    }
+
+    $results = ['processed' => 0, 'pending' => 0, 'failed' => 0, 'timedout' => false];
+    $starttime = microtime(true);
+    $timebudget = QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET;
+    $limit = QUIZACCESS_QUIZPROCTORING_REPROCESS_BATCH_SIZE;
+    $params = [
+        'mode' => 'verify_later',
+        'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+    ];
+    $sql = "SELECT img.*
+              FROM {%s} img
+              JOIN {quizaccess_quizproctoring} qp ON qp.quizid = img.quizid
+              JOIN {quiz_attempts} qa ON qa.id = img.attemptid
+             WHERE qp.proctoringmode = :mode
+               AND qa.state IN ('finished', 'abandoned')
+               AND img.deleted = 0
+               AND img.status = :pending
+          ORDER BY img.id ASC";
+
+    foreach (['quizaccess_quizproctoring_da', 'quizaccess_quizproctoring_ma'] as $table) {
+        if ($results['timedout'] || $limit < 1) {
+            break;
+        }
+        $records = $DB->get_records_sql(sprintf($sql, $table), $params, 0, $limit);
+        foreach ($records as $record) {
+            $remainingtime = $timebudget - (microtime(true) - $starttime);
+            if ($remainingtime < QUIZACCESS_QUIZPROCTORING_REPROCESS_MIN_REMAINING) {
+                $results['timedout'] = true;
+                break 2;
+            }
+            $result = quizaccess_quizproctoring_reprocess_image($record, $table);
+            $bucket = $result['status'] ?? 'failed';
+            if (!isset($results[$bucket])) {
+                $bucket = 'failed';
+            }
+            $results[$bucket]++;
+            $limit--;
+            if ((microtime(true) - $starttime) >= $timebudget) {
+                $results['timedout'] = true;
+                break 2;
+            }
+        }
     }
 
     return $results;

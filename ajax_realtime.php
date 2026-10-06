@@ -51,6 +51,18 @@ if (
     die();
 }
 
+// Face checks run live only in Verify live. Monitor records tab and focus.
+// Verify later stores frames and checks them after the exam.
+if ($realtimecm && in_array($validate, ['noface', 'multiface', 'eyesnotopen', 'objectsdetected'], true)) {
+    $realtimesettings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $realtimecm->instance])
+    );
+    if (quizaccess_quizproctoring_session_mode($realtimesettings) !== 'verify_live') {
+        echo json_encode(['status' => 'ignored']);
+        die();
+    }
+}
+
 if ($validate === 'eyecheckoff') {
     set_user_preference('eye_detection', 0, $USER->id);
     if ($teachersub) {

@@ -299,7 +299,53 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
 
     // Validate image. A paused session is stored, not analysed, and never
     // shown to the student as a warning or as a clean result.
+    // Monitor never checks the face: only tab and focus events, which left
+    // this function before here, are recorded. Verify later stores the frame
+    // and leaves the face check to the scheduled task after the exam ends.
     $analyse = quizaccess_quizproctoring_should_analyse_attempt($attemptid);
+    $mode = quizaccess_quizproctoring_session_mode($proctoringdata);
+    if ($analyse && ($mode === 'monitor' || $mode === 'verify_later')) {
+        if ($mainimage) {
+            quizproctoring_storemainimage(
+                $img,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                $mainimage,
+                '',
+                '',
+                false,
+                $deviceinfo
+            );
+            if (empty($SESSION->proctoringcheckedquizzes) || !is_array($SESSION->proctoringcheckedquizzes)) {
+                $SESSION->proctoringcheckedquizzes = [];
+            }
+            $SESSION->proctoringcheckedquizzes[$cm->instance] = true;
+        } else if ($mode === 'verify_later') {
+            quizproctoring_ajax_storeimage(
+                $img,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                $mainimage,
+                QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+                ''
+            );
+        } else if (!empty($proctoringdata->storeallimages)) {
+            quizproctoring_ajax_storeimage(
+                $img,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                $mainimage,
+                '',
+                '',
+                true
+            );
+        }
+        echo json_encode(['status' => 'true']);
+        die();
+    }
     if (!$analyse) {
         $validate = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
         $response = '';
