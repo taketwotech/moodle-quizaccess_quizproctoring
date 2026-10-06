@@ -206,6 +206,24 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         global $SESSION, $DB, $USER, $SCRIPT;
         $attemptid = $attemptid ? $attemptid : 0;
 
+        // The full-screen popup opens startattempt.php with the consent form in
+        // the query string. Moodle only treats a POST as a submitted form, so
+        // the same Start attempt page would be shown again. Screen sharing only
+        // has no photo request to mark the quiz checked first, which is what
+        // lets a webcam quiz skip this second copy.
+        $onstartattempt = is_string($SCRIPT) && strpos($SCRIPT, 'startattempt.php') !== false;
+        if (
+            $onstartattempt
+            && !empty($this->quiz->browsersecurity)
+            && $this->quiz->browsersecurity === 'securewindow'
+            && optional_param('consentcheckbox', 0, PARAM_INT) === 1
+            && $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $this->quiz->id])
+        ) {
+            $SESSION->proctoringcheckedquizzes[$this->quiz->id] = true;
+            $this->store_screenshareonly_identity($attemptid);
+            return false;
+        }
+
         // Only skip a second identity form inside the browser-security popup.
         // With security "none", startattempt.php must still run validate_preflight_check
         // so image_status is promoted from I to M as before.
@@ -214,7 +232,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             && !empty($this->quiz->browsersecurity)
             && $this->quiz->browsersecurity === 'securewindow'
         ) {
-            $onstartattempt = is_string($SCRIPT) && strpos($SCRIPT, 'startattempt.php') !== false;
             if ($onstartattempt || $attemptid) {
                 return false;
             }
@@ -521,24 +538,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // Start. Write the row here complete instead, reusing one left by an
         // earlier Start so repeated attempts do not pile up rows.
         if ($DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $this->quiz->id])) {
-            $existing = $DB->get_record('quizaccess_quizproctoring_ma', [
-                'userid' => $USER->id,
-                'quizid' => $this->quiz->id,
-                'attemptid' => $attemptid,
-                'deleted' => 0,
-            ], '*', IGNORE_MULTIPLE);
-            if ($existing) {
-                $existing->image_status = 'M';
-                $existing->status = '';
-                $existing->timemodified = time();
-                $DB->update_record('quizaccess_quizproctoring_ma', $existing);
-            } else {
-                $record->image_status = 'M';
-                $record->status = '';
-                $record->timecreated = time();
-                $record->timemodified = time();
-                $DB->insert_record('quizaccess_quizproctoring_ma', $record);
-            }
+            $this->store_screenshareonly_identity($attemptid);
             return $errors;
         }
 
@@ -569,6 +569,41 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             }
         }
         return $errors;
+    }
+
+    /**
+     * Record that a screen-sharing-only attempt may start without a photo.
+     *
+     * @param int $attemptid Attempt id, or 0 before the attempt exists
+     * @return void
+     */
+    private function store_screenshareonly_identity($attemptid) {
+        global $USER, $DB;
+
+        $attemptid = $attemptid ? $attemptid : 0;
+        $existing = $DB->get_record('quizaccess_quizproctoring_ma', [
+            'userid' => $USER->id,
+            'quizid' => $this->quiz->id,
+            'attemptid' => $attemptid,
+            'deleted' => 0,
+        ], '*', IGNORE_MULTIPLE);
+        if ($existing) {
+            $existing->image_status = 'M';
+            $existing->status = '';
+            $existing->timemodified = time();
+            $DB->update_record('quizaccess_quizproctoring_ma', $existing);
+            return;
+        }
+
+        $record = new stdClass();
+        $record->userid = $USER->id;
+        $record->quizid = $this->quiz->id;
+        $record->attemptid = $attemptid;
+        $record->image_status = 'M';
+        $record->status = '';
+        $record->timecreated = time();
+        $record->timemodified = time();
+        $DB->insert_record('quizaccess_quizproctoring_ma', $record);
     }
 
     /**
@@ -763,7 +798,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->addHelpButton('enableprofilematch', 'enableprofilematch', 'quizaccess_quizproctoring');
         $mform->setDefault('enableprofilematch', 0);
         $mform->hideIf('enableprofilematch', 'enableproctoring', 'eq', '0');
-        $mform->hideIf('enableprofilematch', 'proctoringmode', 'neq', 'verify_later');
+        $mform->hideIf('enableprofilematch', 'proctoringmode', 'neq', 'verify_live');
 
         // Allow admin or teacher to setup student video.
         $mform->addElement(
@@ -1050,7 +1085,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             }
             $record->proctoringmode = $mode;
             $record->enableteacherproctor = ($mode === 'verify_live' && !empty($quiz->enableteacherproctor)) ? 1 : 0;
-            $record->enableprofilematch = ($mode === 'verify_later' && !empty($quiz->enableprofilematch)) ? 1 : 0;
+            $record->enableprofilematch = ($mode === 'verify_live' && !empty($quiz->enableprofilematch)) ? 1 : 0;
             $record->enableuploadidentity = $quiz->enableuploadidentity;
             $record->enablestudentvideo = $quiz->enablestudentvideo;
             $record->enableeyecheckreal = 0;
@@ -1094,12 +1129,12 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
      */
     public static function get_first_trigger_role_id() {
         global $DB;
-        $role = $DB->get_record_select(
-            'role',
-            "archetype != 'guest' OR archetype IS NULL",
-            null,
-            'sortorder ASC',
-            'id'
+        $role = $DB->get_record_sql(
+            "SELECT id
+               FROM {role}
+              WHERE archetype != :guest OR archetype IS NULL
+           ORDER BY sortorder ASC",
+            ['guest' => 'guest']
         );
         return $role ? (int)$role->id : 0;
     }

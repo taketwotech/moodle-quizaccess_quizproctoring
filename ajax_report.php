@@ -187,6 +187,11 @@ $response = [
     'images' => $imgarray,
     'haspending' => $haspending,
     'pendingcount' => quizaccess_quizproctoring_count_pending_images($quizid, $userid, $attemptid),
+    'allowreprocess' => quizaccess_quizproctoring_session_mode(
+        quizaccess_quizproctoring_effective_settings(
+            $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+        )
+    ) === 'verify_live',
     'totalRecords' => $totalrecord,
     'totalPages' => $totalpages,
     'currentPage' => $page,

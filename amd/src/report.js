@@ -549,11 +549,13 @@ function($, ModalFactory, Templates, str, notification) {
                      *
                      * @param {int} pendingcount Pending image count for the quiz
                      */
+                    var allowReprocess = false;
+
                     function updateImageControls(pendingcount) {
                         var container = modal.getBody().find('.checkbox-container');
                         var reprocessButton = container.find('.reprocessimages-modal');
                         var showCheckbox = storeAllImages === '1';
-                        var showReprocess = pendingcount > 0;
+                        var showReprocess = allowReprocess && pendingcount > 0;
 
                         if (showCheckbox) {
                             container.find('.imgcheckbox, .image-checkbox').show();
@@ -627,6 +629,7 @@ function($, ModalFactory, Templates, str, notification) {
                                     }
                                 };
 
+                                allowReprocess = !!response.allowreprocess;
                                 updateImageControls(response.pendingcount || 0);
 
                                 modal.getBody().find('.image-content').html('');

@@ -1080,5 +1080,15 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100502, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026100603) {
+        $table = new xmldb_table('quizaccess_quizproctoring');
+        $field = new xmldb_field('enablecamera');
+        if ($dbman->field_exists($table, $field)) {
+            $dbman->drop_field($table, $field);
+        }
+
+        upgrade_plugin_savepoint(true, 2026100603, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

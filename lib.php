@@ -345,6 +345,24 @@ function quizaccess_quizproctoring_device_statuses() {
 }
 
 /**
+ * Face alerts governed by Count face track alerts.
+ *
+ * @return array Status strings
+ */
+function quizaccess_quizproctoring_face_alert_statuses() {
+    return array_values(array_unique(array_merge(
+        array_diff(
+            quizaccess_quizproctoring_webcam_statuses(),
+            quizaccess_quizproctoring_device_statuses()
+        ),
+        [
+            QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
+            QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
+        ]
+    )));
+}
+
+/**
  * Violation statuses that can only come from a webcam or microphone.
  *
  * Nothing in a screen-sharing-only attempt can produce one, so they are refused
@@ -402,17 +420,7 @@ function quizaccess_quizproctoring_counted_statuses($settings) {
         // the rest of the webcam group rather than on their own. Camera and
         // microphone warnings are not in that group: they alert, and they do
         // not move the threshold.
-        $statuses = array_merge(
-            $statuses,
-            array_values(array_diff(
-                quizaccess_quizproctoring_webcam_statuses(),
-                quizaccess_quizproctoring_device_statuses()
-            )),
-            [
-                QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED,
-                QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED,
-            ]
-        );
+        $statuses = array_merge($statuses, quizaccess_quizproctoring_face_alert_statuses());
     }
     return array_values(array_unique($statuses));
 }
@@ -1032,7 +1040,14 @@ function quizproctoring_storeimage(
                     quizproctoring_autosubmit_attempt($USER->id, $quizid, $attemptid)
                 );
             } else {
-                if ($status) {
+                // An uncounted face alert still pops up. It is not tied to the
+                // remaining-warning number, because it did not use one.
+                $showremaining = $thiscounts || !in_array(
+                    $status,
+                    quizaccess_quizproctoring_face_alert_statuses(),
+                    true
+                );
+                if ($status && $showremaining) {
                     $left = $quizaccessquizproctoring->warning_threshold - $countedalerts;
                     if ($COURSE->lang == 'fr' || $COURSE->lang == 'fr_ca') {
                         if ($left == 1) {
@@ -1395,13 +1410,13 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
         $validate = \quizaccess_quizproctoring\api::validate($response, $data1, '', true);
     }
 
-    // Verify later compares the identity photo with the profile picture once,
-    // after the exam. Interval frames are compared with that photo instead.
+    // Verify live compares the identity photo with the profile picture when
+    // that option is on. Interval frames are compared with that photo instead.
     if (
         $validate === '' &&
         $target === '' &&
         $proctoringdata &&
-        quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_later' &&
+        quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_live' &&
         !empty($proctoringdata->enableprofilematch)
     ) {
         $profileimage = quizaccess_quizproctoring_get_user_profile_image_content($record->userid);
@@ -1554,8 +1569,36 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
  *
  * @return array processed, pending, failed and timedout
  */
-function quizaccess_quizproctoring_verify_later_images() {
+function quizaccess_quizproctoring_verify_later_images($attemptid = null) {
+    $lockfactory = \core\lock\lock_config::get_lock_factory('quizaccess_quizproctoring_reprocess');
+    $lock = $lockfactory->get_lock('verify_later', 0);
+    if (!$lock) {
+        return ['processed' => 0, 'pending' => 0, 'failed' => 0, 'timedout' => true];
+    }
+
+    try {
+        return quizaccess_quizproctoring_verify_later_images_run($attemptid);
+    } finally {
+        $lock->release();
+    }
+}
+
+/**
+ * Face-check one finished Verify later attempt, or every finished attempt.
+ *
+ * @param int|null $attemptid Limit to one attempt when set
+ * @return array processed, pending, failed and timedout
+ */
+function quizaccess_quizproctoring_verify_later_images_run($attemptid = null) {
     global $DB;
+
+    $attemptid = (int) $attemptid;
+    $attemptsql = '';
+    $params = ['mode' => 'verify_later'];
+    if ($attemptid > 0) {
+        $attemptsql = ' AND qa.id = :attemptid';
+        $params['attemptid'] = $attemptid;
+    }
 
     $identityids = $DB->get_fieldset_sql(
         "SELECT ma.id
@@ -1567,8 +1610,9 @@ function quizaccess_quizproctoring_verify_later_images() {
             AND ma.deleted = 0
             AND ma.image_status = 'M'
             AND (ma.status = '' OR ma.status IS NULL)
-            AND (ma.response = '' OR ma.response IS NULL)",
-        ['mode' => 'verify_later']
+            AND (ma.response = '' OR ma.response IS NULL)
+            $attemptsql",
+        $params
     );
     if ($identityids) {
         list($insql, $inparams) = $DB->get_in_or_equal($identityids, SQL_PARAMS_NAMED, 'mid');
@@ -1589,6 +1633,9 @@ function quizaccess_quizproctoring_verify_later_images() {
         'mode' => 'verify_later',
         'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
     ];
+    if ($attemptid > 0) {
+        $params['attemptid'] = $attemptid;
+    }
     $sql = "SELECT img.*
               FROM {%s} img
               JOIN {quizaccess_quizproctoring} qp ON qp.quizid = img.quizid
@@ -1597,6 +1644,7 @@ function quizaccess_quizproctoring_verify_later_images() {
                AND qa.state IN ('finished', 'abandoned')
                AND img.deleted = 0
                AND img.status = :pending
+               $attemptsql
           ORDER BY img.id ASC";
 
     foreach (['quizaccess_quizproctoring_da', 'quizaccess_quizproctoring_ma'] as $table) {
@@ -1625,6 +1673,94 @@ function quizaccess_quizproctoring_verify_later_images() {
     }
 
     return $results;
+}
+
+/**
+ * Whether a finished Verify later attempt still has images to check.
+ *
+ * @param int $attemptid quiz_attempts.id
+ * @return bool
+ */
+function quizaccess_quizproctoring_verify_later_has_pending($attemptid) {
+    global $DB;
+
+    $attemptid = (int) $attemptid;
+    if ($attemptid <= 0) {
+        return false;
+    }
+    $params = [
+        'attemptid' => $attemptid,
+        'mode' => 'verify_later',
+        'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+    ];
+    $identity = $DB->record_exists_sql(
+        "SELECT 1
+           FROM {quizaccess_quizproctoring_ma} ma
+           JOIN {quizaccess_quizproctoring} qp ON qp.quizid = ma.quizid
+           JOIN {quiz_attempts} qa ON qa.id = ma.attemptid
+          WHERE ma.attemptid = :attemptid
+            AND qp.proctoringmode = :mode
+            AND qa.state IN ('finished', 'abandoned')
+            AND ma.deleted = 0
+            AND ma.image_status = 'M'
+            AND (ma.status = '' OR ma.status IS NULL)
+            AND (ma.response = '' OR ma.response IS NULL)",
+        $params
+    );
+    if ($identity) {
+        return true;
+    }
+    foreach (['quizaccess_quizproctoring_da', 'quizaccess_quizproctoring_ma'] as $table) {
+        $found = $DB->record_exists_sql(
+            "SELECT 1
+               FROM {" . $table . "} img
+               JOIN {quizaccess_quizproctoring} qp ON qp.quizid = img.quizid
+               JOIN {quiz_attempts} qa ON qa.id = img.attemptid
+              WHERE img.attemptid = :attemptid
+                AND qp.proctoringmode = :mode
+                AND qa.state IN ('finished', 'abandoned')
+                AND img.deleted = 0
+                AND img.status = :pending",
+            $params
+        );
+        if ($found) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Queue a Verify later face check for one attempt.
+ *
+ * A task already waiting for this attempt is left in place. The running task
+ * queues the next try itself when images are still unchecked.
+ *
+ * @param int $attemptid quiz_attempts.id
+ * @param int $delay Seconds to wait before the task runs
+ * @return void
+ */
+function quizaccess_quizproctoring_queue_verify_later_attempt($attemptid, $delay = 0) {
+    $attemptid = (int) $attemptid;
+    if ($attemptid <= 0) {
+        return;
+    }
+    $classname = '\\quizaccess_quizproctoring\\task\\verify_later_attempt';
+    $waiting = \core\task\manager::get_adhoc_tasks($classname, false, true);
+    foreach ($waiting as $waitingtask) {
+        $data = $waitingtask->get_custom_data();
+        if (!empty($data->attemptid) && (int) $data->attemptid === $attemptid) {
+            return;
+        }
+    }
+
+    $task = new \quizaccess_quizproctoring\task\verify_later_attempt();
+    $task->set_component('quizaccess_quizproctoring');
+    $task->set_custom_data((object) ['attemptid' => $attemptid]);
+    if ($delay > 0) {
+        $task->set_next_run_time(time() + (int) $delay);
+    }
+    \core\task\manager::queue_adhoc_task($task);
 }
 
 /**

@@ -491,9 +491,9 @@ function($, str, ModalFactory, EyeTracking) {
     $('#id_consentcheckbox').on('change', function() {
         // There is no identity photo to wait for without the webcam. Set here
         // rather than once, because cancelling the dialogue resets it to 0.
-        if (screenShareOnly) {
-            $('#userimageset').val(1);
-        }
+                if (screenShareOnly) {
+                    $('#userimageset').val(1);
+                }
         if (!$(this).is(':checked')) {
             $("#id_submitbutton").prop("disabled", true);
         } else if ($(this).is(':checked') && $('#userimageset').val() == 0) {

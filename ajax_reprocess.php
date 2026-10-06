@@ -38,6 +38,18 @@ $attemptid = optional_param('attemptid', 0, PARAM_INT);
 $context = context_module::instance($cmid);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
+$proctorsettings = quizaccess_quizproctoring_effective_settings(
+    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+);
+if (quizaccess_quizproctoring_session_mode($proctorsettings) !== 'verify_live') {
+    @header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'success' => false,
+        'remaining' => 0,
+    ]);
+    die();
+}
+
 \core_php_time_limit::raise(QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET + 15);
 
 $userfilter = $userid > 0 ? $userid : null;

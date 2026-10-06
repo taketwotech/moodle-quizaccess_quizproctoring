@@ -74,6 +74,7 @@ $enableaudio = !empty($storerecord->enablerecordaudio);
 $proctoringimageshow = 1;
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
 $pendingcount = quizaccess_quizproctoring_count_pending_images($quizid);
+$allowreprocess = quizaccess_quizproctoring_session_mode($storerecord) === 'verify_live';
 $reprocessurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/ajax_reprocess.php');
 
 // Course groups for filter (0 = all participants).
@@ -360,7 +361,7 @@ echo '<div class="report-export-toolbar">';
 echo '<div class="report-export-buttons">';
 echo '<button id="exportpdf" class="btn btn-secondary">' . get_string('exportpdf', 'quizaccess_quizproctoring') . '</button>';
 echo '<button id="exportcsv" class="btn btn-secondary">' . get_string('exportcsv', 'quizaccess_quizproctoring') . '</button>';
-if ($pendingcount > 0) {
+if ($allowreprocess && $pendingcount > 0) {
     echo '<button id="reprocessimages" class="btn btn-warning">' .
         get_string('reprocessimages', 'quizaccess_quizproctoring') . ' (' . $pendingcount . ')</button>';
 }
@@ -378,7 +379,7 @@ if (!empty($allowedgroups)) {
     ]);
     echo '</div>';
 }
-if ($pendingcount > 0) {
+if ($allowreprocess && $pendingcount > 0) {
     echo '<p class="pending-images-note report-pending-images-note">' .
         get_string('reprocessimages_note', 'quizaccess_quizproctoring') . '</p>';
 }

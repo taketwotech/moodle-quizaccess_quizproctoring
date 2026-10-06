@@ -74,6 +74,7 @@ class observer {
      */
     public static function quizproctoring_attempt_submitted($event) {
         self::close_session_from_event($event, 'submitted');
+        self::queue_verify_later_from_event($event);
     }
 
     /**
@@ -84,6 +85,7 @@ class observer {
      */
     public static function quizproctoring_attempt_abandoned($event) {
         self::close_session_from_event($event, 'abandoned');
+        self::queue_verify_later_from_event($event);
     }
 
     /**
@@ -104,6 +106,36 @@ class observer {
                 $eventdata['contextinstanceid'] ?? 0,
                 $onlyifmissing
             );
+        } catch (\Throwable $e) {
+            return;
+        }
+    }
+
+    /**
+     * Start the Verify later face check for this attempt. Never throws.
+     *
+     * The task retries until every stored image has been checked.
+     *
+     * @param \core\event\base $event
+     * @return void
+     */
+    private static function queue_verify_later_from_event($event) {
+        global $DB;
+        $eventdata = $event->get_data();
+        $quizid = (int) ($eventdata['other']['quizid'] ?? 0);
+        $attemptid = (int) ($eventdata['objectid'] ?? 0);
+        if ($quizid <= 0 || $attemptid <= 0) {
+            return;
+        }
+        try {
+            $settings = $DB->get_record('quizaccess_quizproctoring', [
+                'quizid' => $quizid,
+                'enableproctoring' => 1,
+            ]);
+            if (!$settings || quizaccess_quizproctoring_session_mode($settings) !== 'verify_later') {
+                return;
+            }
+            quizaccess_quizproctoring_queue_verify_later_attempt($attemptid);
         } catch (\Throwable $e) {
             return;
         }
