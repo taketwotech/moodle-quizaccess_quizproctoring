@@ -298,9 +298,21 @@ class api {
      * @param int $userid Student user id
      * @param int $cmid Course module id
      * @param bool $preview Teacher preview. Recorded and proctored, never charged.
+     * @param string $mode monitor, verify_later or verify_live
+     * @param int $liveproctoring 1 when Live proctoring is on
+     * @param int $webcam 1 when profile picture match is on
      * @return array|null Decoded 200 body, or null when the call did not succeed
      */
-    public static function create_session($attemptid, $quizid, $userid, $cmid, $preview = false) {
+    public static function create_session(
+        $attemptid,
+        $quizid,
+        $userid,
+        $cmid,
+        $preview = false,
+        $mode = 'monitor',
+        $liveproctoring = 0,
+        $webcam = 0
+    ) {
         global $CFG;
 
         self::init();
@@ -308,10 +320,17 @@ class api {
             return null;
         }
 
+        if (!in_array($mode, ['monitor', 'verify_later', 'verify_live'], true)) {
+            $mode = 'monitor';
+        }
+
         $payload = [
             'domain' => $CFG->wwwroot,
             'attemptid' => (int) $attemptid,
             'preview' => (bool) $preview,
+            'mode' => $mode,
+            'liveproctoring' => !empty($liveproctoring) ? 1 : 0,
+            'webcam' => !empty($webcam) ? 1 : 0,
         ];
         if (!empty($quizid)) {
             $payload['quizid'] = (int) $quizid;

@@ -63,6 +63,18 @@ class restore_quizaccess_quizproctoring_subplugin extends restore_mod_quiz_acces
         if (!isset($data->enableproctoring)) {
             $data->enableproctoring = 0;
         }
+        if (
+            !isset($data->proctoringmode) ||
+            !in_array($data->proctoringmode, ['monitor', 'verify_later', 'verify_live'], true)
+        ) {
+            if (!empty($data->enableteacherproctor)) {
+                $data->proctoringmode = 'verify_live';
+            } else if (!empty($data->enableprofilematch)) {
+                $data->proctoringmode = 'verify_later';
+            } else {
+                $data->proctoringmode = 'monitor';
+            }
+        }
         if (!isset($data->enableteacherproctor)) {
             $data->enableteacherproctor = 0;
         }

@@ -646,6 +646,21 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $element = $mform->addElement('static', 'planstatus', '', $planstatus);
         $element->setAttributes(['class' => 'planstatus']);
 
+        $mform->addElement(
+            'select',
+            'proctoringmode',
+            get_string('proctoringmode', 'quizaccess_quizproctoring'),
+            [
+                'monitor' => get_string('proctoringmode_monitor', 'quizaccess_quizproctoring'),
+                'verify_later' => get_string('proctoringmode_verify_later', 'quizaccess_quizproctoring'),
+                'verify_live' => get_string('proctoringmode_verify_live', 'quizaccess_quizproctoring'),
+            ]
+        );
+        $mform->addHelpButton('proctoringmode', 'proctoringmode', 'quizaccess_quizproctoring');
+        $mform->setDefault('proctoringmode', 'monitor');
+        $mform->setType('proctoringmode', PARAM_ALPHANUMEXT);
+        $mform->hideIf('proctoringmode', 'enableproctoring', 'eq', '0');
+
         // Allow admin or teacher to setup proctored quiz.
         $mform->addElement(
             'selectyesno',
@@ -655,6 +670,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->addHelpButton('enableteacherproctor', 'enableteacherproctor', 'quizaccess_quizproctoring');
         $mform->setDefault('enableteacherproctor', 0);
         $mform->hideIf('enableteacherproctor', 'enableproctoring', 'eq', '0');
+        $mform->hideIf('enableteacherproctor', 'proctoringmode', 'neq', 'verify_live');
 
         // Screen sharing is independent of live proctoring: either, both or
         // neither can be on. Live proctoring supplies camera and microphone;
@@ -746,6 +762,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->addHelpButton('enableprofilematch', 'enableprofilematch', 'quizaccess_quizproctoring');
         $mform->setDefault('enableprofilematch', 0);
         $mform->hideIf('enableprofilematch', 'enableproctoring', 'eq', '0');
+        $mform->hideIf('enableprofilematch', 'proctoringmode', 'neq', 'verify_later');
 
         // Allow admin or teacher to setup student video.
         $mform->addElement(
@@ -955,6 +972,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record = new stdClass();
             $record->quizid = $quiz->id;
             $record->enableproctoring = 0;
+            $record->proctoringmode = 'monitor';
             $record->enableteacherproctor = 0;
             $record->enableprofilematch = 0;
             $record->enableuploadidentity = 0;
@@ -981,8 +999,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record = new stdClass();
             $record->quizid = $quiz->id;
             $record->enableproctoring = 1;
-            $record->enableteacherproctor = $quiz->enableteacherproctor;
-            $record->enableprofilematch = $quiz->enableprofilematch;
+            $mode = isset($quiz->proctoringmode) ? $quiz->proctoringmode : 'monitor';
+            if (!in_array($mode, ['monitor', 'verify_later', 'verify_live'], true)) {
+                $mode = 'monitor';
+            }
+            $record->proctoringmode = $mode;
+            $record->enableteacherproctor = ($mode === 'verify_live' && !empty($quiz->enableteacherproctor)) ? 1 : 0;
+            $record->enableprofilematch = ($mode === 'verify_later' && !empty($quiz->enableprofilematch)) ? 1 : 0;
             $record->enableuploadidentity = $quiz->enableuploadidentity;
             $record->enablestudentvideo = $quiz->enablestudentvideo;
             $record->enableeyecheckreal = 0;
@@ -1058,7 +1081,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
      */
     public static function get_settings_sql($quizid) {
         return [
-            'enableproctoring,enableteacherproctor,storeallimages,enableprofilematch,
+            'enableproctoring,proctoringmode,enableteacherproctor,storeallimages,enableprofilematch,
             enablestudentvideo,time_interval,enableeyecheck,enableeyecheckreal,
             enableuploadidentity,enablerecordaudio,enableobjectdetect,enablescreenshare,screenshareonly,
             warn_on_tabswitch,warn_on_facetrack,

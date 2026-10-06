@@ -48,6 +48,7 @@ class backup_quizaccess_quizproctoring_subplugin extends backup_mod_quiz_access_
 
         $quizaccessproctoring = new backup_nested_element('quizaccess_quizproctoring_settings', null, [
             'enableproctoring',
+            'proctoringmode',
             'time_interval',
             'warning_threshold',
             'warning_email_threshold',

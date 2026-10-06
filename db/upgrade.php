@@ -1034,5 +1034,51 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100101, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026100501) {
+        // What the attempt was charged as, and how many credits it took.
+        $table = new xmldb_table('quizaccess_quizproctoring_ma');
+        $fields = [
+            new xmldb_field('sessionmode', XMLDB_TYPE_CHAR, '20', null, null, null, null, 'proctoringreason'),
+            new xmldb_field('sessioncredits', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'sessionmode'),
+        ];
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026100501, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026100502) {
+        $table = new xmldb_table('quizaccess_quizproctoring');
+        $field = new xmldb_field(
+            'proctoringmode',
+            XMLDB_TYPE_CHAR,
+            '20',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            'monitor',
+            'enableproctoring'
+        );
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        // Keep the mode that the existing switches already implied.
+        $DB->execute(
+            "UPDATE {quizaccess_quizproctoring}
+                SET proctoringmode = 'verify_live'
+              WHERE enableteacherproctor = 1"
+        );
+        $DB->execute(
+            "UPDATE {quizaccess_quizproctoring}
+                SET proctoringmode = 'verify_later'
+              WHERE enableteacherproctor = 0 AND enableprofilematch = 1"
+        );
+
+        upgrade_plugin_savepoint(true, 2026100502, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

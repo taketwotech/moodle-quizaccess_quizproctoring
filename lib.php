@@ -1244,6 +1244,8 @@ function quizproctoring_storemainimage(
         $record->proctored = $preservedsession->proctored;
         $record->sessionid = $preservedsession->sessionid;
         $record->proctoringreason = $preservedsession->proctoringreason;
+        $record->sessionmode = $preservedsession->sessionmode ?? null;
+        $record->sessioncredits = $preservedsession->sessioncredits ?? null;
     }
     $id = $DB->insert_record('quizaccess_quizproctoring_ma', $record);
 
@@ -1704,13 +1706,20 @@ function quizaccess_quizproctoring_open_attempt_session(
     }
 
     $preview = (bool) $DB->get_field('quiz_attempts', 'preview', ['id' => $attemptid]);
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
+    $sessionmode = quizaccess_quizproctoring_session_mode($settings);
     try {
         $decision = \quizaccess_quizproctoring\api::create_session(
             $attemptid,
             $quizid,
             $userid,
             $cmid,
-            $preview
+            $preview,
+            $sessionmode,
+            !empty($settings->enableteacherproctor) ? 1 : 0,
+            !empty($settings->enableprofilematch) ? 1 : 0
         );
     } catch (\Throwable $e) {
         return;
@@ -1760,6 +1769,8 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $fields->proctored = !empty($decision['proctored']) ? 1 : 0;
     $fields->sessionid = clean_param($decision['sessionId'] ?? '', PARAM_ALPHANUMEXT);
     $fields->proctoringreason = clean_param($decision['reason'] ?? '', PARAM_ALPHANUMEXT);
+    $fields->sessionmode = quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null);
+    $fields->sessioncredits = array_key_exists('credits', $decision) ? (int) $decision['credits'] : null;
     $fields->timemodified = time();
 
     // Attach to the identity row the reports already show. Preflight stores it
@@ -1811,6 +1822,8 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $record->proctored = $fields->proctored;
     $record->sessionid = $fields->sessionid;
     $record->proctoringreason = $fields->proctoringreason;
+    $record->sessionmode = $fields->sessionmode;
+    $record->sessioncredits = $fields->sessioncredits;
     $DB->insert_record('quizaccess_quizproctoring_ma', $record);
 }
 
@@ -1837,13 +1850,15 @@ function quizaccess_quizproctoring_latest_session_decision($quizid) {
 /**
  * Reviewer-facing label for a paused attempt. Never shown to the student.
  *
- * @param string|null $reason credits_exhausted, free_allowance_used or no_plan
+ * @param string|null $reason credits_exhausted, credits_expired, free_allowance_used or no_plan
  * @return string
  */
 function quizaccess_quizproctoring_notproctored_label($reason) {
     switch ((string) $reason) {
         case 'credits_exhausted':
             return get_string('notproctored_sessionbalance', 'quizaccess_quizproctoring');
+        case 'credits_expired':
+            return get_string('notproctored_creditsexpired', 'quizaccess_quizproctoring');
         case 'free_allowance_used':
             return get_string('notproctored_freeallowance', 'quizaccess_quizproctoring');
         case 'no_plan':
@@ -1851,6 +1866,38 @@ function quizaccess_quizproctoring_notproctored_label($reason) {
         default:
             return get_string('notproctored', 'quizaccess_quizproctoring');
     }
+}
+
+/**
+ * Billing mode saved on the quiz. Screen sharing only is monitor, because
+ * that attempt uses neither live proctoring nor profile picture match.
+ *
+ * @param stdClass|false|null $settings Effective quiz proctoring settings
+ * @return string monitor, verify_later or verify_live
+ */
+function quizaccess_quizproctoring_session_mode($settings) {
+    if (empty($settings) || !empty($settings->screenshareonly)) {
+        return 'monitor';
+    }
+    $mode = $settings->proctoringmode ?? '';
+    if (in_array($mode, ['monitor', 'verify_later', 'verify_live'], true)) {
+        return $mode;
+    }
+    return 'monitor';
+}
+
+/**
+ * Keep a charged mode from the dashboard, or null when nothing was charged.
+ *
+ * @param mixed $mode Response mode
+ * @return string|null
+ */
+function quizaccess_quizproctoring_clean_session_mode($mode) {
+    if ($mode === null || $mode === '') {
+        return null;
+    }
+    $mode = clean_param($mode, PARAM_ALPHANUMEXT);
+    return $mode === '' ? null : $mode;
 }
 
 /**
