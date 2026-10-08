@@ -5662,6 +5662,37 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Open the share prompt on the attempt page when this device can share.
+     *
+     * Phones and iPads never see it. A desktop is asked even when live
+     * proctoring is on, and even inside the browser-security popup. That popup
+     * replaces the quiz page, so a share started before it opens cannot be
+     * kept. This window is the one that has to ask.
+     *
+     * @param {number|string} enabled enablescreenshare from the quiz settings
+     * @return {void}
+     */
+    function requestAttemptScreenShare(enabled) {
+        if (!Number(enabled) || isProctorlinkQuizIframe() || !screenShareAppliesHere()) {
+            return;
+        }
+        screenShareRequired = true;
+        if (screenShareGranted) {
+            return;
+        }
+        var open = function() {
+            if (!screenShareGranted) {
+                showScreenShareGate();
+            }
+        };
+        if (document.readyState === 'complete') {
+            open();
+        } else {
+            $(window).one('load', open);
+        }
+    }
+
+    /**
      * Reveal the share prompt as a centred modal over the quiz.
      *
      * @return {void}
@@ -6877,9 +6908,9 @@ function($, str, ModalFactory, EyeTracking) {
         // attempt replaces this document, and a MediaStream cannot outlive the
         // document that owns it. Asking here would therefore be asking twice:
         // once for a share that is about to be discarded, then again on the
-        // attempt page. The attempt page prompt is modal and cannot be
-        // dismissed, so nothing is lost by leaving the single ask to it.
-        // Phones and tablets never share a screen, and Start stays available.
+        // attempt page. The attempt page asks for desktop, including when live
+        // proctoring is on. Phones and iPads are the only devices that never
+        // share, and Start stays available for them.
         if (Number(args.enablescreenshare) && args.securewindow !== 'securewindow' &&
                 screenShareAppliesHere()) {
             screenShareRequired = true;
@@ -7476,27 +7507,16 @@ function($, str, ModalFactory, EyeTracking) {
                     storeallimages: storeallimages,
                     userid: userid
                 });
+                // The webcam session does not ask for the screen. Desktop still
+                // has to, including inside the browser-security popup.
+                requestAttemptScreenShare(enablescreenshare);
             } else {
                 setupTopLevelAttemptShell(attemptid, cmid);
 
                 // Live proctoring is off, so nothing else creates a stream
                 // iframe. Without this a refresh mid-attempt would leave a
                 // screen-sharing quiz with no frame to re-share from.
-                if (Number(enablescreenshare) && !isProctorlinkQuizIframe() &&
-                        screenShareAppliesHere()) {
-                    screenShareRequired = true;
-                    if (!screenShareGranted) {
-                        if (document.readyState === 'complete') {
-                            showScreenShareGate();
-                        } else {
-                            $(window).one('load', function() {
-                                if (!screenShareGranted) {
-                                    showScreenShareGate();
-                                }
-                            });
-                        }
-                    }
-                }
+                requestAttemptScreenShare(enablescreenshare);
 
                 liveProctoringParentActive = true;
                 window.proctorlinkLiveAudioParent = Boolean(Number(enablerecordaudio));
