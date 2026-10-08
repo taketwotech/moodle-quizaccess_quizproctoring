@@ -149,21 +149,6 @@ $pdf->Cell(0, 10, $quiz->name, 0, 1, 'C');
 $pdf->SetTextColor(0, 0, 0);
 $pdf->Ln(5);
 
-$mainforlabel = reset($getmimages);
-if ($mainforlabel && ($mainforlabel->proctoringstate ?? '') === 'paused') {
-    $pdf->SetTextColor(153, 91, 0);
-    $pdf->SetFont('freeserif', 'B', 11);
-    $pdf->MultiCell(
-        0,
-        8,
-        quizaccess_quizproctoring_notproctored_label($mainforlabel->proctoringreason ?? ''),
-        0,
-        'C'
-    );
-    $pdf->SetTextColor(0, 0, 0);
-    $pdf->Ln(2);
-}
-
 $pdf->SetFont('freeserif', 'B', 10);
 $pdf->Cell(50, 8, get_string('userreport_studentname', 'quizaccess_quizproctoring'), 1, 0, 'C');
 $pdf->Cell(30, 8, get_string('userreport_attemptid', 'quizaccess_quizproctoring'), 1, 0, 'C');
@@ -258,6 +243,9 @@ foreach ($combinedimages as $img) {
     }
 
     $status = $img->status ? get_string($img->status, 'quizaccess_quizproctoring', '') : '';
+    if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+        $status = get_string('focusimage_mark', 'quizaccess_quizproctoring') . ' — ' . $status;
+    }
     $formattedtime = userdate($img->timecreated, '%H:%M');
 
     $x = $pdf->GetX();

@@ -154,6 +154,9 @@ foreach ($getimages as $img) {
         $imagestatusstr = 'pending';
     } else if ($img->status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
         $imagestatusstr = 'notproctored';
+    } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+        // Split-screen captures are stored, but they are not counted as alert images.
+        $imagestatusstr = 'focus';
     } else if ($img->status != '') {
         $imagestatusstr = 'warning';
     } else {
@@ -169,6 +172,13 @@ foreach ($getimages as $img) {
         'total' => $totalrecord,
     ]);
 }
+$hasfocus = $DB->record_exists('quizaccess_quizproctoring_da', [
+    'userid' => $userid,
+    'quizid' => $quizid,
+    'attemptid' => $attemptid,
+    'status' => QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
+    'deleted' => 0,
+]);
 $haspending = $DB->record_exists('quizaccess_quizproctoring_da', [
     'userid' => $userid,
     'quizid' => $quizid,
@@ -185,6 +195,7 @@ $haspending = $DB->record_exists('quizaccess_quizproctoring_da', [
 
 $response = [
     'images' => $imgarray,
+    'hasfocus' => $hasfocus,
     'haspending' => $haspending,
     'pendingcount' => quizaccess_quizproctoring_count_pending_images($quizid, $userid, $attemptid),
     'allowreprocess' => quizaccess_quizproctoring_session_mode(

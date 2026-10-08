@@ -49,6 +49,12 @@
                 <span class="legend-swatch legend-warning" aria-hidden="true"></span>
                 {{#str}} yeswarningimage_label, quizaccess_quizproctoring {{/str}}
             </li>
+            {{#hasfocus}}
+            <li class="legend-item">
+                <span class="legend-swatch legend-focus" aria-hidden="true"></span>
+                {{#str}} yesfocusimage_label, quizaccess_quizproctoring {{/str}}
+            </li>
+            {{/hasfocus}}
             <li class="legend-item">
                 <span class="legend-swatch legend-approved" aria-hidden="true"></span>
                 {{#str}} yesapproveimage_label, quizaccess_quizproctoring {{/str}}

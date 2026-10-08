@@ -50,6 +50,7 @@ $string['verifylaterimages'] = 'Kaydedilen sınav görsellerini doğrula';
 $string['clickpicture'] = 'Sınava başlamadan önce lütfen kendi resminizi çekin';
 $string['confirmation'] = 'Onay';
 $string['confirmationconcent'] = 'Bu test sırasında gözetim amacıyla web kamerası ile izlenmeyi ve kaydedilmeyi kabul ediyorum.';
+$string['confirmationconsentmobile'] = 'Bu test denemesine devam etmeyi kabul ediyorum.';
 $string['confirmationconsentscreenshare'] = 'Bu test sırasında gözetim amacıyla ekran paylaşımını ve izlemeyi kabul ediyorum.';
 $string['contactproctorlinksupport'] = 'ProctorLink Destek ile iletişime geçin';
 $string['creditbalanceupdatenote'] = 'Not: Kredi bakiyesi 12 saatte bir güncellenir, bu nedenle son kullanımınız bir gecikmeyle yansıtılabilir.';
@@ -106,7 +107,9 @@ $string['enablescreenshare_help'] = 'Öğrencilerin denemeye başlamadan önce e
 
 Öğrenciler ekranlarının tamamını paylaşmalıdır. Tek bir sekme veya pencere paylaşımı reddedilir ve ekranın tamamı paylaşılana kadar deneme başlatılamaz.
 
-Ekran kimseye yayınlanmaz. Öğrenci soruları yanıtlarken test sekmesinden ayrıldığında paylaşılan ekranın bir görüntüsü alınır. Özet sayfasında veya öğrencinin testten ayrılmasından sonra görüntü alınmaz.';
+Ekran kimseye yayınlanmaz. Öğrenci soruları yanıtlarken test sekmesinden ayrıldığında paylaşılan ekranın bir görüntüsü alınır. Özet sayfasında veya öğrencinin testten ayrılmasından sonra görüntü alınmaz.
+
+ProctorLink ekran paylaşımını yalnızca masaüstü bilgisayarlarda destekler. Öğrenciler testi telefon veya tabletten yine deneyebilir ve bu cihazlarda ekran paylaşımı istenmez.';
 $string['enablestudentvideo'] = 'Kullanıcı videosunu test sırasında etkinleştir';
 $string['enablestudentvideo_help'] = 'Etkinleştirildiğinde, kullanıcılar test sırasında kendi videolarını görebilir.';
 $string['enableteacherproctor'] = 'Canlı gözetim';
@@ -169,10 +172,6 @@ $string['notcameradetected'] = 'Kamera algılanmadı.';
 $string['notice'] = 'Uyarı - Yüzünüzün açıkça göründüğü, iyi aydınlatılmış bir ortamda olduğunuzdan emin olun. Dikkat dağıtıcı hareket veya nesnelerin bulunmadığı sade bir arka plan kullanın. Kameranızı göz hizasına yerleştirerek yüzünüzü net bir şekilde çekin.';
 $string['notmatchedprofile'] = 'Profil resminiz mevcut görüntünüzle eşleşmiyor.';
 $string['notproctored'] = 'Gözetimsiz';
-$string['notproctored_creditsexpired'] = 'Gözetimsiz: kredilerin süresi doldu';
-$string['notproctored_freeallowance'] = 'Gözetimsiz: ücretsiz hak kullanıldı';
-$string['notproctored_noplan'] = 'Gözetimsiz: plan yok';
-$string['notproctored_sessionbalance'] = 'Gözetimsiz: oturum bakiyesi tükendi';
 $string['novideo'] = 'Video yok';
 $string['objectdetected'] = 'Şüpheli nesneler tespit edildi. {$a}';
 $string['oneminute'] = '1 dakika';
@@ -256,6 +255,7 @@ $string['screensharefailed'] = 'Ekran paylaşımı başlatılamadı. Lütfen tek
 $string['screensharenotsupported'] = 'Bu tarayıcı ekranınızı paylaşamıyor. Lütfen Chrome, Edge veya Firefox\'un masaüstü sürümünü kullanın.';
 $string['screenshareonly'] = 'Yalnızca ekran paylaşımı (web kamerası yok)';
 $string['screenshareonly_help'] = 'Öğrenciler deneme boyunca ekranlarının tamamını paylaşır ve web kamerası kullanılmaz. Kimlik fotoğrafı çekilmez ve web kamerası görüntüsü kaydedilmez. Sekme değişiklikleri yine kaydedilir. Öğrenci test sorularındayken test sekmesinden ayrıldığında paylaşılan ekranın bir görüntüsü alınır. Özet sayfasında veya öğrencinin testten ayrılmasından sonra ekran yakalanmaz.';
+$string['screenshareonlymobilenotice'] = 'Ekran paylaşımı yalnızca masaüstü bilgisayarda kullanılabilir. Bu testi telefonunuzdan veya tabletinizden yine deneyebilirsiniz.';
 $string['screenshareonlynotice'] = 'Bu test, deneme boyunca ekranınızın tamamını paylaşmanızı gerektirir. Web kameranız kullanılmayacaktır.';
 $string['screenshareprompt'] = 'Ekranınızı paylaşın';
 $string['screensharepromptbody'] = 'Bu test, deneme süresi boyunca ekranınızın tamamının paylaşılmasını gerektirir. Tarayıcınız sorduğunda Tüm Ekran\'ı seçin.';
@@ -268,7 +268,6 @@ $string['selectanswer'] = 'Lütfen bir cevap seçin';
 $string['serviceoption'] = 'Yüz Eşleşme Servis Seçeneği';
 $string['serviceoption_desc'] = 'Yüzleri eşleştirmek için kullanılacak servis';
 $string['sessionoverdraft'] = '{$a} oturum eksi bakiyeden kullanıldı. Bunlar bir sonraki satın alımınızdan düşülecektir.';
-$string['sessionpausednotice'] = 'Yeni denemelerin görselleri saklanır, ancak analiz edilmez.';
 $string['sessionsremaining'] = 'Kalan Oturumlar:';
 $string['sessionsremainingupdatenote'] = 'Not: Kalan oturum sayısı 12 saatte bir güncellenir, bu nedenle son kullanımınız bir gecikmeyle yansıtılabilir.';
 $string['showprofileimage'] = 'Profil Resmi';
@@ -349,8 +348,10 @@ $string['warnings'] = ' uyarı';
 $string['warningsleft'] = 'Sadece {$a} uyarınız kaldı.';
 $string['warningstudent'] = 'Test düzgün yapılandırılmamış. Lütfen site yöneticisine başvurun.';
 $string['yes'] = 'Evet';
+$string['focusimage_mark'] = 'Uyarı görseli';
 $string['yesapproveimage_label'] = 'Onaylanmış Görsel';
 $string['yesmainimage_label'] = 'Ana Görsel';
 $string['yespendingimage_label'] = 'Bekleyen görsel';
 $string['yespendingimage_note'] = 'Bekleyen görseller, kaydedildikleri anda genellikle geçici bir hizmet sorunu nedeniyle AI hizmeti tarafından analiz edilemedi. Yeniden işlenene kadar turuncu renkle vurgulanırlar.';
-$string['yeswarningimage_label'] = 'Uyarı Görseli';
+$string['yesfocusimage_label'] = 'Uyarı görseli';
+$string['yeswarningimage_label'] = 'İkaz görseli';

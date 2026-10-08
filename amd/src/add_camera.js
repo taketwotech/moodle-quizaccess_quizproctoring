@@ -5523,6 +5523,12 @@ function($, str, ModalFactory, EyeTracking) {
      * @return {Promise} Promise resolving to whether capture started
      */
     function startLocalScreenCapture() {
+        // Phones and tablets are never asked. Resolving false without opening
+        // the browser picker keeps getDisplayMedia() from running at all.
+        if (!screenShareAppliesHere()) {
+            screenSharePickerOpen = false;
+            return Promise.resolve(false);
+        }
         // The picker is a browser dialogue, so the page loses focus while it is
         // open. Split-screen watching has to know that, or choosing a screen to
         // share is itself recorded as working in another window.
@@ -5639,11 +5645,32 @@ function($, str, ModalFactory, EyeTracking) {
     }
 
     /**
+     * Screen sharing is desktop only.
+     *
+     * Phones and tablets can still start and finish the attempt. Nothing on
+     * those devices opens the share dialogue or calls getDisplayMedia().
+     *
+     * @return {boolean}
+     */
+    function screenShareAppliesHere() {
+        if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+            return false;
+        }
+        // iPadOS reports itself as a Mac. A touch screen is what separates it
+        // from a desktop, and it cannot share a screen either.
+        return !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    }
+
+    /**
      * Reveal the share prompt as a centred modal over the quiz.
      *
      * @return {void}
      */
     function showScreenShareGate() {
+        if (!screenShareAppliesHere()) {
+            screenShareRequired = false;
+            return;
+        }
         buildScreenSharePanel();
         bindScreenShareEscapeLock();
         if (!screenSharePanel) {
@@ -6852,7 +6879,9 @@ function($, str, ModalFactory, EyeTracking) {
         // once for a share that is about to be discarded, then again on the
         // attempt page. The attempt page prompt is modal and cannot be
         // dismissed, so nothing is lost by leaving the single ask to it.
-        if (Number(args.enablescreenshare) && args.securewindow !== 'securewindow') {
+        // Phones and tablets never share a screen, and Start stays available.
+        if (Number(args.enablescreenshare) && args.securewindow !== 'securewindow' &&
+                screenShareAppliesHere()) {
             screenShareRequired = true;
             syncStartButtonForScreenShare();
             openScreenShareGate = function() {
@@ -7453,7 +7482,8 @@ function($, str, ModalFactory, EyeTracking) {
                 // Live proctoring is off, so nothing else creates a stream
                 // iframe. Without this a refresh mid-attempt would leave a
                 // screen-sharing quiz with no frame to re-share from.
-                if (Number(enablescreenshare) && !isProctorlinkQuizIframe()) {
+                if (Number(enablescreenshare) && !isProctorlinkQuizIframe() &&
+                        screenShareAppliesHere()) {
                     screenShareRequired = true;
                     if (!screenShareGranted) {
                         if (document.readyState === 'complete') {

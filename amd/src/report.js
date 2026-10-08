@@ -606,6 +606,10 @@ function($, ModalFactory, Templates, str, notification) {
                                     return image.imagestatus &&
                                         image.imagestatus.toLowerCase() === 'pending';
                                 });
+                                var hasfocus = !!response.hasfocus || response.images.some(function(image) {
+                                    return image.imagestatus &&
+                                        image.imagestatus.toLowerCase() === 'focus';
+                                });
                                 var images = response.images.map(function(image) {
                                     return {
                                         url: image.img,
@@ -619,6 +623,7 @@ function($, ModalFactory, Templates, str, notification) {
                                 var data = {
                                     attemptdate: startdate,
                                     images: images,
+                                    hasfocus: hasfocus,
                                     haspending: haspending,
                                     currentPage: response.currentPage,
                                     totalPages: response.totalPages,
@@ -700,6 +705,8 @@ function($, ModalFactory, Templates, str, notification) {
                                 return 'main-image';
                             case 'warning':
                                 return 'warning-image';
+                            case 'focus':
+                                return 'focus-image';
                             case 'pending':
                                 return 'pending-image';
                             case 'notproctored':

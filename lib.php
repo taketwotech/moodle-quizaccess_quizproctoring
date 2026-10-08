@@ -456,6 +456,19 @@ function quizaccess_quizproctoring_count_alerts($settings, $userid, $quizid, $at
 }
 
 /**
+ * Whether this browser is a phone or tablet.
+ *
+ * Screen sharing is desktop only. The same pattern is used in add_camera.js,
+ * so the preflight text and the share prompt agree about the device.
+ *
+ * @return bool
+ */
+function quizaccess_quizproctoring_is_mobile_device() {
+    $ua = core_useragent::get_user_agent_string();
+    return (bool) preg_match('/Mobi|Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i', $ua);
+}
+
+/**
  * Quiz proctoring settings as they apply while an attempt runs.
  *
  * Screen sharing only uses neither the webcam nor the microphone, so everything
@@ -2059,6 +2072,16 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
             break;
         }
     }
+    $charged = quizaccess_quizproctoring_subscription_session_charge($quizid, $main, $decision);
+    if (is_array($charged)) {
+        $fields->sessionmode = $charged['sessionmode'];
+        $fields->sessioncredits = $charged['sessioncredits'];
+        if (array_key_exists('proctoringstate', $charged)) {
+            $fields->proctoringstate = $charged['proctoringstate'];
+            $fields->proctored = !empty($charged['proctored']) ? 1 : 0;
+            $fields->proctoringreason = clean_param($charged['proctoringreason'] ?? '', PARAM_ALPHANUMEXT);
+        }
+    }
     if ($main) {
         $fields->id = $main->id;
         $fields->attemptid = $attemptid;
@@ -2090,47 +2113,6 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $record->sessionmode = $fields->sessionmode;
     $record->sessioncredits = $fields->sessioncredits;
     $DB->insert_record('quizaccess_quizproctoring_ma', $record);
-}
-
-/**
- * Most recent session decision stored for a quiz.
- *
- * @param int $quizid quiz.id
- * @return stdClass|false
- */
-function quizaccess_quizproctoring_latest_session_decision($quizid) {
-    global $DB;
-
-    return $DB->get_record_sql(
-        "SELECT proctoringstate, proctoringreason
-           FROM {quizaccess_quizproctoring_ma}
-          WHERE quizid = :quizid AND deleted = 0
-            AND proctoringstate IS NOT NULL AND proctoringstate <> ''
-          ORDER BY timemodified DESC, id DESC",
-        ['quizid' => (int) $quizid],
-        IGNORE_MULTIPLE
-    );
-}
-
-/**
- * Reviewer-facing label for a paused attempt. Never shown to the student.
- *
- * @param string|null $reason credits_exhausted, credits_expired, free_allowance_used or no_plan
- * @return string
- */
-function quizaccess_quizproctoring_notproctored_label($reason) {
-    switch ((string) $reason) {
-        case 'credits_exhausted':
-            return get_string('notproctored_sessionbalance', 'quizaccess_quizproctoring');
-        case 'credits_expired':
-            return get_string('notproctored_creditsexpired', 'quizaccess_quizproctoring');
-        case 'free_allowance_used':
-            return get_string('notproctored_freeallowance', 'quizaccess_quizproctoring');
-        case 'no_plan':
-            return get_string('notproctored_noplan', 'quizaccess_quizproctoring');
-        default:
-            return get_string('notproctored', 'quizaccess_quizproctoring');
-    }
 }
 
 /**
@@ -2166,16 +2148,89 @@ function quizaccess_quizproctoring_clean_session_mode($mode) {
 }
 
 /**
- * HTML label so a paused attempt is not read as a clean one.
+ * Credits a session costs for its mode.
  *
- * @param string|null $reason Session reason from /create-session
- * @return string
+ * Same table the credit model uses: monitor 1, verify later 3, verify live 5.
+ *
+ * @param string $mode monitor, verify_later or verify_live
+ * @return int
  */
-function quizaccess_quizproctoring_notproctored_markup($reason) {
-    return html_writer::div(
-        s(quizaccess_quizproctoring_notproctored_label($reason)),
-        'alert alert-warning mt-1 mb-0 py-1 px-2'
+function quizaccess_quizproctoring_mode_credit_cost($mode) {
+    switch ($mode) {
+        case 'verify_live':
+            return 5;
+        case 'verify_later':
+            return 3;
+        default:
+            return 1;
+    }
+}
+
+/**
+ * Price a subscription session locally and take the cost off the stored balance.
+ *
+ * The dashboard leaves a subscription unmetered. This site still records the
+ * mode and reduces the balance the quiz shows, once per attempt. A preview is
+ * not charged. Running out pauses analysis for that attempt and does not
+ * block it.
+ *
+ * @param int $quizid quiz.id
+ * @param stdClass|false $existing Main proctor row, when one already exists
+ * @param array $decision Decoded /create-session body
+ * @return array|null Fields to write over the decision, or null to keep it
+ */
+function quizaccess_quizproctoring_subscription_session_charge($quizid, $existing, array $decision) {
+    global $DB;
+
+    if (strtolower((string) ($decision['planCategory'] ?? '')) !== 'subscription') {
+        return null;
+    }
+    if (!empty($decision['preview'])) {
+        return null;
+    }
+    if (!(int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits')) {
+        return null;
+    }
+
+    // A second call for this attempt must not take the cost again.
+    if ($existing && !empty($existing->sessionmode)) {
+        return [
+            'sessionmode' => $existing->sessionmode,
+            'sessioncredits' => (int) $existing->sessioncredits,
+            'proctoringstate' => $existing->proctoringstate,
+            'proctored' => $existing->proctored,
+            'proctoringreason' => $existing->proctoringreason,
+        ];
+    }
+
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid])
     );
+    $mode = quizaccess_quizproctoring_session_mode($settings);
+    $cost = quizaccess_quizproctoring_mode_credit_cost($mode);
+    $remaining = (int) get_config('quizaccess_quizproctoring', 'getplancredits');
+    if ($remaining < $cost) {
+        return [
+            'sessionmode' => $mode,
+            'sessioncredits' => 0,
+            'proctoringstate' => 'paused',
+            'proctored' => 0,
+            'proctoringreason' => 'credits_exhausted',
+        ];
+    }
+
+    $next = $remaining - $cost;
+    set_config('getplancredits', $next, 'quizaccess_quizproctoring');
+    $display = quizaccess_quizproctoring_get_plan_display();
+    if ($display) {
+        $display['remainingCredits'] = $next;
+        set_config('getplandisplay', json_encode($display), 'quizaccess_quizproctoring');
+    }
+
+    return [
+        'sessionmode' => $mode,
+        'sessioncredits' => $cost,
+    ];
 }
 
 /**
@@ -2306,6 +2361,12 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
                 s($activeplan);
         }
 
+        if ((int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits')) {
+            [$plancredits, $plantotalcredits] = quizaccess_quizproctoring_get_plan_credits($display);
+            $parts[] = '<strong>' . get_string('creditsremaining', 'quizaccess_quizproctoring') . '</strong> ' .
+                quizaccess_quizproctoring_format_balance($plancredits, $plantotalcredits);
+        }
+
         if (!empty($display['showSessionData'])) {
             $remaining = (int)($display['remainingSessions'] ?? 0);
             $total = (int)($display['totalSessions'] ?? 0);
@@ -2428,7 +2489,10 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
             unset_config('getplandisplay', 'quizaccess_quizproctoring');
         }
 
-        if ($plantype === 'credit') {
+        $subscriptioncredits = $plantype === 'subscription'
+            && isset($data['plan']['details']['credits'])
+            && is_numeric($data['plan']['details']['credits']);
+        if ($plantype === 'credit' || $subscriptioncredits) {
             $credits = isset($data['plan']['details']['credits']) ? (int)$data['plan']['details']['credits'] : 0;
             $totalcreditsbought = 0;
             if (isset($data['plan']['details']['creditHistory']) && is_array($data['plan']['details']['creditHistory'])) {
@@ -2455,6 +2519,22 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
             }
             if ($expiretimestamp !== null && $expiretimestamp > 9999999999) {
                 $expiretimestamp = (int)($expiretimestamp / 1000);
+            }
+
+            if ($subscriptioncredits) {
+                // A plan refresh must not put back credits this site already spent
+                // while the service still reports the same balance.
+                $rawcredits = (int) $data['plan']['details']['credits'];
+                $seen = get_config('quizaccess_quizproctoring', 'getplancreditsfromapi');
+                $local = get_config('quizaccess_quizproctoring', 'getplancredits');
+                if ($seen !== false && (int) $seen === $rawcredits && (int) $local < $rawcredits) {
+                    $credits = (int) $local;
+                }
+                set_config('getplancreditsfromapi', $rawcredits, 'quizaccess_quizproctoring');
+                set_config('getplansubscriptioncredits', 1, 'quizaccess_quizproctoring');
+            } else {
+                unset_config('getplansubscriptioncredits', 'quizaccess_quizproctoring');
+                unset_config('getplancreditsfromapi', 'quizaccess_quizproctoring');
             }
 
             set_config('getplancredits', $credits, 'quizaccess_quizproctoring');
@@ -2484,6 +2564,8 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
             $expiretimestamp = (int)$data['display']['expiryTimestamp'];
         }
 
+        unset_config('getplansubscriptioncredits', 'quizaccess_quizproctoring');
+        unset_config('getplancreditsfromapi', 'quizaccess_quizproctoring');
         set_config('getplancredits', 0, 'quizaccess_quizproctoring');
         set_config('getplantotalcredits', 0, 'quizaccess_quizproctoring');
 

@@ -254,9 +254,6 @@ foreach ($records as $record) {
         new moodle_url('/mod/quiz/review.php', ['attempt' => $attempt->id]),
         $attempttext
     );
-    if (($record->proctoringstate ?? '') === 'paused') {
-        $attempturl .= quizaccess_quizproctoring_notproctored_markup($record->proctoringreason ?? '');
-    }
 
     $timestart = userdate($attempt->timestart, get_string('strftimerecent', 'langconfig'));
     $finishtime = $timetaken = get_string('inprogress', 'quiz');

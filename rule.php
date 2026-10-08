@@ -169,16 +169,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 get_string('viewproctoringreport', 'quizaccess_quizproctoring'),
                 'get'
             );
-            $latestdecision = quizaccess_quizproctoring_latest_session_decision($getquiz->instance);
-            if ($latestdecision && $latestdecision->proctoringstate === 'paused') {
-                $buylink = quizaccess_quizproctoring_plan_action_link('buycredits');
-                $button .= html_writer::div(
-                    quizaccess_quizproctoring_notproctored_label($latestdecision->proctoringreason) .
-                    ' ' . get_string('sessionpausednotice', 'quizaccess_quizproctoring') .
-                    ($buylink !== '' ? ' ' . $buylink : ''),
-                    'alert alert-warning mt-2'
-                );
-            }
         }
         $isactive = get_config('quizaccess_quizproctoring', 'getuserinfo');
         if ($isactive === '0' && $isadmin) {
@@ -377,11 +367,21 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // Screen sharing only: no webcam, so no lighting notice, no profile
         // match, no identity photo and no video preview.
         $screenshareonly = !empty($proctoringdata->screenshareonly);
+        // Phones and tablets cannot share a screen. The attempt still opens,
+        // and the notice must not ask for a share that will not be requested.
+        $screenshareskipped = $screenshareonly && quizaccess_quizproctoring_is_mobile_device();
+        if ($screenshareskipped) {
+            $noticename = 'screenshareonlymobilenotice';
+        } else if ($screenshareonly) {
+            $noticename = 'screenshareonlynotice';
+        } else {
+            $noticename = 'notice';
+        }
         $element = $mform->addElement(
             'static',
             'proctoringmsg',
             '',
-            get_string($screenshareonly ? 'screenshareonlynotice' : 'notice', 'quizaccess_quizproctoring')
+            get_string($noticename, 'quizaccess_quizproctoring')
         );
         $element->setAttributes(['class' => 'proctoringmsg']);
 
@@ -447,7 +447,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             'consentcheckbox',
             '',
             get_string(
-                $screenshareonly ? 'confirmationconsentscreenshare' : 'confirmationconcent',
+                $screenshareskipped ? 'confirmationconsentmobile' :
+                    ($screenshareonly ? 'confirmationconsentscreenshare' : 'confirmationconcent'),
                 'quizaccess_quizproctoring'
             ),
             ['class' => 'consentcheckbox']

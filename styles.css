@@ -448,6 +448,10 @@ label[for="id_consentcheckbox"] {
     border: 2px solid red;
 }
 
+.focus-image img {
+    border: 2px solid #f0ad00;
+}
+
 .pending-image img {
     border: 2px solid orange;
 }
@@ -594,6 +598,10 @@ label[for="id_consentcheckbox"] {
 
 .legend-warning {
     background-color: red;
+}
+
+.legend-focus {
+    background-color: #f0ad00;
 }
 
 .legend-approved {

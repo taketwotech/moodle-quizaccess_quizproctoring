@@ -50,6 +50,7 @@ $string['verifylaterimages'] = 'Vérifier les images enregistrées de l\'examen'
 $string['clickpicture'] = 'Veuillez capturer votre photo avant de commencer l\'examen';
 $string['confirmation'] = 'Confirmation';
 $string['confirmationconcent'] = 'Je consens à la surveillance et à l\'enregistrement par webcam pendant ce quiz.';
+$string['confirmationconsentmobile'] = 'J\'accepte de poursuivre cette tentative de quiz.';
 $string['confirmationconsentscreenshare'] = 'Je consens au partage d\'écran et à la surveillance à des fins de proctorat pendant ce quiz.';
 $string['contactproctorlinksupport'] = 'Contacter le support ProctorLink';
 $string['creditbalanceupdatenote'] = 'Note : Le solde de crédit est mis à jour toutes les 12 heures, votre dernière utilisation peut donc être reflétée avec un délai.';
@@ -106,7 +107,9 @@ $string['enablescreenshare_help'] = 'Exiger que les étudiants partagent leur é
 
 Les étudiants doivent partager leur écran entier. Le partage d\'un seul onglet ou d\'une seule fenêtre est refusé et la tentative ne peut pas commencer tant que l\'écran entier n\'est pas partagé.
 
-L\'écran n\'est diffusé à personne. Pendant que l\'étudiant répond aux questions, une capture de l\'écran partagé est prise lorsqu\'il quitte l\'onglet du quiz. Aucune capture n\'est prise sur la page de résumé ni après qu\'il a quitté le quiz.';
+L\'écran n\'est diffusé à personne. Pendant que l\'étudiant répond aux questions, une capture de l\'écran partagé est prise lorsqu\'il quitte l\'onglet du quiz. Aucune capture n\'est prise sur la page de résumé ni après qu\'il a quitté le quiz.
+
+ProctorLink prend en charge le partage d\'écran uniquement sur ordinateur. Les étudiants peuvent toujours passer le quiz depuis un téléphone ou une tablette, et il ne leur est pas demandé de partager leur écran sur ces appareils.';
 $string['enablestudentvideo'] = 'Activer la vidéo de l\'utilisateur pendant le quiz';
 $string['enablestudentvideo_help'] = 'Lorsqu\'elle est activée, les utilisateurs peuvent voir leur propre vidéo pendant le quiz.';
 $string['enableteacherproctor'] = 'Surveillance en direct';
@@ -169,10 +172,6 @@ $string['notcameradetected'] = 'Aucune caméra détectée.';
 $string['notice'] = 'Remarque - Assurez-vous d\'être dans un environnement bien éclairé, avec votre visage clairement visible et sans ombres. Asseyez-vous devant un fond neutre ou dégagé sans mouvement ni distraction. Positionnez votre caméra au niveau des yeux pour capturer clairement l\'ensemble de votre visage sans obstruction.';
 $string['notmatchedprofile'] = 'Votre image de profil ne correspond pas à votre image actuelle.';
 $string['notproctored'] = 'Non surveillé';
-$string['notproctored_creditsexpired'] = 'Non surveillé : crédits expirés';
-$string['notproctored_freeallowance'] = 'Non surveillé : allocation gratuite utilisée';
-$string['notproctored_noplan'] = 'Non surveillé : aucun plan';
-$string['notproctored_sessionbalance'] = 'Non surveillé : solde de sessions épuisé';
 $string['novideo'] = 'Aucune vidéo';
 $string['objectdetected'] = 'Objets suspects détectés. {$a}';
 $string['oneminute'] = '1 minute';
@@ -256,6 +255,7 @@ $string['screensharefailed'] = 'Le partage d\'écran n\'a pas pu être démarré
 $string['screensharenotsupported'] = 'Ce navigateur ne peut pas partager votre écran. Veuillez utiliser une version de bureau de Chrome, Edge ou Firefox.';
 $string['screenshareonly'] = 'Partage d\'écran uniquement (sans webcam)';
 $string['screenshareonly_help'] = 'Les étudiants partagent leur écran entier pendant toute la tentative et la webcam n\'est pas utilisée. Aucune photo d\'identité n\'est prise et aucune image de webcam n\'est capturée. Les changements d\'onglet sont toujours enregistrés. Pendant que l\'étudiant est sur les questions du quiz, une capture de l\'écran partagé est prise lorsqu\'il quitte l\'onglet du quiz. L\'écran n\'est pas capturé sur la page de résumé ni après qu\'il a quitté le quiz.';
+$string['screenshareonlymobilenotice'] = 'Le partage d\'écran est disponible uniquement sur un ordinateur. Vous pouvez toujours passer ce quiz depuis votre téléphone ou votre tablette.';
 $string['screenshareonlynotice'] = 'Ce quiz exige que vous partagiez votre écran entier pendant toute la tentative. Votre webcam ne sera pas utilisée.';
 $string['screenshareprompt'] = 'Partagez votre écran';
 $string['screensharepromptbody'] = 'Ce quiz exige que votre écran entier soit partagé pendant toute la durée de la tentative. Choisissez Écran entier lorsque votre navigateur le demande.';
@@ -268,7 +268,6 @@ $string['selectanswer'] = 'Veuillez sélectionner une réponse';
 $string['serviceoption'] = 'Option du service de reconnaissance faciale';
 $string['serviceoption_desc'] = 'Service pour comparer les visages';
 $string['sessionoverdraft'] = '{$a} sessions utilisées à découvert. Elles seront déduites de votre prochain achat.';
-$string['sessionpausednotice'] = 'Les images des nouvelles tentatives sont enregistrées, mais ne sont pas analysées.';
 $string['sessionsremaining'] = 'Sessions restantes :';
 $string['sessionsremainingupdatenote'] = 'Note : Le nombre de sessions restantes est mis à jour toutes les 12 heures, votre dernière utilisation peut donc être reflétée avec un délai.';
 $string['showprofileimage'] = 'Image de profil';
@@ -349,8 +348,10 @@ $string['warnings'] = ' avertissements';
 $string['warningsleft'] = 'Il vous reste {$a} avertissements.';
 $string['warningstudent'] = 'Le quiz n\'est pas correctement configuré. Veuillez contacter l\'administrateur du site.';
 $string['yes'] = 'Oui';
+$string['focusimage_mark'] = 'Image d\'avertissement';
 $string['yesapproveimage_label'] = 'Image approuvée';
 $string['yesmainimage_label'] = 'Image principale';
 $string['yespendingimage_label'] = 'Image en attente';
 $string['yespendingimage_note'] = 'Les images en attente n\'ont pas pu être analysées par le service d\'IA lors de leur capture, généralement en raison d\'un problème temporaire du service. Elles sont surlignées en orange jusqu\'à leur retraitement.';
-$string['yeswarningimage_label'] = 'Image d\'avertissement';
+$string['yesfocusimage_label'] = 'Image d\'avertissement';
+$string['yeswarningimage_label'] = 'Image d\'alerte';

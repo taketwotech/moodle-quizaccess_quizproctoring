@@ -50,6 +50,7 @@ $string['verifylaterimages'] = 'Verify saved exam images';
 $string['clickpicture'] = 'Please capture your picture before starting the exam';
 $string['confirmation'] = 'Confirmation';
 $string['confirmationconcent'] = 'I consent to webcam monitoring and recording for proctoring during this quiz.';
+$string['confirmationconsentmobile'] = 'I agree to continue with this quiz attempt.';
 $string['confirmationconsentscreenshare'] = 'I consent to screen sharing and monitoring for proctoring during this quiz.';
 $string['contactproctorlinksupport'] = 'Contact ProctorLink Support';
 $string['creditbalanceupdatenote'] = 'Note: Credit balance updates every 12 hours, so your latest usage might reflect with a delay.';
@@ -106,7 +107,9 @@ $string['enablescreenshare_help'] = 'Require students to share their screen befo
 
 Students must share their entire screen. Sharing a single tab or window is rejected and the attempt cannot start until the whole screen is shared.
 
-The screen is not streamed to anyone. While the student is answering questions, a still of the shared screen is taken when they leave the quiz tab. Stills are not taken on the summary page or after they leave the quiz.';
+The screen is not streamed to anyone. While the student is answering questions, a still of the shared screen is taken when they leave the quiz tab. Stills are not taken on the summary page or after they leave the quiz.
+
+ProctorLink supports screen sharing on desktop computers only. Students can still attempt the quiz from a phone or tablet, and they are not asked to share their screen on those devices.';
 $string['enablestudentvideo'] = 'Enable user video during quiz';
 $string['enablestudentvideo_help'] = 'When enabled, users can view their own video during the quiz.';
 $string['enableteacherproctor'] = 'Live proctoring';
@@ -169,10 +172,6 @@ $string['notcameradetected'] = 'No camera detected.';
 $string['notice'] = 'Notice - Ensure you are in a well-lit environment with your face clearly visible and free from shadows. Sit in front of a plain or uncluttered background without any movement or distractions. Position your camera at eye level to capture your full face clearly, avoiding any obstructions.';
 $string['notmatchedprofile'] = 'Your profile image does not match your current image.';
 $string['notproctored'] = 'Not proctored';
-$string['notproctored_creditsexpired'] = 'Not proctored: credits expired';
-$string['notproctored_freeallowance'] = 'Not proctored: free allowance used';
-$string['notproctored_noplan'] = 'Not proctored: no plan';
-$string['notproctored_sessionbalance'] = 'Not proctored: session balance exhausted';
 $string['novideo'] = 'No Videos';
 $string['objectdetected'] = 'Suspicious objects detected. {$a}';
 $string['oneminute'] = '1 minute';
@@ -256,6 +255,7 @@ $string['screensharefailed'] = 'Screen sharing could not be started. Please try 
 $string['screensharenotsupported'] = 'This browser cannot share your screen. Please use a desktop version of Chrome, Edge or Firefox.';
 $string['screenshareonly'] = 'Screen sharing only (no webcam)';
 $string['screenshareonly_help'] = 'Students share their entire screen for the whole attempt and the webcam is not used. No identity photo is taken and no webcam images are captured. Tab switches are still recorded. While the student is on the quiz questions, a still of the shared screen is taken when they leave the quiz tab. The screen is not captured on the summary page or after they leave the quiz.';
+$string['screenshareonlymobilenotice'] = 'Screen sharing is only available on a desktop computer. You can still attempt this quiz from your phone or tablet.';
 $string['screenshareonlynotice'] = 'This quiz requires you to share your entire screen for the whole attempt. Your webcam will not be used.';
 $string['screenshareprompt'] = 'Share your screen';
 $string['screensharepromptbody'] = 'This quiz requires your entire screen to be shared for the duration of the attempt. Choose Entire Screen when your browser asks.';
@@ -268,7 +268,6 @@ $string['selectanswer'] = 'Please select an answer';
 $string['serviceoption'] = 'Facematch Service Option';
 $string['serviceoption_desc'] = 'Service to match faces';
 $string['sessionoverdraft'] = '{$a} sessions used on overdraft. These will be deducted from your next purchase.';
-$string['sessionpausednotice'] = 'Images from new attempts are stored but not analysed.';
 $string['sessionsremaining'] = 'Sessions Remaining:';
 $string['sessionsremainingupdatenote'] = 'Note: Session remaining updates every 12 hours, so your latest usage might reflect with a delay.';
 $string['showprofileimage'] = 'Profile Image';
@@ -354,8 +353,10 @@ $string['warnings'] = ' warnings';
 $string['warningsleft'] = 'You have only {$a} left.';
 $string['warningstudent'] = 'The quiz is not properly configured. Please contact site administrator.';
 $string['yes'] = 'Yes';
+$string['focusimage_mark'] = 'Warning image';
 $string['yesapproveimage_label'] = 'Approved image';
 $string['yesmainimage_label'] = 'Main image';
 $string['yespendingimage_label'] = 'Pending image';
 $string['yespendingimage_note'] = 'Pending images could not be analyzed by the AI service when they were captured, typically due to a temporary service issue. They are highlighted in orange until reprocessed.';
-$string['yeswarningimage_label'] = 'Warning image';
+$string['yesfocusimage_label'] = 'Warning image';
+$string['yeswarningimage_label'] = 'Alert image';

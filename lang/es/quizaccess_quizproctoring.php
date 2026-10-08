@@ -50,6 +50,8 @@ $string['verifylaterimages'] = 'Verificar las imágenes guardadas del examen';
 $string['clickpicture'] = 'Capture su foto antes de comenzar el examen';
 $string['confirmation'] = 'Confirmación';
 $string['confirmationconcent'] = 'Doy mi consentimiento para la supervisión y grabación con cámara web durante este cuestionario.';
+$string['confirmationconsentmobile'] = 'Acepto continuar con este intento del cuestionario.';
+$string['confirmationconsentscreenshare'] = 'Doy mi consentimiento para compartir la pantalla y la supervisión durante este cuestionario.';
 $string['contactproctorlinksupport'] = 'Contactar con el soporte de ProctorLink';
 $string['creditbalanceupdatenote'] = 'Nota: el saldo de créditos se actualiza cada 12 horas, por lo que el uso más reciente podría reflejarse con retraso.';
 $string['creditbaseplan'] = 'Basado en créditos';
@@ -100,6 +102,14 @@ $string['enableprofilematch'] = 'Habilitar coincidencia con la foto de perfil';
 $string['enableprofilematch_help'] = 'Si se habilita, los usuarios deben verificar su foto de perfil antes de comenzar el cuestionario.';
 $string['enablerecordaudio'] = 'Habilitar grabación de audio';
 $string['enablerecordaudio_help'] = 'Permitir que el sistema grabe audio durante los intentos del cuestionario con fines de supervisión.';
+$string['enablescreenshare'] = 'Habilitar compartir pantalla';
+$string['enablescreenshare_help'] = 'Exigir que los estudiantes compartan su pantalla antes de poder comenzar el intento.
+
+Los estudiantes deben compartir toda la pantalla. Compartir una sola pestaña o ventana se rechaza y el intento no puede comenzar hasta que se comparta toda la pantalla.
+
+La pantalla no se transmite a nadie. Mientras el estudiante responde las preguntas, se toma una captura de la pantalla compartida cuando sale de la pestaña del cuestionario. No se toman capturas en la página de resumen ni después de que sale del cuestionario.
+
+ProctorLink admite el uso compartido de pantalla solo en computadoras de escritorio. Los estudiantes pueden intentar el cuestionario desde un teléfono o una tableta, y en esos dispositivos no se les pide compartir la pantalla.';
 $string['enablestudentvideo'] = 'Habilitar vídeo del usuario durante el cuestionario';
 $string['enablestudentvideo_help'] = 'Si se habilita, los usuarios pueden ver su propio vídeo durante el cuestionario.';
 $string['enableteacherproctor'] = 'Supervisión en vivo';
@@ -162,10 +172,6 @@ $string['notcameradetected'] = 'No se ha detectado ninguna cámara.';
 $string['notice'] = 'Aviso: asegúrese de estar en un entorno bien iluminado, con el rostro claramente visible y sin sombras. Siéntese frente a un fondo liso o ordenado, sin movimiento ni distracciones. Coloque la cámara a la altura de los ojos para capturar el rostro completo, sin obstrucciones.';
 $string['notmatchedprofile'] = 'Su imagen de perfil no coincide con su imagen actual.';
 $string['notproctored'] = 'No supervisado';
-$string['notproctored_creditsexpired'] = 'No supervisado: créditos caducados';
-$string['notproctored_freeallowance'] = 'No supervisado: se agotó la asignación gratuita';
-$string['notproctored_noplan'] = 'No supervisado: sin plan';
-$string['notproctored_sessionbalance'] = 'No supervisado: saldo de sesiones agotado';
 $string['novideo'] = 'Sin vídeos';
 $string['objectdetected'] = 'Se han detectado objetos sospechosos. {$a}';
 $string['oneminute'] = '1 minuto';
@@ -239,6 +245,8 @@ $string['reprocessresult'] = 'Reprocesamiento completado. {$a->processed} imagen
 $string['reqproctormsg'] = 'Capture su imagen';
 $string['requiresafeexambrowser'] = 'Requerir el uso de Safe Exam Browser';
 $string['retake'] = 'Volver a hacer';
+$string['screenshareonlymobilenotice'] = 'Compartir la pantalla solo está disponible en una computadora de escritorio. Aún puede intentar este cuestionario desde su teléfono o tableta.';
+$string['screenshareonlynotice'] = 'Este cuestionario requiere que comparta toda la pantalla durante todo el intento. No se usará su cámara web.';
 $string['reviewattempts'] = 'Revisar intento';
 $string['reviewattempts_help'] = 'Revise los registros detallados del intento de este usuario, incluidas las alertas de supervisión y las actividades sospechosas.';
 $string['reviewattemptsu'] = 'Revisar las imágenes del intento de {$a}';
@@ -247,7 +255,6 @@ $string['selectanswer'] = 'Seleccione una respuesta';
 $string['serviceoption'] = 'Opción del servicio de coincidencia facial';
 $string['serviceoption_desc'] = 'Servicio para comparar rostros';
 $string['sessionoverdraft'] = '{$a} sesiones utilizadas en descubierto. Se descontarán de su próxima compra.';
-$string['sessionpausednotice'] = 'Las imágenes de los nuevos intentos se almacenan, pero no se analizan.';
 $string['sessionsremaining'] = 'Sesiones restantes:';
 $string['sessionsremainingupdatenote'] = 'Nota: las sesiones restantes se actualizan cada 12 horas, por lo que el uso más reciente podría reflejarse con retraso.';
 $string['showprofileimage'] = 'Imagen de perfil';
@@ -323,8 +330,10 @@ $string['warnings'] = ' advertencias';
 $string['warningsleft'] = 'Solo le quedan {$a}.';
 $string['warningstudent'] = 'El cuestionario no está configurado correctamente. Contacte con el administrador del sitio.';
 $string['yes'] = 'Sí';
+$string['focusimage_mark'] = 'Imagen de advertencia';
 $string['yesapproveimage_label'] = 'Imagen aprobada';
 $string['yesmainimage_label'] = 'Imagen principal';
 $string['yespendingimage_label'] = 'Imagen pendiente';
 $string['yespendingimage_note'] = 'Las imágenes pendientes no pudieron ser analizadas por el servicio de IA al capturarse, generalmente por un problema temporal del servicio. Se resaltan en naranja hasta que se vuelven a procesar.';
-$string['yeswarningimage_label'] = 'Imagen de advertencia';
+$string['yesfocusimage_label'] = 'Imagen de advertencia';
+$string['yeswarningimage_label'] = 'Imagen de alerta';
