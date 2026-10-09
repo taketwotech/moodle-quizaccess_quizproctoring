@@ -132,5 +132,50 @@
         <INDEX NAME="quizid-userid-attemptid" UNIQUE="false" FIELDS="quizid, userid, attemptid"/>
       </INDEXES>
     </TABLE>
+    <TABLE NAME="quizaccess_quizproctoring_fi" COMMENT="One row per proctoring finding: what was seen, when, how long it lasted and what it is worth">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="quizid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="attemptid" TYPE="int" LENGTH="11" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="kind" TYPE="char" LENGTH="32" NOTNULL="true" SEQUENCE="false" COMMENT="tabswitch, multifaces, facemismatch and so on"/>
+        <FIELD NAME="severity" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Points deducted, as scored at the time"/>
+        <FIELD NAME="corroborated" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="An answer-trail event lined up with this finding"/>
+        <FIELD NAME="occurrences" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Captures collapsed into this finding"/>
+        <FIELD NAME="timestart" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timeend" TYPE="int" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="Null when the finding is a moment rather than a stretch"/>
+        <FIELD NAME="detail" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="JSON: what this points at, for the report"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="attemptid-kind" UNIQUE="false" FIELDS="attemptid, kind"/>
+        <INDEX NAME="quizid-userid" UNIQUE="false" FIELDS="quizid, userid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="quizaccess_quizproctoring_sc" COMMENT="The proctor score for one attempt, with the basis it was computed from">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="quizid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="attemptid" TYPE="int" LENGTH="11" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="score" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="100" SEQUENCE="false" COMMENT="0 to 100, 100 means nothing was found"/>
+        <FIELD NAME="band" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="clean" SEQUENCE="false" COMMENT="clean, review, serious or notassessable"/>
+        <FIELD NAME="basis" TYPE="char" LENGTH="20" NOTNULL="true" DEFAULT="evidence" SEQUENCE="false" COMMENT="evidence or evidenceandquiz"/>
+        <FIELD NAME="coverage" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Percent of the attempt we actually observed"/>
+        <FIELD NAME="findings" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="summary" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="The one line a reviewer reads in the list"/>
+        <FIELD NAME="timecalculated" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="attemptid" UNIQUE="true" FIELDS="attemptid"/>
+        <INDEX NAME="quizid-score" UNIQUE="false" FIELDS="quizid, score"/>
+      </INDEXES>
+    </TABLE>
   </TABLES>
 </XMLDB>

@@ -36,6 +36,17 @@ $tasks = [
         'dayofweek' => '*',
     ],
     [
+        // Every five minutes: a reviewer opening the list minutes after an exam
+        // should find it sorted, and scoring is a few queries per attempt.
+        'classname' => 'quizaccess_quizproctoring\task\score_attempts',
+        'blocking' => 0,
+        'minute' => '*/5',
+        'hour' => '*',
+        'day' => '*',
+        'month' => '*',
+        'dayofweek' => '*',
+    ],
+    [
         'classname' => 'quizaccess_quizproctoring\task\verify_later_images',
         'blocking' => 0,
         'minute' => '*',

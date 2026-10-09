@@ -1090,5 +1090,23 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100603, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026100901) {
+        // The findings table and the score that reads from it. Separate tables
+        // rather than columns on the image rows: a finding is a stretch of an
+        // attempt, not a picture, and the score has to survive images being
+        // deleted under a retention policy.
+        foreach (['quizaccess_quizproctoring_fi', 'quizaccess_quizproctoring_sc'] as $tablename) {
+            $table = new xmldb_table($tablename);
+            if (!$dbman->table_exists($table)) {
+                $dbman->install_one_table_from_xmldb_file(
+                    __DIR__ . '/install.xml',
+                    $tablename
+                );
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026100901, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

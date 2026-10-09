@@ -70,6 +70,7 @@ if ($proctoringimageshow == 1) {
 
     $columnsconfig = [
         '{ orderable: true }',
+        '{ orderable: true }', // Proctor score.
         '{ orderable: true }',
         '{ orderable: true }',
         '{ orderable: true }',
@@ -124,7 +125,9 @@ if ($proctoringimageshow == 1) {
                 pageLength: {$reportingpagination},
                 lengthMenu: [ [10, 25, 50, 100], [10, 25, 50, 100] ],
                 columns: {$columnsjs},
-                order: [[1, 'desc']],
+                // Worst first: the score column exists so a reviewer can
+                // open a handful of rows instead of all of them.
+                order: [[1, 'asc']],
                 language: {
                     search: 'Search:',
                     lengthMenu: 'Show _MENU_ per page',
@@ -193,6 +196,8 @@ if ($proctoringimageshow == 1) {
 
     $headers = [
         get_string("attempts", "quizaccess_quizproctoring"),
+        get_string("proctorscore", "quizaccess_quizproctoring") .
+        $OUTPUT->render(new help_icon('proctorscore', 'quizaccess_quizproctoring')),
         get_string("started", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('started', 'quizaccess_quizproctoring')),
         get_string("submitted", "quizaccess_quizproctoring") .

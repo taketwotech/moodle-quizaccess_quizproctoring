@@ -2620,3 +2620,413 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
         return false;
     }
 }
+
+/**
+ * What each kind of finding costs the score, and how it reads in the report.
+ *
+ * Three severities and nothing else: minor 3, moderate 10, serious 25. A
+ * sustained face mismatch carries 45 because at 25 a lone confirmed
+ * impersonation would score 75, which reads as "worth a look" for the one
+ * finding that is never worth a look. It is a weight, not an exception: the
+ * arithmetic stays uniform.
+ *
+ * A kind absent from this map is recorded as a finding and scores nothing.
+ * Microphone alerts sit there deliberately. They fire on noise, reviewers have
+ * told us they are not useful, and a signal nobody trusts must not move a
+ * number everybody reads.
+ *
+ * @return array Kind => [severity, corroborated severity]
+ */
+function quizaccess_quizproctoring_finding_weights() {
+    return [
+        // Behaviour: cheap to observe, weak alone, strong when the answer
+        // trail agrees. These are the ones corroboration was built for.
+        'tabswitch' => [3, 25],
+        'splitscreen' => [3, 25],
+        'pagereload' => [0, 0],
+        // Environment.
+        'multifaces' => [10, 25],
+        'object' => [10, 25],
+        'lookaway' => [3, 10],
+        'eyesclosed' => [3, 10],
+        'facemask' => [3, 10],
+        // Identity.
+        'facemismatch' => [45, 45],
+        'noface' => [10, 25],
+        // The record itself: we could not see, and the attempt carried on.
+        'cameraoff' => [10, 25],
+        'screenstopped' => [10, 25],
+        // Recorded, never scored.
+        'microphoneoff' => [0, 0],
+    ];
+}
+
+/**
+ * Map the statuses stored against images onto finding kinds.
+ *
+ * Statuses describe a frame; findings describe the attempt. Several statuses
+ * collapse onto one kind on purpose: a reviewer deciding what to do does not
+ * need to know whether the camera was unplugged or blocked.
+ *
+ * @return array Status => finding kind
+ */
+function quizaccess_quizproctoring_finding_kinds() {
+    return [
+        QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED => 'tabswitch',
+        QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED => 'splitscreen',
+        QUIZACCESS_QUIZPROCTORING_PAGERELOADED => 'pagereload',
+        QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED => 'multifaces',
+        QUIZACCESS_QUIZPROCTORING_OBJECTDETECTED => 'object',
+        QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED => 'lookaway',
+        QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED => 'lookaway',
+        QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED => 'eyesclosed',
+        QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED => 'facemask',
+        QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED => 'facemismatch',
+        QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED => 'noface',
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED => 'cameraoff',
+        QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED => 'cameraoff',
+        QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED => 'screenstopped',
+        QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED => 'microphoneoff',
+    ];
+}
+
+/**
+ * How many times one kind of finding can move the score.
+ *
+ * Three tab switches are worse than one. Thirty are not ten times worse than
+ * three, and a scale that says so is one reviewers stop trusting.
+ */
+define('QUIZACCESS_QUIZPROCTORING_SCORE_KIND_CAP', 3);
+
+/**
+ * Captures of the same kind closer together than this are one finding.
+ *
+ * A candidate who looks away for two minutes produces a capture every interval
+ * for two minutes. That is one thing that happened, not eight.
+ */
+define('QUIZACCESS_QUIZPROCTORING_FINDING_GAP', 90);
+
+/**
+ * Turn an attempt's stored image rows into findings.
+ *
+ * Runs of the same status collapse into one finding carrying its start, its
+ * end and how many captures it covered, so the score no longer depends on how
+ * often the quiz happens to capture. A quiz on a 15 second interval and one on
+ * a minute produce the same finding for the same behaviour.
+ *
+ * Rewrites the attempt's findings each time, so a re-score after a model fix
+ * or a settings change cannot leave two generations of rows behind.
+ *
+ * @param stdClass $attempt Row from quiz_attempts
+ * @return array The findings written, in time order
+ */
+function quizaccess_quizproctoring_build_findings($attempt) {
+    global $DB;
+
+    $kinds = quizaccess_quizproctoring_finding_kinds();
+    $rows = $DB->get_records_select(
+        'quizaccess_quizproctoring_da',
+        'attemptid = :attemptid AND deleted = 0 AND status IS NOT NULL AND status <> :empty',
+        ['attemptid' => $attempt->id, 'empty' => ''],
+        'timecreated ASC',
+        'id, userid, quizid, attemptid, status, timecreated, userimg'
+    );
+
+    $open = [];
+    $findings = [];
+    foreach ($rows as $row) {
+        if (!isset($kinds[$row->status])) {
+            continue;
+        }
+        $kind = $kinds[$row->status];
+        $time = (int) $row->timecreated;
+
+        if (
+            isset($open[$kind]) &&
+            $time - $open[$kind]->timeend <= QUIZACCESS_QUIZPROCTORING_FINDING_GAP
+        ) {
+            $open[$kind]->timeend = $time;
+            $open[$kind]->occurrences++;
+            continue;
+        }
+
+        $finding = (object) [
+            'quizid' => (int) $row->quizid,
+            'userid' => (int) $row->userid,
+            'attemptid' => (int) $attempt->id,
+            'kind' => $kind,
+            'severity' => 0,
+            'corroborated' => 0,
+            'occurrences' => 1,
+            'timestart' => $time,
+            'timeend' => $time,
+            'detail' => null,
+            'timecreated' => time(),
+        ];
+        $open[$kind] = $finding;
+        $findings[] = $finding;
+    }
+
+    $DB->delete_records('quizaccess_quizproctoring_fi', ['attemptid' => $attempt->id]);
+    foreach ($findings as $finding) {
+        $finding->id = $DB->insert_record('quizaccess_quizproctoring_fi', $finding);
+    }
+
+    return $findings;
+}
+
+/**
+ * How much of the attempt we actually observed, as a percentage.
+ *
+ * Expected captures come from the quiz's interval and the attempt's length;
+ * what arrived comes from the stored rows. Reported beside the score and never
+ * folded into it: a clean score on a third of an attempt is not a clean
+ * attempt, and a number that mixes the two cannot be explained to the student
+ * it is used against.
+ *
+ * @param stdClass $attempt Row from quiz_attempts
+ * @param stdClass|false $settings Quiz proctoring settings
+ * @return int 0 to 100
+ */
+function quizaccess_quizproctoring_attempt_coverage($attempt, $settings) {
+    global $DB;
+
+    $finish = (int) ($attempt->timefinish ?: time());
+    $elapsed = max(0, $finish - (int) $attempt->timestart);
+    $interval = (int) ($settings->time_interval ?? 0);
+    if ($interval <= 0 || $elapsed <= 0) {
+        // Nothing to measure against. Unknown coverage is reported as full
+        // rather than as a failure: the alternative marks every attempt on a
+        // site with no interval set as not assessable.
+        return 100;
+    }
+
+    $expected = (int) floor($elapsed / $interval);
+    if ($expected <= 1) {
+        return 100;
+    }
+
+    $received = $DB->count_records_select(
+        'quizaccess_quizproctoring_da',
+        'attemptid = :attemptid AND deleted = 0 AND userimg IS NOT NULL AND userimg <> :empty',
+        ['attemptid' => $attempt->id, 'empty' => '']
+    );
+
+    return (int) max(0, min(100, round($received / $expected * 100)));
+}
+
+/**
+ * Score one attempt from its findings.
+ *
+ * 100 minus the weight of each finding, each kind counted at most three times,
+ * floored at zero. No curve and no exceptions: a model anybody can check by
+ * hand is one we can defend when a student disputes it.
+ *
+ * Corroboration is applied by whoever built the findings. This only reads the
+ * flag, so the arithmetic is the same whichever basis the site runs on.
+ *
+ * @param array $findings Findings for the attempt
+ * @return array score, deducted and the kinds that paid, heaviest first
+ */
+function quizaccess_quizproctoring_score_from_findings(array $findings) {
+    $weights = quizaccess_quizproctoring_finding_weights();
+    $counted = [];
+    $perkind = [];
+    $total = 0;
+
+    foreach ($findings as $finding) {
+        $kind = $finding->kind;
+        if (!isset($weights[$kind])) {
+            continue;
+        }
+        $counted[$kind] = ($counted[$kind] ?? 0) + 1;
+        if ($counted[$kind] > QUIZACCESS_QUIZPROCTORING_SCORE_KIND_CAP) {
+            continue;
+        }
+        $weight = empty($finding->corroborated) ? $weights[$kind][0] : $weights[$kind][1];
+        // Recorded on the finding itself, so a score can still be explained a
+        // year later when the weights in the dashboard have moved on.
+        $finding->severity = $weight;
+        if ($weight <= 0) {
+            continue;
+        }
+        $total += $weight;
+        $perkind[$kind] = ($perkind[$kind] ?? 0) + $weight;
+    }
+
+    arsort($perkind);
+
+    return [
+        'score' => (int) max(0, 100 - $total),
+        'deducted' => $total,
+        'perkind' => $perkind,
+    ];
+}
+
+/**
+ * The band a score falls in, or that we did not see enough to say.
+ *
+ * @param int $score 0 to 100
+ * @param int $coverage 0 to 100
+ * @return string clean, review, serious or notassessable
+ */
+function quizaccess_quizproctoring_score_band($score, $coverage) {
+    if ($coverage < 80) {
+        return 'notassessable';
+    }
+    if ($score >= 85) {
+        return 'clean';
+    }
+    if ($score >= 60) {
+        return 'review';
+    }
+    return 'serious';
+}
+
+/**
+ * The one line a reviewer reads in the list.
+ *
+ * Built from the two heaviest kinds, with what actually happened rather than a
+ * count of alerts: "Left the quiz 4 times, 6 minutes in total" is a decision a
+ * reviewer can make without opening anything. "7 alerts" is not.
+ *
+ * @param array $findings Findings for the attempt
+ * @param array $perkind Weight paid per kind, heaviest first
+ * @return string
+ */
+function quizaccess_quizproctoring_score_summary(array $findings, array $perkind) {
+    if (empty($perkind)) {
+        return get_string('scorenofindings', 'quizaccess_quizproctoring');
+    }
+
+    $bykind = [];
+    foreach ($findings as $finding) {
+        $bykind[$finding->kind][] = $finding;
+    }
+
+    $parts = [];
+    foreach (array_slice(array_keys($perkind), 0, 2) as $kind) {
+        $group = $bykind[$kind] ?? [];
+        $times = count($group);
+        $seconds = 0;
+        foreach ($group as $finding) {
+            $seconds += max(0, (int) $finding->timeend - (int) $finding->timestart);
+        }
+        $a = (object) [
+            'times' => $times,
+            'duration' => format_time(max(0, $seconds)),
+        ];
+        $key = $seconds > 0 ? 'scoreline_' . $kind . '_duration' : 'scoreline_' . $kind;
+        if (!get_string_manager()->string_exists($key, 'quizaccess_quizproctoring')) {
+            $key = $seconds > 0 ? 'scoreline_generic_duration' : 'scoreline_generic';
+            $a->kind = get_string('finding_' . $kind, 'quizaccess_quizproctoring');
+        }
+        $parts[] = get_string($key, 'quizaccess_quizproctoring', $a);
+    }
+
+    return implode('; ', $parts);
+}
+
+/**
+ * Build the findings for one finished attempt and store its score.
+ *
+ * Called from the scheduled task after the attempt ends, and safe to call
+ * again: findings and score are both rewritten, so a re-score after a weight
+ * change or a reprocessed image lands cleanly.
+ *
+ * @param stdClass $attempt Row from quiz_attempts
+ * @return stdClass|null The stored score row, or null when the quiz is not proctored
+ */
+function quizaccess_quizproctoring_score_attempt($attempt) {
+    global $DB;
+
+    $settings = quizaccess_quizproctoring_get_quiz_settings($attempt->quiz);
+    if (empty($settings) || empty($settings->enableproctoring)) {
+        return null;
+    }
+
+    $findings = quizaccess_quizproctoring_build_findings($attempt);
+    $result = quizaccess_quizproctoring_score_from_findings($findings);
+    $coverage = quizaccess_quizproctoring_attempt_coverage($attempt, $settings);
+
+    // The weights the scoring just applied, written back onto the rows they
+    // came from. A finding beyond the per-kind cap keeps the weight it would
+    // have carried, which is what lets a reviewer see why it cost nothing.
+    foreach ($findings as $finding) {
+        if (!empty($finding->id) && (int) $finding->severity > 0) {
+            $DB->set_field(
+                'quizaccess_quizproctoring_fi',
+                'severity',
+                (int) $finding->severity,
+                ['id' => $finding->id]
+            );
+        }
+    }
+
+    $row = (object) [
+        'quizid' => (int) $attempt->quiz,
+        'userid' => (int) $attempt->userid,
+        'attemptid' => (int) $attempt->id,
+        'score' => $result['score'],
+        'band' => quizaccess_quizproctoring_score_band($result['score'], $coverage),
+        // Only the evidence basis exists so far. The answer trail, and with it
+        // corroboration, is the next stage; the column is written now so a
+        // score stays explainable once two bases are in the field.
+        'basis' => 'evidence',
+        'coverage' => $coverage,
+        'findings' => count($findings),
+        'summary' => quizaccess_quizproctoring_score_summary($findings, $result['perkind']),
+        'timecalculated' => time(),
+    ];
+
+    $existing = $DB->get_record('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id]);
+    if ($existing) {
+        $row->id = $existing->id;
+        $DB->update_record('quizaccess_quizproctoring_sc', $row);
+    } else {
+        $row->id = $DB->insert_record('quizaccess_quizproctoring_sc', $row);
+    }
+
+    return $row;
+}
+
+/**
+ * Score every finished attempt that does not have a current score.
+ *
+ * An attempt is re-scored when its images have changed since the score was
+ * written, which is what picks up a Verify later analysis landing after the
+ * attempt finished.
+ *
+ * @param int $limit Attempts per run
+ * @return array scored and skipped counts
+ */
+function quizaccess_quizproctoring_score_pending($limit = 200) {
+    global $DB;
+
+    $sql = "SELECT qa.id, qa.quiz, qa.userid, qa.timestart, qa.timefinish, qa.state
+              FROM {quiz_attempts} qa
+              JOIN {quizaccess_quizproctoring} qp ON qp.quizid = qa.quiz
+         LEFT JOIN {quizaccess_quizproctoring_sc} sc ON sc.attemptid = qa.id
+             WHERE qa.state IN ('finished', 'abandoned')
+               AND qa.preview = 0
+               AND qp.enableproctoring = 1
+               AND (
+                    sc.id IS NULL
+                    OR sc.timecalculated < (
+                        SELECT COALESCE(MAX(da.timemodified), 0)
+                          FROM {quizaccess_quizproctoring_da} da
+                         WHERE da.attemptid = qa.id AND da.deleted = 0
+                    )
+               )
+          ORDER BY qa.timefinish ASC";
+
+    $attempts = $DB->get_records_sql($sql, [], 0, $limit);
+    $scored = 0;
+    foreach ($attempts as $attempt) {
+        if (quizaccess_quizproctoring_score_attempt($attempt)) {
+            $scored++;
+        }
+    }
+
+    return ['scored' => $scored, 'considered' => count($attempts)];
+}

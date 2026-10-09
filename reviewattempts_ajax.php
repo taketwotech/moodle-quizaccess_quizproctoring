@@ -57,6 +57,10 @@ require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $con
 $order = $_POST['order'] ?? [];
 $columns = [
     'qa.attempt',
+    // Not yet scored sorts last either way: a reviewer working down the list
+    // wants the worst attempts first, and an attempt with no score yet is not
+    // the worst, it is unknown.
+    'COALESCE(sc.score, 101)',
     'qa.timestart',
     'qa.timefinish',
     '(qa.timefinish - qa.timestart)',
@@ -89,7 +93,9 @@ if (!empty($order[0])) {
     $index = intval($order[0]['column']);
     $dir = strtoupper($order[0]['dir']);
     if (isset($columns[$index]) && in_array($dir, ['ASC', 'DESC']) && $columns[$index] !== '') {
-        $eyecheckindex = 8;
+        // Counted from the left: the score column sits at index 1, so every
+        // index after it moved one place when it was added.
+        $eyecheckindex = 9;
         if ($enableteacherproctor == 1) {
             $eyecheckindex += 2;
         }
@@ -138,10 +144,12 @@ if ($enableteacherproctor == 1) {
 $sql = "SELECT qmp.id, qmp.attemptid, qmp.user_identity, qmp.deviceinfo,
         qmp.isautosubmit, qmp.issubmitbyteacher, qmp.iseyecheck, qmp.iseyedisabledbyteacher,
         qmp.proctoringstate, qmp.proctoringreason,
-        qa.timestart, qa.timefinish, qa.attempt, qa.sumgrades
+        qa.timestart, qa.timefinish, qa.attempt, qa.sumgrades,
+        sc.score, sc.band, sc.coverage, sc.summary
         $alertselect
         FROM {quizaccess_quizproctoring_ma} qmp
         JOIN {quiz_attempts} qa ON qa.id = qmp.attemptid
+        LEFT JOIN {quizaccess_quizproctoring_sc} sc ON sc.attemptid = qa.id
         $alertjoin
         $wheresql
         ORDER BY $ordercol $orderdir";
@@ -429,7 +437,34 @@ foreach ($records as $record) {
         }
     }
 
-    $rowdata = [$attempturl, $timestart, $finishtime, $timetaken,
+    // The score column is the point of the list: a reviewer sorts by it and
+    // opens the few rows that need opening. The summary beside it is what
+    // makes that decision possible without opening anything at all.
+    if ($record->band === null) {
+        $scoredisplay = html_writer::span(
+            get_string('scorenotyet', 'quizaccess_quizproctoring'),
+            'text-muted'
+        );
+    } else {
+        $bandclasses = [
+            'clean' => 'badge badge-success',
+            'review' => 'badge badge-warning',
+            'serious' => 'badge badge-danger',
+            'notassessable' => 'badge badge-secondary',
+        ];
+        $bandclass = $bandclasses[$record->band] ?? 'badge badge-secondary';
+        $scoretext = $record->band === 'notassessable'
+            ? get_string('scoreband_notassessable', 'quizaccess_quizproctoring')
+            : (int) $record->score;
+        $scoredisplay = html_writer::span($scoretext, $bandclass, [
+            'title' => get_string('scorecoverage', 'quizaccess_quizproctoring', (int) $record->coverage),
+        ]);
+        if (!empty($record->summary)) {
+            $scoredisplay .= html_writer::div(s($record->summary), 'small text-muted mt-1');
+        }
+    }
+
+    $rowdata = [$attempturl, $scoredisplay, $timestart, $finishtime, $timetaken,
         $pimages, $pindentity];
 
     if ($enableaudio) {
