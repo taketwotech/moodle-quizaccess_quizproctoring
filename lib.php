@@ -3138,12 +3138,16 @@ function quizaccess_quizproctoring_answer_events($attempt) {
  * Mark the findings an answer lines up with.
  *
  * This is the whole idea. A tab switch on its own is a note; a tab switch where
- * the answer to a question changed within the window of coming back is a
+ * an answer already given was changed within the window of coming back is a
  * finding worth a reviewer's time. The window is measured from the end of the
  * finding, because what matters is what happened when they returned.
  *
- * An answer during the finding counts too: a question answered while another
- * face was in frame is the same kind of coincidence.
+ * Only a change counts, never a first answer. In a quiz answered steadily,
+ * something is being answered almost every minute, so matching first answers
+ * corroborates nearly every finding and the score collapses into noise: tested
+ * against an hour-long attempt it turned two innocent moments into 50 points.
+ * Going back to a question already answered is the thing that is actually
+ * unusual, and it is the sentence a reviewer can act on.
  *
  * @param array $findings Findings for the attempt
  * @param array $events Answer events from the question engine
@@ -3166,6 +3170,11 @@ function quizaccess_quizproctoring_corroborate(array $findings, array $events, $
             }
             if ($event->time > $to) {
                 break;
+            }
+            // Sequence 1 is the first answer to that question, which is just
+            // the candidate working. Sequence 2 and beyond is a revisit.
+            if ($event->sequencenumber < 2) {
+                continue;
             }
             $finding->corroborated = 1;
             $finding->detail = json_encode([
