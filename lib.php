@@ -72,6 +72,16 @@ define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED', 'screensharestopped');
 define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED', 'screensharestarted');
 define('QUIZACCESS_QUIZPROCTORING_PAGERELOADED', 'pagereloaded');
 define('QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT', 'awayscreenshot');
+// Proof that the candidate was still on the attempt page: a still of the shared
+// screen taken at an interval while the quiz is showing. Evidence of nothing
+// happening, which is exactly what a reviewer needs to trust the quiet stretches
+// between alerts.
+define('QUIZACCESS_QUIZPROCTORING_SCREENOK', 'screenok');
+// The candidate left the quiz, but the shared screen still showed the exam page.
+// Usually a second monitor, or a window that does not cover the quiz. Recorded
+// rather than dropped: "they switched and we saw the exam page" is a finding,
+// and a tab switch with no picture at all reads as a broken capture.
+define('QUIZACCESS_QUIZPROCTORING_SCREENSAME', 'screensame');
 /**
  * Statuses that describe the shared screen rather than the webcam.
  *
@@ -89,10 +99,18 @@ define('QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED,
     QUIZACCESS_QUIZPROCTORING_PAGERELOADED,
     QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+    QUIZACCESS_QUIZPROCTORING_SCREENOK,
+    QUIZACCESS_QUIZPROCTORING_SCREENSAME,
 ]);
 /** Screen statuses the client is still allowed to record. */
 define('QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+    QUIZACCESS_QUIZPROCTORING_SCREENOK,
+    QUIZACCESS_QUIZPROCTORING_SCREENSAME,
+]);
+/** Screen stills that record normality rather than a finding. */
+define('QUIZACCESS_QUIZPROCTORING_CLEAN_SCREEN_STATUSES', [
+    QUIZACCESS_QUIZPROCTORING_SCREENOK,
 ]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
 // Captured while the attempt's session is paused. Not a warning and not an

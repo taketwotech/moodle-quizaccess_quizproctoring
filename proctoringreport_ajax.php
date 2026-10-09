@@ -56,7 +56,25 @@ if (isset($_POST['search']['value'])) {
     $searchvalue = trim($_POST['search']['value']);
 }
 
-$columns = ['fullname', 'username', 'email', 'lastattempt', 'totalimages', 'warnings', 'review', 'actions'];
+$columns = ['fullname', 'username', 'email', 'lastattempt', 'totalimages',
+    'totalscreens', 'warnings', 'review', 'actions'];
+// Screen stills and webcam images live in the same table and are told apart by
+// status. Built once here so the two counting branches below cannot drift, and
+// so the warning count stops including screen evidence: an away still is not a
+// violation, and counting one as a warning is what makes a clean attempt look
+// alarming in the list.
+$screenstatuslist = "'" . implode("', '", array_map(
+    function($status) {
+        return addslashes($status);
+    },
+    QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES
+)) . "'";
+$isscreensql = "status IN ($screenstatuslist)";
+// NULL is the common case for a clean webcam image, and NULL NOT IN (...) is
+// NULL rather than true, so without the explicit test every clean image would
+// drop out of the count.
+$notscreensql = "(status IS NULL OR status NOT IN ($screenstatuslist))";
+
 $ordercolumn = 'u.firstname';
 $orderdir = 'ASC';
 $needfullcounts = false;
@@ -81,6 +99,10 @@ if (!empty($_POST['order'][0]['column']) && isset($_POST['order'][0]['dir'])) {
                 break;
             case 'totalimages':
                 $ordercolumn = 'imagetotal';
+                $needfullcounts = true;
+                break;
+            case 'totalscreens':
+                $ordercolumn = 'totalscreens';
                 $needfullcounts = true;
                 break;
             case 'warnings':
@@ -135,6 +157,7 @@ if ($needfullcounts) {
             u.email,
             mp.lastattempt,
             COALESCE(img.totalimages, 0) AS totalimages,
+            COALESCE(img.totalscreens, 0) AS totalscreens,
             COALESCE(mimg.totalmimages, 0) AS totalmimages,
             COALESCE(img.warnings, 0) AS warnings,
             (COALESCE(img.totalimages, 0) + COALESCE(mimg.totalmimages, 0)) AS imagetotal
@@ -148,9 +171,12 @@ if ($needfullcounts) {
         LEFT JOIN (
             SELECT userid,
                 SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
+                    AND $notscreensql
                     THEN 1 ELSE 0 END) AS totalimages,
+                SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
+                    THEN 1 ELSE 0 END) AS totalscreens,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
-                    AND status <> 'notproctored'
+                    AND status <> 'notproctored' AND $notscreensql
                     THEN 1 ELSE 0 END) AS warnings
             FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizidimg AND deleted = 0
@@ -196,9 +222,12 @@ if ($needfullcounts) {
         $imgcounts = $DB->get_records_sql("
             SELECT userid,
                 SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
+                    AND $notscreensql
                     THEN 1 ELSE 0 END) AS totalimages,
+                SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
+                    THEN 1 ELSE 0 END) AS totalscreens,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
-                    AND status <> 'notproctored'
+                    AND status <> 'notproctored' AND $notscreensql
                     THEN 1 ELSE 0 END) AS warnings
             FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizid AND deleted = 0 AND userid $insql
@@ -216,6 +245,7 @@ if ($needfullcounts) {
 
         foreach ($records as $userid => $record) {
             $record->totalimages = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->totalimages : 0;
+            $record->totalscreens = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->totalscreens : 0;
             $record->warnings = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->warnings : 0;
             $record->totalmimages = isset($mimgcounts[$userid]) ? (int) $mimgcounts[$userid]->totalmimages : 0;
         }
@@ -266,6 +296,7 @@ foreach ($records as $r) {
         'email' => $r->email,
         'lastattempt' => $lastattempt,
         'totalimages' => (int) $r->totalimages + (int) $r->totalmimages,
+        'totalscreens' => (int) ($r->totalscreens ?? 0),
         'warnings' => (int) $r->warnings,
     ];
 

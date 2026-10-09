@@ -6039,7 +6039,7 @@ function($, str, ModalFactory, EyeTracking) {
     /** Downscale away stills: a window title stays readable at 1280 wide. */
     var AWAY_CAPTURE_WIDTH = 1280;
     /** Grace before the first away still, so the window switch has landed. */
-    var AWAY_FIRST_CAPTURE_DELAY = 2000;
+    var AWAY_FIRST_CAPTURE_DELAY = 700;
     /**
      * How alike a still may be to the exam page before it is thrown away.
      *
@@ -6050,6 +6050,14 @@ function($, str, ModalFactory, EyeTracking) {
     var AWAY_BASELINE_MATCH = 0.08;
     /** How often the exam-page reference is refreshed while the tab is visible. */
     var AWAY_BASELINE_REFRESH = 20000;
+    /**
+     * How often a still of the shared screen is kept while the quiz is showing,
+     * in ms. Set from the site setting; zero turns it off.
+     */
+    var SCREEN_OK_INTERVAL = 0;
+    var lastScreenOkAt = 0;
+    /** The attempt these stills belong to, set when capture starts. */
+    var screenOkContext = {cmid: null, attemptid: null, mainimage: false};
 
     var awayCaptureTimer = null;
     var awayCaptureSession = null;
@@ -6068,6 +6076,40 @@ function($, str, ModalFactory, EyeTracking) {
      *
      * @return {void}
      */
+    /**
+     * Keep one still of the shared screen at the configured interval.
+     *
+     * Green evidence: it records that the exam page was showing, which is what
+     * a reviewer needs to believe the stretches between alerts. Off entirely
+     * when the site sets the interval to zero.
+     *
+     * @param {string} img Data URL of the still already taken for the baseline
+     * @return {void}
+     */
+    function maybeStoreScreenOk(img) {
+        if (!img || !SCREEN_OK_INTERVAL || !screenStillCaptureAllowed()) {
+            return;
+        }
+        var now = Date.now();
+        if (lastScreenOkAt && now - lastScreenOkAt < SCREEN_OK_INTERVAL) {
+            return;
+        }
+        lastScreenOkAt = now;
+        recordScreenEvent(
+            'screenok',
+            screenOkContext.cmid,
+            screenOkContext.attemptid,
+            screenOkContext.mainimage,
+            img
+        );
+    }
+
+    /**
+     * Keep the exam-page fingerprint fresh while the quiz is showing, and keep
+     * the periodic still that goes with it.
+     *
+     * @return {void}
+     */
     function startVisibleBaselineCapture() {
         if (baselineTimer) {
             return;
@@ -6078,12 +6120,21 @@ function($, str, ModalFactory, EyeTracking) {
                 return;
             }
             requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
-                .then(hashScreenStill)
-                .then(function(hash) {
-                    // Only trust a reference taken while still on the exam page.
-                    if (hash && document.visibilityState === 'visible') {
-                        visibleScreenHash = hash;
-                    }
+                .then(function(img) {
+                    return hashScreenStill(img).then(function(hash) {
+                        // Only trust a reference taken while still on the exam
+                        // page.
+                        if (hash && document.visibilityState === 'visible') {
+                            visibleScreenHash = hash;
+                        }
+                        // The same still, kept at a slower interval, is the
+                        // evidence that the quiz was on screen between alerts.
+                        // Taken from this capture rather than its own: the
+                        // screen is already being grabbed for the fingerprint,
+                        // and a second grab would double what the hidden iframe
+                        // is asked to do.
+                        maybeStoreScreenOk(img);
+                    });
                 })
                 .catch(function() {});
         };
@@ -6216,10 +6267,13 @@ function($, str, ModalFactory, EyeTracking) {
         // evidence it exists to protect.
         session.baseline = visibleScreenHash;
 
-        // Let the switch actually finish before looking. Firing the instant
-        // visibilitychange arrives catches the screen mid-transition, with the
-        // exam page still painted, which is the last thing the report should
-        // hold: it reads as though the candidate never left.
+        // Let the switch land before looking, but barely. Firing the instant
+        // visibilitychange arrives catches the screen mid-transition with the
+        // exam page still painted; waiting two seconds, as this used to, meant
+        // a candidate who glanced at another window and came straight back left
+        // a tab-switch row with no picture beside it. The baseline comparison
+        // below is what protects against a mid-transition frame, so the wait
+        // only has to cover the compositor, not the candidate.
         awayCaptureTimer = window.setTimeout(function() {
             awayCaptureTimer = null;
             if (awayCaptureSession !== session ||
@@ -6247,11 +6301,27 @@ function($, str, ModalFactory, EyeTracking) {
                     return null;
                 }
                 return hashScreenStill(img).then(function(hash) {
-                    // Still showing the exam page. That happens when the switch
-                    // has not landed yet, or when whatever they opened does not
-                    // cover the quiz. Either way it is not evidence, so drop it
-                    // and let the next tick try again.
+                    // Still showing the exam page: the switch has not landed
+                    // yet, or whatever they opened does not cover the quiz, or
+                    // they are working on a second monitor. The first one is
+                    // kept, because a tab switch with no picture reads as a
+                    // broken capture and because an unchanged screen is itself
+                    // worth seeing. The rest are dropped, so an absence spent
+                    // on another monitor does not fill the report.
                     if (matchesAwayBaseline(hash, session.baseline)) {
+                        if (!session.sameStored) {
+                            session.sameStored = true;
+                            if (!pendingSwitchStill) {
+                                pendingSwitchStill = img;
+                            }
+                            recordScreenEvent(
+                                'screensame',
+                                session.cmid,
+                                session.attemptid,
+                                session.mainimage,
+                                img
+                            );
+                        }
                         return null;
                     }
                     return img;
@@ -7383,8 +7453,11 @@ function($, str, ModalFactory, EyeTracking) {
         enablestudentvideo = 1, enablerecordaudio = 0, enableobjectdetect = 1, setinterval = 300,
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
         storeallimages = 0, enablescreenshare = 0, screenshareonly = 0,
-        warnontabswitch = 1, warnonfacetrack = 1) {
+        warnontabswitch = 1, warnonfacetrack = 1, screenokinterval = 0) {
         screenShareOnly = Boolean(Number(screenshareonly));
+        // Seconds from the site setting, held in ms because every other timer
+        // here is in ms. Zero means the site does not keep these stills.
+        SCREEN_OK_INTERVAL = Math.max(0, Number(screenokinterval) || 0) * 1000;
         // The server decides the auto-submit; these only keep the countdown the
         // student sees honest about which alerts are actually being counted.
         proctorlinkWarningCounts.tabswitch = Boolean(Number(warnontabswitch));
@@ -8649,6 +8722,9 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
         tabSwitchListenerBound = true;
+        // The periodic stills belong to this attempt. Captured here because the
+        // baseline timer that produces them has no attempt of its own.
+        screenOkContext = {cmid: cmid, attemptid: attemptid, mainimage: mainimage};
         bindSplitScreenWatch(cmid, attemptid, mainimage);
         document.addEventListener('visibilitychange', function() {
             if (typeof onVisibility === 'function') {

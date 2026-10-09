@@ -544,13 +544,14 @@ function($, ModalFactory, Templates, str, notification) {
                     modal.getBody().prepend(checkboxContainer);
                     return modal;
                 }).then(function(modal) {
+                    var allowReprocess = false;
+
                     /**
                      * Show or hide modal image controls.
                      *
                      * @param {int} pendingcount Pending image count for the quiz
+                     * @return {void}
                      */
-                    var allowReprocess = false;
-
                     function updateImageControls(pendingcount) {
                         var container = modal.getBody().find('.checkbox-container');
                         var reprocessButton = container.find('.reprocessimages-modal');

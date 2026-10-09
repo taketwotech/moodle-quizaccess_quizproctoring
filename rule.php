@@ -335,6 +335,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 (int) ($proctoringdata->warn_on_tabswitch ?? 1),
                 quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_live'
                     ? (int) ($proctoringdata->warn_on_facetrack ?? 1) : 0,
+                (int) get_config('quizaccess_quizproctoring', 'screenok_interval'),
             ]
         );
         $PAGE->requires->strings_for_js(

@@ -71,6 +71,23 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
+    // How often a still of the shared screen is kept while the candidate is on
+    // the attempt page. These are the green rows in the report: they are what
+    // lets a reviewer see that the quiz was on screen the whole time, rather
+    // than inferring it from the absence of alerts.
+    $settings->add(new admin_setting_configselect(
+        'quizaccess_quizproctoring/screenok_interval',
+        get_string('screenokinterval', 'quizaccess_quizproctoring'),
+        get_string('screenokinterval_help', 'quizaccess_quizproctoring'),
+        300,
+        [
+            0 => get_string('screenokoff', 'quizaccess_quizproctoring'),
+            120 => get_string('twominutes', 'quizaccess_quizproctoring'),
+            300 => get_string('fiveminutes', 'quizaccess_quizproctoring'),
+            600 => get_string('tenminutes', 'quizaccess_quizproctoring'),
+        ]
+    ));
+
     // Reporting page pagination (default records per page).
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/reporting_pagination',

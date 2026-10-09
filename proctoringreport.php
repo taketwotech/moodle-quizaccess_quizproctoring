@@ -115,6 +115,7 @@ $PAGE->requires->js_init_code("
                 { data: 'email', orderable: true },
                 { data: 'lastattempt', orderable: true },
                 { data: 'totalimages', orderable: true },
+                { data: 'totalscreens', orderable: true },
                 { data: 'warnings', orderable: true }" .
                 ($proctoringimageshow == 1 ? ",
                 { data: 'review', orderable: false }" : "") . ",
@@ -330,6 +331,8 @@ $headers = [
     get_string("attemptslast", "quizaccess_quizproctoring"),
     get_string("usersimages", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('usersimages', 'quizaccess_quizproctoring')),
+    get_string("usersscreens", "quizaccess_quizproctoring") .
+        $OUTPUT->render(new help_icon('usersscreens', 'quizaccess_quizproctoring')),
     get_string("usersimageswarning", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('usersimageswarning', 'quizaccess_quizproctoring')),
     get_string("actions", "quizaccess_quizproctoring") .
