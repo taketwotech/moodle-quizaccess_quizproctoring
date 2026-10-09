@@ -71,6 +71,19 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
+    // What the proctor score is allowed to read. Called a basis, never a mode:
+    // mode already means Monitor, Verify later or Verify live.
+    $settings->add(new admin_setting_configselect(
+        'quizaccess_quizproctoring/score_basis',
+        get_string('scorebasis', 'quizaccess_quizproctoring'),
+        get_string('scorebasis_help', 'quizaccess_quizproctoring'),
+        'evidenceandquiz',
+        [
+            'evidenceandquiz' => get_string('scorebasis_evidenceandquiz', 'quizaccess_quizproctoring'),
+            'evidence' => get_string('scorebasis_evidence', 'quizaccess_quizproctoring'),
+        ]
+    ));
+
     // How often a still of the shared screen is kept while the candidate is on
     // the attempt page. These are the green rows in the report: they are what
     // lets a reviewer see that the quiz was on screen the whole time, rather

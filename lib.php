@@ -2658,6 +2658,10 @@ function quizaccess_quizproctoring_finding_weights() {
         'screenstopped' => [10, 25],
         // Recorded, never scored.
         'microphoneoff' => [0, 0],
+        // From the quiz trail. Worth nothing alone by design: each becomes a
+        // finding only when the trail supplies its own second signal.
+        'answerburst' => [0, 10],
+        'ipchange' => [0, 25],
     ];
 }
 
@@ -2924,6 +2928,16 @@ function quizaccess_quizproctoring_score_summary(array $findings, array $perkind
         $parts[] = get_string($key, 'quizaccess_quizproctoring', $a);
     }
 
+    // Say when the answer trail agreed. It is the difference between "they
+    // left the quiz" and "they left the quiz and came back to change an
+    // answer", and it is the reason the score is what it is.
+    foreach ($findings as $finding) {
+        if (!empty($finding->corroborated) && $finding->kind !== 'answerburst' && $finding->kind !== 'ipchange') {
+            $parts[] = get_string('scorecorroborated', 'quizaccess_quizproctoring');
+            break;
+        }
+    }
+
     return implode('; ', $parts);
 }
 
@@ -2946,6 +2960,25 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
     }
 
     $findings = quizaccess_quizproctoring_build_findings($attempt);
+
+    // The half of the attempt no camera can see. Read only when the site has
+    // asked for it: an institution whose rules keep assessment data out of
+    // proctoring gets the evidence basis and nothing from the question engine.
+    $basis = quizaccess_quizproctoring_score_basis();
+    if ($basis === 'evidenceandquiz') {
+        $events = quizaccess_quizproctoring_answer_events($attempt);
+        quizaccess_quizproctoring_corroborate($findings, $events);
+        foreach ($findings as $finding) {
+            if (!empty($finding->id)) {
+                $DB->update_record('quizaccess_quizproctoring_fi', $finding);
+            }
+        }
+        foreach (quizaccess_quizproctoring_trail_findings($attempt, $events) as $finding) {
+            $finding->id = $DB->insert_record('quizaccess_quizproctoring_fi', $finding);
+            $findings[] = $finding;
+        }
+    }
+
     $result = quizaccess_quizproctoring_score_from_findings($findings);
     $coverage = quizaccess_quizproctoring_attempt_coverage($attempt, $settings);
 
@@ -2969,10 +3002,9 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
         'attemptid' => (int) $attempt->id,
         'score' => $result['score'],
         'band' => quizaccess_quizproctoring_score_band($result['score'], $coverage),
-        // Only the evidence basis exists so far. The answer trail, and with it
-        // corroboration, is the next stage; the column is written now so a
-        // score stays explainable once two bases are in the field.
-        'basis' => 'evidence',
+        // Recorded on the score, because a 78 from evidence alone and a 78
+        // with the answer trail behind it are not the same claim.
+        'basis' => $basis,
         'coverage' => $coverage,
         'findings' => count($findings),
         'summary' => quizaccess_quizproctoring_score_summary($findings, $result['perkind']),
@@ -3003,8 +3035,12 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
 function quizaccess_quizproctoring_score_pending($limit = 200) {
     global $DB;
 
-    $sql = "SELECT qa.id, qa.quiz, qa.userid, qa.timestart, qa.timefinish, qa.state
+    // uniqueid reaches the question engine, course reaches the log store.
+    // Both are needed only for the quiz basis, and both are cheap to carry.
+    $sql = "SELECT qa.id, qa.quiz, qa.userid, qa.timestart, qa.timefinish, qa.state,
+                   qa.uniqueid, q.course AS courseid
               FROM {quiz_attempts} qa
+              JOIN {quiz} q ON q.id = qa.quiz
               JOIN {quizaccess_quizproctoring} qp ON qp.quizid = qa.quiz
          LEFT JOIN {quizaccess_quizproctoring_sc} sc ON sc.attemptid = qa.id
              WHERE qa.state IN ('finished', 'abandoned')
@@ -3029,4 +3065,234 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
     }
 
     return ['scored' => $scored, 'considered' => count($attempts)];
+}
+
+/**
+ * What the score is allowed to read: evidence alone, or evidence and the quiz.
+ *
+ * Deliberately called a basis and never a mode. Mode already means Monitor,
+ * Verify later or Verify live, and a setting that reuses the word would be
+ * misread by everyone who has to maintain this.
+ *
+ * @return string evidence or evidenceandquiz
+ */
+function quizaccess_quizproctoring_score_basis() {
+    $basis = get_config('quizaccess_quizproctoring', 'score_basis');
+    return $basis === 'evidence' ? 'evidence' : 'evidenceandquiz';
+}
+
+/** A proctoring signal and an answer this far apart are treated as one finding. */
+define('QUIZACCESS_QUIZPROCTORING_CORROBORATION_WINDOW', 60);
+
+/** Answers inside this stretch, after silence, are a burst. */
+define('QUIZACCESS_QUIZPROCTORING_BURST_WINDOW', 120);
+
+/** How many answers in that stretch make it a burst. */
+define('QUIZACCESS_QUIZPROCTORING_BURST_COUNT', 5);
+
+/** Silence this long before a burst is what makes the burst worth noting. */
+define('QUIZACCESS_QUIZPROCTORING_BURST_SILENCE', 300);
+
+/**
+ * Every moment the candidate's answers changed, in time order.
+ *
+ * Read from Moodle's own question engine: one step per state change, with the
+ * slot it belongs to. This is the half of the attempt no camera can see, and
+ * no tool sitting outside the quiz can read it.
+ *
+ * Step zero is the question being opened rather than answered, so it is left
+ * out: counting it would make every attempt look like it answered everything
+ * in the first second.
+ *
+ * @param stdClass $attempt Row from quiz_attempts, including uniqueid
+ * @return array time, slot and sequencenumber per answer, oldest first
+ */
+function quizaccess_quizproctoring_answer_events($attempt) {
+    global $DB;
+
+    if (empty($attempt->uniqueid)) {
+        return [];
+    }
+
+    $sql = "SELECT qas.id, qas.timecreated, qas.sequencenumber, qas.state, qas.userid, qna.slot
+              FROM {question_attempts} qna
+              JOIN {question_attempt_steps} qas ON qas.questionattemptid = qna.id
+             WHERE qna.questionusageid = :usageid
+               AND qas.sequencenumber > 0
+          ORDER BY qas.timecreated ASC, qas.id ASC";
+
+    $events = [];
+    foreach ($DB->get_records_sql($sql, ['usageid' => $attempt->uniqueid]) as $step) {
+        $events[] = (object) [
+            'time' => (int) $step->timecreated,
+            'slot' => (int) $step->slot,
+            'sequencenumber' => (int) $step->sequencenumber,
+            'userid' => (int) $step->userid,
+        ];
+    }
+
+    return $events;
+}
+
+/**
+ * Mark the findings an answer lines up with.
+ *
+ * This is the whole idea. A tab switch on its own is a note; a tab switch where
+ * the answer to a question changed within the window of coming back is a
+ * finding worth a reviewer's time. The window is measured from the end of the
+ * finding, because what matters is what happened when they returned.
+ *
+ * An answer during the finding counts too: a question answered while another
+ * face was in frame is the same kind of coincidence.
+ *
+ * @param array $findings Findings for the attempt
+ * @param array $events Answer events from the question engine
+ * @param int $window Seconds
+ * @return int How many findings were corroborated
+ */
+function quizaccess_quizproctoring_corroborate(array $findings, array $events, $window = null) {
+    if (empty($events)) {
+        return 0;
+    }
+    $window = $window ?? QUIZACCESS_QUIZPROCTORING_CORROBORATION_WINDOW;
+
+    $matched = 0;
+    foreach ($findings as $finding) {
+        $from = (int) $finding->timestart;
+        $to = (int) ($finding->timeend ?: $finding->timestart) + $window;
+        foreach ($events as $event) {
+            if ($event->time < $from) {
+                continue;
+            }
+            if ($event->time > $to) {
+                break;
+            }
+            $finding->corroborated = 1;
+            $finding->detail = json_encode([
+                'answeredslot' => $event->slot,
+                'answeredat' => $event->time,
+                'afterseconds' => max(0, $event->time - (int) ($finding->timeend ?: $finding->timestart)),
+            ]);
+            $matched++;
+            break;
+        }
+    }
+
+    return $matched;
+}
+
+/**
+ * Findings that come from the quiz trail rather than from anything we captured.
+ *
+ * Both are deliberately worth nothing on their own, and both are marked
+ * corroborated when the trail itself supplies the second signal: a burst that
+ * follows real silence, an address change that the attempt then carried on
+ * from. Neither is evidence of anything by itself, and scoring them as though
+ * they were is how a proctoring tool earns its reputation for crying wolf.
+ *
+ * @param stdClass $attempt Row from quiz_attempts
+ * @param array $events Answer events from the question engine
+ * @return array Findings, ready to store
+ */
+function quizaccess_quizproctoring_trail_findings($attempt, array $events) {
+    global $DB;
+
+    $findings = [];
+    $now = time();
+    $base = [
+        'quizid' => (int) $attempt->quiz,
+        'userid' => (int) $attempt->userid,
+        'attemptid' => (int) $attempt->id,
+        'severity' => 0,
+        'occurrences' => 1,
+        'timecreated' => $now,
+    ];
+
+    // A burst of answers after a stretch of silence. One per attempt: the
+    // pattern is either there or it is not, and a second burst tells a
+    // reviewer nothing the first one did not.
+    $count = count($events);
+    for ($i = 0; $i < $count; $i++) {
+        $silence = $i === 0
+            ? $events[$i]->time - (int) $attempt->timestart
+            : $events[$i]->time - $events[$i - 1]->time;
+        if ($silence < QUIZACCESS_QUIZPROCTORING_BURST_SILENCE) {
+            continue;
+        }
+        // Distinct questions, not steps. Someone typing an essay produces a
+        // step every few seconds on one question, and counting those would
+        // make ordinary writing look like a burst. Several different questions
+        // answered in a minute after a long silence is the shape worth noting.
+        $slots = [];
+        for ($j = $i; $j < $count; $j++) {
+            if ($events[$j]->time - $events[$i]->time > QUIZACCESS_QUIZPROCTORING_BURST_WINDOW) {
+                break;
+            }
+            $slots[$events[$j]->slot] = true;
+        }
+        $burst = count($slots);
+        if ($burst >= QUIZACCESS_QUIZPROCTORING_BURST_COUNT) {
+            $findings[] = (object) array_merge($base, [
+                'kind' => 'answerburst',
+                'corroborated' => 1,
+                'timestart' => $events[$i]->time,
+                'timeend' => $events[min($j - 1, $count - 1)]->time,
+                'detail' => json_encode([
+                    'questions' => $burst,
+                    'silencebefore' => $silence,
+                ]),
+            ]);
+            break;
+        }
+    }
+
+    // The attempt moved between addresses. Read from Moodle's own log, and
+    // only when that log is installed: a site on a different log store is not
+    // a site with a finding, it is a site we cannot see this on.
+    if ($DB->get_manager()->table_exists('logstore_standard_log')) {
+        $finish = (int) ($attempt->timefinish ?: $now);
+        $addresses = $DB->get_records_sql(
+            "SELECT ip, MIN(timecreated) AS firstseen
+               FROM {logstore_standard_log}
+              WHERE userid = :userid
+                AND courseid = :courseid
+                AND timecreated BETWEEN :timestart AND :timefinish
+                AND ip IS NOT NULL AND ip <> :empty
+           GROUP BY ip
+           ORDER BY firstseen ASC",
+            [
+                'userid' => (int) $attempt->userid,
+                'courseid' => (int) ($attempt->courseid ?? 0),
+                'timestart' => (int) $attempt->timestart,
+                'timefinish' => $finish,
+                'empty' => '',
+            ]
+        );
+
+        if (count($addresses) > 1) {
+            $addresses = array_values($addresses);
+            $changedat = (int) $addresses[1]->firstseen;
+            // Corroborated when answers kept arriving after the address
+            // changed. An address that changes as the candidate submits and
+            // closes the laptop is a network hiccup, not a finding.
+            $answeredafter = 0;
+            foreach ($events as $event) {
+                if ($event->time >= $changedat) {
+                    $answeredafter++;
+                }
+            }
+            $findings[] = (object) array_merge($base, [
+                'kind' => 'ipchange',
+                'corroborated' => $answeredafter > 0 ? 1 : 0,
+                'timestart' => $changedat,
+                'timeend' => $changedat,
+                'detail' => json_encode([
+                    'addresses' => count($addresses),
+                    'answeredafter' => $answeredafter,
+                ]),
+            ]);
+        }
+    }
+
+    return $findings;
 }

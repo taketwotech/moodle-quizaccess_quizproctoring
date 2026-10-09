@@ -253,9 +253,25 @@ $string['rightmovedetected'] = 'Looking right for more than 2 seconds. {$a}';
 $string['screensharebutton'] = 'Share my screen';
 $string['screensharefailed'] = 'Screen sharing could not be started. Please try again.';
 $string['screensharenotsupported'] = 'This browser cannot share your screen. Please use a desktop version of Chrome, Edge or Firefox.';
+$string['scorebasis'] = 'What the proctor score reads';
+$string['scorebasis_help'] = 'Evidence and quiz activity reads the question engine as well as the
+ camera and screen, so a proctoring signal and an answer that line up within a minute become one
+ stronger finding. Evidence only scores what was captured and never reads the quiz, for
+ institutions whose rules keep assessment data out of proctoring.';
+$string['scorebasis_evidence'] = 'Evidence only';
+$string['scorebasis_evidenceandquiz'] = 'Evidence and quiz activity';
+$string['scoreline_answerburst'] = '{$a->times} question(s) answered in a burst after a quiet stretch';
+$string['scoreline_answerburst_duration'] = 'A burst of answers over {$a->duration}, after a quiet stretch';
+$string['scoreline_ipchange'] = 'The attempt continued from a different network address';
+$string['finding_answerburst'] = 'Burst of answers after silence';
+$string['finding_ipchange'] = 'Network address changed mid-attempt';
+$string['scorecorroborated'] = 'An answer changed within a minute';
 $string['scoreattempts'] = 'Build proctor scores for finished attempts';
 $string['proctorscore'] = 'Proctor score';
-$string['proctorscore_help'] = 'A score out of 100 built from what was observed during the attempt, where 100 means nothing was found. It ranks attempts for human review and is not a finding of misconduct. Coverage shows how much of the attempt we actually saw: a score from thin coverage is marked as not assessable.';
+$string['proctorscore_help'] = 'A score out of 100 built from what was observed during the
+ attempt, where 100 means nothing was found. It ranks attempts for human review and is not a
+ finding of misconduct. Coverage shows how much of the attempt we actually saw: a score from thin
+ coverage is marked as not assessable.';
 $string['scoreband_clean'] = 'Clean';
 $string['scoreband_review'] = 'Review';
 $string['scoreband_serious'] = 'Serious';
@@ -295,7 +311,9 @@ $string['finding_cameraoff'] = 'Camera off or blocked';
 $string['finding_screenstopped'] = 'Screen sharing stopped';
 $string['finding_microphoneoff'] = 'Microphone off';
 $string['screenokinterval'] = 'Keep a screen capture every';
-$string['screenokinterval_help'] = 'While the candidate is on the attempt page, keep a still of the shared screen at this interval. These appear in the report as normal captures and are what shows a reviewer that the quiz stayed on screen. Only applies when screen sharing is on.';
+$string['screenokinterval_help'] = 'While the candidate is on the attempt page, keep a still of
+ the shared screen at this interval. These appear in the report as normal captures and are what
+ shows a reviewer that the quiz stayed on screen. Only applies when screen sharing is on.';
 $string['screenokoff'] = 'Do not keep them';
 $string['screenok_label'] = 'On the attempt page';
 $string['screensame_label'] = 'Left the quiz, screen unchanged';
@@ -357,7 +375,9 @@ $string['userreport_studentname'] = 'Student name';
 $string['userreport_title'] = 'Student Facial Analysis For {$a}';
 $string['users'] = 'Total Users';
 $string['usersscreens'] = 'Screen captures';
-$string['usersscreens_help'] = 'Stills of the shared screen for this user: the periodic captures taken while the quiz was on screen, and any taken while they were away from it. Counted separately from webcam images because they answer a different question.';
+$string['usersscreens_help'] = 'Stills of the shared screen for this user: the periodic captures
+ taken while the quiz was on screen, and any taken while they were away from it. Counted
+ separately from webcam images because they answer a different question.';
 $string['usersimages'] = 'User\'s Images';
 $string['usersimages_help'] = 'View thumbnails of all images captured during the proctoring session for this user.';
 $string['usersimageswarning'] = 'Warnings';
