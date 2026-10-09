@@ -1108,5 +1108,33 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100901, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026100903) {
+        // Findings now come from two places: what the browser saw during the
+        // attempt, and what ProctorLink found when it analysed the frames
+        // afterwards. Rebuilding the local ones must not wipe the remote ones,
+        // so each row says where it came from.
+        $table = new xmldb_table('quizaccess_quizproctoring_fi');
+        $field = new xmldb_field(
+            'source',
+            XMLDB_TYPE_CHAR,
+            '10',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            'local',
+            'kind'
+        );
+        if ($dbman->table_exists($table) && !$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        $index = new xmldb_index('attemptid-source', XMLDB_INDEX_NOTUNIQUE, ['attemptid', 'source']);
+        if ($dbman->table_exists($table) && !$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+
+        upgrade_plugin_savepoint(true, 2026100903, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

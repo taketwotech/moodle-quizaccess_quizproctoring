@@ -62,9 +62,17 @@ class api {
     const URL_PLAN_DETAILS = 'https://app-dev.proctorlink.com/plan-details';
     const URL_CREATE_SESSION = 'https://app-dev.proctorlink.com/create-session';
     const URL_END_SESSION = 'https://app-dev.proctorlink.com/end-session';
+    const URL_MOODLE_ATTEMPTS = 'https://app-dev.proctorlink.com/api/v1/dashboard/moodle/attempts';
 
     /** Seconds to wait for a session call. Observers run inside the student request. */
     const SESSION_TIMEOUT = 4;
+
+    /**
+     * Seconds to wait for the attempt feed. Longer than a session call because
+     * it runs from cron with nobody waiting, and a site catching up after an
+     * outage asks for a page of attempts rather than one row.
+     */
+    const FEED_TIMEOUT = 20;
 
     /**
      * Initialize Facematch Endpoint
@@ -414,6 +422,59 @@ class api {
         $info = $curl->get_info();
         $httpcode = (int) ($info['http_code'] ?? 0);
         if ($httpcode !== 200) {
+            return null;
+        }
+        $decoded = json_decode($response, true);
+        return is_array($decoded) ? $decoded : null;
+    }
+
+
+    /**
+     * Attempts ProctorLink has finished analysing since the last call.
+     *
+     * One request serves the whole site. Polling per attempt would make a
+     * site's own cron the bottleneck on exam days, which is the shape this
+     * exists to avoid.
+     *
+     * The cursor is opaque: store what comes back and send it again next time.
+     * A site that has fallen behind catches up over successive runs rather
+     * than in one long request.
+     *
+     * @param string $cursor Cursor from the previous call, empty to start
+     * @param int $limit Attempts per call
+     * @return array|null Decoded body, or null when the call did not land
+     */
+    public static function moodle_attempts($cursor = '', $limit = 50) {
+        self::init();
+        if (empty(self::$accesstoken) || empty(self::$accesstokensecret)) {
+            return null;
+        }
+
+        $url = self::URL_MOODLE_ATTEMPTS
+            . '?since=' . rawurlencode((string) $cursor)
+            . '&limit=' . (int) $limit;
+
+        try {
+            $curl = new \curl();
+            $curl->setHeader([
+                'Content-Type: application/json',
+                'access-token: ' . self::$accesstoken,
+                'secret-token: ' . self::$accesstokensecret,
+            ]);
+            $curl->setopt([
+                'CURLOPT_TIMEOUT' => self::FEED_TIMEOUT,
+                'CURLOPT_CONNECTTIMEOUT' => self::SESSION_TIMEOUT,
+            ]);
+            $response = $curl->get($url);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        if ($response === false || $response === '' || $response === null) {
+            return null;
+        }
+        $info = $curl->get_info();
+        if ((int) ($info['http_code'] ?? 0) !== 200) {
             return null;
         }
         $decoded = json_decode($response, true);

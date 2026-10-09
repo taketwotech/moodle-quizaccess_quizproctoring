@@ -139,6 +139,7 @@
         <FIELD NAME="userid" TYPE="int" LENGTH="20" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="attemptid" TYPE="int" LENGTH="11" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="kind" TYPE="char" LENGTH="32" NOTNULL="true" SEQUENCE="false" COMMENT="tabswitch, multifaces, facemismatch and so on"/>
+        <FIELD NAME="source" TYPE="char" LENGTH="10" NOTNULL="true" DEFAULT="local" SEQUENCE="false" COMMENT="local: seen by the browser. remote: analysed by ProctorLink after the attempt."/>
         <FIELD NAME="severity" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Points deducted, as scored at the time"/>
         <FIELD NAME="corroborated" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="An answer-trail event lined up with this finding"/>
         <FIELD NAME="occurrences" TYPE="int" LENGTH="6" NOTNULL="true" DEFAULT="1" SEQUENCE="false" COMMENT="Captures collapsed into this finding"/>
@@ -152,6 +153,7 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="attemptid-kind" UNIQUE="false" FIELDS="attemptid, kind"/>
+        <INDEX NAME="attemptid-source" UNIQUE="false" FIELDS="attemptid, source"/>
         <INDEX NAME="quizid-userid" UNIQUE="false" FIELDS="quizid, userid"/>
       </INDEXES>
     </TABLE>

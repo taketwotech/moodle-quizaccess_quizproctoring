@@ -266,6 +266,7 @@ $string['scoreline_ipchange'] = 'The attempt continued from a different network 
 $string['finding_answerburst'] = 'Burst of answers after silence';
 $string['finding_ipchange'] = 'Network address changed mid-attempt';
 $string['scorecorroborated'] = 'An answer changed within a minute';
+$string['pullverdicts'] = 'Pull finished ProctorLink analyses';
 $string['scoreattempts'] = 'Build proctor scores for finished attempts';
 $string['proctorscore'] = 'Proctor score';
 $string['proctorscore_help'] = 'A score out of 100 built from what was observed during the

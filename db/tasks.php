@@ -36,6 +36,18 @@ $tasks = [
         'dayofweek' => '*',
     ],
     [
+        // Every two minutes: the gap between an exam ending and a reviewer
+        // seeing the analysis is the thing customers notice, and one request
+        // serves the whole site however many attempts finished.
+        'classname' => 'quizaccess_quizproctoring\task\pull_verdicts',
+        'blocking' => 0,
+        'minute' => '*/2',
+        'hour' => '*',
+        'day' => '*',
+        'month' => '*',
+        'dayofweek' => '*',
+    ],
+    [
         // Every five minutes: a reviewer opening the list minutes after an exam
         // should find it sorted, and scoring is a few queries per attempt.
         'classname' => 'quizaccess_quizproctoring\task\score_attempts',

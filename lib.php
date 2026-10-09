@@ -2771,10 +2771,29 @@ function quizaccess_quizproctoring_build_findings($attempt) {
         $findings[] = $finding;
     }
 
-    $DB->delete_records('quizaccess_quizproctoring_fi', ['attemptid' => $attempt->id]);
+    // Only what the browser saw is rebuilt. Findings pulled from ProctorLink's
+    // analysis are the other half of the picture and are not ours to discard.
+    $DB->delete_records('quizaccess_quizproctoring_fi', [
+        'attemptid' => $attempt->id,
+        'source' => 'local',
+    ]);
     foreach ($findings as $finding) {
+        $finding->source = 'local';
         $finding->id = $DB->insert_record('quizaccess_quizproctoring_fi', $finding);
     }
+
+    // Everything already pulled joins them, so the score covers both halves.
+    $remote = $DB->get_records('quizaccess_quizproctoring_fi', [
+        'attemptid' => $attempt->id,
+        'source' => 'remote',
+    ], 'timestart ASC');
+    foreach ($remote as $finding) {
+        $findings[] = $finding;
+    }
+
+    usort($findings, function ($a, $b) {
+        return ((int) $a->timestart) <=> ((int) $b->timestart);
+    });
 
     return $findings;
 }
@@ -3048,6 +3067,7 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
                AND qp.enableproctoring = 1
                AND (
                     sc.id IS NULL
+                    OR sc.timecalculated = 0
                     OR sc.timecalculated < (
                         SELECT COALESCE(MAX(da.timemodified), 0)
                           FROM {quizaccess_quizproctoring_da} da
@@ -3304,4 +3324,154 @@ function quizaccess_quizproctoring_trail_findings($attempt, array $events) {
     }
 
     return $findings;
+}
+
+/**
+ * Bring ProctorLink's analysis back into Moodle, as findings.
+ *
+ * The verdict arrives as counts and flagged frames. Turning it into findings,
+ * rather than storing it as its own kind of record, means the score, the
+ * summary line and the report read one shape whether a finding came from the
+ * browser during the attempt or from our analysis afterwards. The only
+ * difference that survives is `source`, so rebuilding what the browser saw
+ * never deletes what we were told.
+ *
+ * @param int $limit Attempts per run
+ * @return array pulled, findings written and whether the cursor moved
+ */
+function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
+    global $DB;
+
+    $cursor = (string) get_config('quizaccess_quizproctoring', 'attempt_feed_cursor');
+    $feed = \quizaccess_quizproctoring\api::moodle_attempts($cursor, $limit);
+    if (!is_array($feed) || !isset($feed['attempts'])) {
+        // Unreachable, unauthorised or nothing useful. The cursor stays where
+        // it was, so the next run asks for the same window rather than
+        // skipping attempts we never saw.
+        return ['pulled' => 0, 'findings' => 0, 'moved' => false];
+    }
+
+    $written = 0;
+    foreach ($feed['attempts'] as $attempt) {
+        $attemptid = (int) ($attempt['attemptid'] ?? 0);
+        if ($attemptid <= 0) {
+            continue;
+        }
+        $row = $DB->get_record('quiz_attempts', ['id' => $attemptid], 'id, quiz, userid');
+        if (!$row) {
+            // The attempt was deleted here after we analysed it. Nothing to
+            // attach a finding to, and the cursor still moves past it.
+            continue;
+        }
+        $written += quizaccess_quizproctoring_store_remote_findings($row, $attempt);
+    }
+
+    $moved = false;
+    if (!empty($feed['cursor']) && $feed['cursor'] !== $cursor) {
+        set_config('attempt_feed_cursor', $feed['cursor'], 'quizaccess_quizproctoring');
+        $moved = true;
+    }
+
+    return ['pulled' => count($feed['attempts']), 'findings' => $written, 'moved' => $moved];
+}
+
+/**
+ * What a flagged frame means, in the language the score already speaks.
+ *
+ * @return array Result key => finding kind
+ */
+function quizaccess_quizproctoring_remote_kinds() {
+    return [
+        'impersonation' => 'facemismatch',
+        'multiFace' => 'multifaces',
+        'noFace' => 'noface',
+    ];
+}
+
+/**
+ * Write one attempt's analysis as findings, replacing anything pulled before.
+ *
+ * Each flagged frame carries its own timestamp, so remote findings collapse
+ * into stretches the same way local ones do: a face missing across six
+ * consecutive frames is one finding with a duration, not six alerts. That is
+ * what keeps a Verify later attempt comparable with a Monitor one.
+ *
+ * @param stdClass $attempt Row from quiz_attempts
+ * @param array $payload One entry from the feed
+ * @return int Findings written
+ */
+function quizaccess_quizproctoring_store_remote_findings($attempt, array $payload) {
+    global $DB;
+
+    $kinds = quizaccess_quizproctoring_remote_kinds();
+    $frames = $payload['flaggedFrames'] ?? [];
+    usort($frames, function ($a, $b) {
+        return ((int) ($a['ts'] ?? 0)) <=> ((int) ($b['ts'] ?? 0));
+    });
+
+    $open = [];
+    $findings = [];
+    foreach ($frames as $frame) {
+        $result = is_array($frame['result'] ?? null) ? $frame['result'] : [];
+        $time = (int) ($frame['ts'] ?? 0);
+        if ($time <= 0) {
+            continue;
+        }
+        foreach ($kinds as $key => $kind) {
+            if (empty($result[$key])) {
+                continue;
+            }
+            if (
+                isset($open[$kind]) &&
+                $time - $open[$kind]->timeend <= QUIZACCESS_QUIZPROCTORING_FINDING_GAP
+            ) {
+                $open[$kind]->timeend = $time;
+                $open[$kind]->occurrences++;
+                continue;
+            }
+            $finding = (object) [
+                'quizid' => (int) $attempt->quiz,
+                'userid' => (int) $attempt->userid,
+                'attemptid' => (int) $attempt->id,
+                'kind' => $kind,
+                'source' => 'remote',
+                'severity' => 0,
+                'corroborated' => 0,
+                'occurrences' => 1,
+                'timestart' => $time,
+                'timeend' => $time,
+                // The link is short lived by design. Stored so a reviewer
+                // opening the report in the next few minutes sees the
+                // evidence, and refetched from the feed when it has expired.
+                'detail' => json_encode([
+                    'seq' => (int) ($frame['seq'] ?? 0),
+                    'url' => $frame['url'] ?? null,
+                ]),
+                'timecreated' => time(),
+            ];
+            $open[$kind] = $finding;
+            $findings[] = $finding;
+        }
+    }
+
+    // Replace, never append: a re-pull of the same attempt must leave one
+    // generation of rows behind, not two.
+    $DB->delete_records('quizaccess_quizproctoring_fi', [
+        'attemptid' => (int) $attempt->id,
+        'source' => 'remote',
+    ]);
+    foreach ($findings as $finding) {
+        $DB->insert_record('quizaccess_quizproctoring_fi', $finding);
+    }
+
+    // The attempt's score was computed without these. Clearing the timestamp
+    // is what makes the scoring task pick it up again on its next pass.
+    $DB->set_field(
+        'quizaccess_quizproctoring_sc',
+        'timecalculated',
+        0,
+        ['attemptid' => (int) $attempt->id]
+    );
+
+    return count($findings);
 }
