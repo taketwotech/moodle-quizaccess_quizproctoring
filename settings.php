@@ -101,6 +101,19 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
+    // Where captured images are written. Reading always searches both places,
+    // so changing this never hides images a site already holds.
+    $settings->add(new admin_setting_configselect(
+        'quizaccess_quizproctoring/image_storage',
+        get_string('imagestorage', 'quizaccess_quizproctoring'),
+        get_string('imagestorage_help', 'quizaccess_quizproctoring'),
+        'files',
+        [
+            'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
+            'dataroot' => get_string('imagestorage_dataroot', 'quizaccess_quizproctoring'),
+        ]
+    ));
+
     // Reporting page pagination (default records per page).
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/reporting_pagination',

@@ -142,7 +142,6 @@ if (
     die();
 }
 
-$tmpdir = $CFG->dataroot . '/proctorlink';
 $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
 if ($uploadedframes >= 0 && $mainentry && (int) ($mainentry->uploadedframes ?? -1) !== $uploadedframes) {
     $DB->set_field('quizaccess_quizproctoring_ma', 'uploadedframes', $uploadedframes, ['id' => $mainentry->id]);
@@ -264,39 +263,13 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$mainimage) {
         // If it is not main image, get the main image data and compare.
         if ($mainentry && !empty($mainentry->userimg)) {
-            $context = context_module::instance($cmid);
-            $fs = get_file_storage();
-            $f1 = $fs->get_file(
-                $context->id,
-                'quizaccess_quizproctoring',
-                'cameraimages',
-                $mainentry->id,
-                '/',
-                $mainentry->userimg
+            // Searches the File API first and the legacy directory second, so
+            // an attempt that started before the site moved its storage still
+            // has an identity photo to match against.
+            $target = quizaccess_quizproctoring_get_image_data_url(
+                $mainentry,
+                'quizaccess_quizproctoring_ma'
             );
-            if (!$f1) {
-                $imagepath = $tmpdir . '/' . $mainentry->userimg;
-                if (file_exists($imagepath)) {
-                    $imagedata = file_get_contents($imagepath);
-                    if ($imagedata) {
-                        // Detect image MIME type.
-                        $extension = strtolower(pathinfo($imagepath, PATHINFO_EXTENSION));
-                        $mimetype = ($extension === 'jpg' || $extension === 'jpeg') ? 'image/jpeg' : 'image/png';
-                        // Fallback to fileinfo if available.
-                        if (function_exists('finfo_open')) {
-                            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                            $detectedmime = finfo_file($finfo, $imagepath);
-                            finfo_close($finfo);
-                            if ($detectedmime) {
-                                $mimetype = $detectedmime;
-                            }
-                        }
-                        $target = 'data:' . $mimetype . ';base64,' . base64_encode($imagedata);
-                    }
-                }
-            } else {
-                $target = $f1->get_content();
-            }
         }
     }
 

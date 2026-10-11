@@ -61,36 +61,11 @@ $totalimages = $DB->get_records_sql($sqlt);
 $imgarray = [];
 $totalrecord = count($totalimages) + 1;
 $totalpages = ceil($totalrecord / $perpage);
-$tmpdir = $CFG->dataroot . '/proctorlink';
-
-// Helper function to detect image MIME type.
-$getimagemimetype = function ($imagepath) {
-    if (!file_exists($imagepath)) {
-        return 'image/png'; // Default fallback.
-    }
-    $extension = strtolower(pathinfo($imagepath, PATHINFO_EXTENSION));
-    if ($extension === 'jpg' || $extension === 'jpeg') {
-        return 'image/jpeg';
-    }
-    // Check file signature for more accurate detection.
-    $finfo = finfo_open(FILEINFO_MIME_TYPE);
-    $mimetype = finfo_file($finfo, $imagepath);
-    finfo_close($finfo);
-    return $mimetype ?: 'image/png';
-};
-
 $sqlm = $DB->get_record('quizaccess_quizproctoring_ma', ['userid' => $userid,
             'quizid' => $quizid, 'attemptid' => $attemptid, 'image_status' => 'M', 'deleted' => 0 ]);
 $targetm = '';
 if ($sqlm && !empty($sqlm->userimg)) {
-    $imagepath = $tmpdir . '/' . $sqlm->userimg;
-    if (file_exists($imagepath)) {
-        $imagedata = file_get_contents($imagepath);
-        if ($imagedata) {
-            $mimetype = $getimagemimetype($imagepath);
-            $targetm = 'data:' . $mimetype . ';base64,' . base64_encode($imagedata);
-        }
-    }
+    $targetm = quizaccess_quizproctoring_get_image_data_url($sqlm, 'quizaccess_quizproctoring_ma');
     array_push($imgarray, [
         'title' => get_string('mainimage', 'quizaccess_quizproctoring'),
         'img' => $targetm,
@@ -119,27 +94,8 @@ foreach ($getimages as $img) {
             $imagebase64 = base64_encode($imagecontent);
             $target = 'data:image/png;base64,' . $imagebase64;
         }
-    } else if (strlen($img->userimg) < 50) {
-        if (class_exists('\mod_quiz\quiz_settings')) {
-            $quizobj = \mod_quiz\quiz_settings::create($img->quizid, $img->userid);
-        } else {
-            $quizobj = \quiz::create($img->quizid, $img->userid);
-        }
-        $context = $quizobj->get_context();
-        $fs = get_file_storage();
-        $f1 = $fs->get_file($context->id, 'quizaccess_quizproctoring', 'cameraimages', $img->id, '/', $img->userimg);
-        if (!$f1) {
-            $imagepath = $tmpdir . '/' . $img->userimg;
-            if (file_exists($imagepath)) {
-                $imagedata = file_get_contents($imagepath);
-                if ($imagedata) {
-                    $mimetype = $getimagemimetype($imagepath);
-                    $target = 'data:' . $mimetype . ';base64,' . base64_encode($imagedata);
-                }
-            }
-        } else {
-            $target = $f1->get_content();
-        }
+    } else if (quizaccess_quizproctoring_image_is_stored($img)) {
+        $target = quizaccess_quizproctoring_get_image_data_url($img, 'quizaccess_quizproctoring_da');
     } else {
         $target = $img->userimg;
     }

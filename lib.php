@@ -125,6 +125,28 @@ define('QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET', 45);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_API_TIMEOUT', 10);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_MIN_REMAINING', 5);
 
+/**
+ * File area holding the interval and warning captures listed in
+ * quizaccess_quizproctoring_da.
+ */
+define('QUIZACCESS_QUIZPROCTORING_FILEAREA_FRAMES', 'cameraimages');
+/**
+ * File area holding the identity snapshots listed in
+ * quizaccess_quizproctoring_ma.
+ *
+ * Separate from the frame area because the two tables number their rows
+ * independently: one area would put da row 41 and ma row 41 in the same
+ * itemid and let one overwrite the other.
+ */
+define('QUIZACCESS_QUIZPROCTORING_FILEAREA_MAIN', 'mainimages');
+/**
+ * Longest userimg value that names a file we stored.
+ *
+ * Anything longer is a remote URL written by an older build, and the reports
+ * use it as the image source rather than looking for a file.
+ */
+define('QUIZACCESS_QUIZPROCTORING_IMAGE_NAME_MAX', 50);
+
 /** User preference key for reporting page pagination (records per page). */
 define('QUIZACCESS_QUIZPROCTORING_PREF_REPORTING_PAGINATION', 'quizaccess_quizproctoring_reporting_pagination');
 
@@ -278,30 +300,456 @@ function quizaccess_quizproctoring_get_user_profile_image_content($userid = null
 }
 
 /**
- * Delete the stored camera image for one proctoring record.
+ * Where new proctoring images are written.
  *
- * @param stdClass $record Image record with quizid, userid, id and userimg.
+ * Images go through Moodle's File API by default, so a site whose Moodle is
+ * configured for S3, Azure or any other alternative file system keeps its
+ * proctoring images there too, with no configuration from us. The legacy value
+ * writes to $CFG->dataroot/proctorlink/ as every build before v5.5 did, and
+ * exists so a site that hits trouble at volume can be put back without a
+ * downgrade. Reading never depends on this setting: both locations are always
+ * searched.
+ *
+ * @return string Either 'files' or 'dataroot'
+ */
+function quizaccess_quizproctoring_image_storage() {
+    return get_config('quizaccess_quizproctoring', 'image_storage') === 'dataroot' ? 'dataroot' : 'files';
+}
+
+/**
+ * The directory builds before v5.5 wrote images to.
+ *
+ * Still read, and still written when the site asks for the legacy storage.
+ *
+ * @return string Directory path with a trailing slash
+ */
+function quizaccess_quizproctoring_image_dir() {
+    global $CFG;
+    return $CFG->dataroot . '/proctorlink/';
+}
+
+/**
+ * File area one of the two image tables stores into.
+ *
+ * @param string $tablename Image table name
+ * @return string File area name
+ */
+function quizaccess_quizproctoring_image_filearea($tablename) {
+    return $tablename === 'quizaccess_quizproctoring_ma'
+        ? QUIZACCESS_QUIZPROCTORING_FILEAREA_MAIN
+        : QUIZACCESS_QUIZPROCTORING_FILEAREA_FRAMES;
+}
+
+/**
+ * Whether a record names a file of ours rather than a remote URL.
+ *
+ * Rows written by much older builds hold a full URL in userimg. Those are
+ * handed to the browser as they are, and nothing below should go looking for a
+ * file with a URL for a name.
+ *
+ * @param stdClass $record Image record
+ * @return bool
+ */
+function quizaccess_quizproctoring_image_is_stored($record) {
+    $name = (string) ($record->userimg ?? '');
+    return $name !== '' &&
+        strlen($name) < QUIZACCESS_QUIZPROCTORING_IMAGE_NAME_MAX &&
+        strpos($name, '/') === false &&
+        strpos($name, '\\') === false;
+}
+
+/**
+ * Module context an image record's file belongs in.
+ *
+ * Files live in the quiz's module context, so deleting the quiz takes its
+ * proctoring images with it. A record whose quiz is already gone has no
+ * context and no file: the caller falls back to the legacy directory, where
+ * orphaned images from before this change still sit.
+ *
+ * @param stdClass $record Image record with a quizid
+ * @return context_module|null
+ */
+function quizaccess_quizproctoring_image_context($record) {
+    static $contexts = [];
+    $quizid = (int) ($record->quizid ?? 0);
+    if ($quizid <= 0) {
+        return null;
+    }
+    if (array_key_exists($quizid, $contexts)) {
+        return $contexts[$quizid];
+    }
+    $context = null;
+    try {
+        $cm = get_coursemodule_from_instance('quiz', $quizid, 0, false, IGNORE_MISSING);
+        if ($cm) {
+            $context = context_module::instance($cm->id, IGNORE_MISSING);
+        }
+    } catch (Throwable $e) {
+        $context = null;
+    }
+    $contexts[$quizid] = $context ?: null;
+    return $contexts[$quizid];
+}
+
+/**
+ * Write one proctoring image.
+ *
+ * Falls back to the legacy directory whenever the File API cannot take the
+ * file, because losing the picture is worse than storing it in the old place:
+ * every reader looks in both.
+ *
+ * @param stdClass $record Image record, already inserted, with id and userimg
+ * @param string $tablename Image table the record belongs to
+ * @param string $content Image bytes
+ * @return bool Whether the bytes were stored anywhere
+ */
+function quizaccess_quizproctoring_store_image_file($record, $tablename, $content) {
+    if (!quizaccess_quizproctoring_image_is_stored($record) || empty($record->id) ||
+        $content === '' || $content === false || $content === null) {
+        return false;
+    }
+
+    if (quizaccess_quizproctoring_image_storage() === 'files') {
+        $context = quizaccess_quizproctoring_image_context($record);
+        if ($context) {
+            $filearea = quizaccess_quizproctoring_image_filearea($tablename);
+            try {
+                $fs = get_file_storage();
+                // Two captures in the same second share a filename. Different
+                // rows keep them apart, but a retry of the same row must not
+                // hit "file already exists".
+                $existing = $fs->get_file(
+                    $context->id,
+                    'quizaccess_quizproctoring',
+                    $filearea,
+                    (int) $record->id,
+                    '/',
+                    $record->userimg
+                );
+                if ($existing) {
+                    $existing->delete();
+                }
+                $fs->create_file_from_string([
+                    'contextid' => $context->id,
+                    'component' => 'quizaccess_quizproctoring',
+                    'filearea' => $filearea,
+                    'itemid' => (int) $record->id,
+                    'filepath' => '/',
+                    'filename' => $record->userimg,
+                    'userid' => (int) ($record->userid ?? 0),
+                    'timecreated' => (int) ($record->timecreated ?? time()),
+                    'timemodified' => time(),
+                ], $content);
+                return true;
+            } catch (Throwable $e) {
+                debugging(
+                    'quizproctoring: storing image ' . $record->userimg . ' through the file API failed (' .
+                        $e->getMessage() . '), falling back to dataroot',
+                    DEBUG_DEVELOPER
+                );
+            }
+        }
+    }
+
+    $dir = quizaccess_quizproctoring_image_dir();
+    if (!file_exists($dir)) {
+        check_dir_exists($dir, true, true);
+    }
+    return file_put_contents($dir . $record->userimg, $content) !== false;
+}
+
+/**
+ * The stored file for an image record, if it is in the File API.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Image table the record belongs to
+ * @return stored_file|null
+ */
+function quizaccess_quizproctoring_get_image_file($record, $tablename = 'quizaccess_quizproctoring_da') {
+    if (!quizaccess_quizproctoring_image_is_stored($record) || empty($record->id)) {
+        return null;
+    }
+    $context = quizaccess_quizproctoring_image_context($record);
+    if (!$context) {
+        return null;
+    }
+    $areas = [quizaccess_quizproctoring_image_filearea($tablename)];
+    if ($areas[0] !== QUIZACCESS_QUIZPROCTORING_FILEAREA_FRAMES) {
+        // Identity snapshots were looked for under the frame area before the
+        // two areas were split apart.
+        $areas[] = QUIZACCESS_QUIZPROCTORING_FILEAREA_FRAMES;
+    }
+    $fs = get_file_storage();
+    foreach ($areas as $filearea) {
+        $file = $fs->get_file(
+            $context->id,
+            'quizaccess_quizproctoring',
+            $filearea,
+            (int) $record->id,
+            '/',
+            $record->userimg
+        );
+        if ($file) {
+            return $file;
+        }
+    }
+    return null;
+}
+
+/**
+ * Image bytes for a record, from wherever they are.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Image table the record belongs to
+ * @return string|null Bytes, or null when there is no readable image
+ */
+function quizaccess_quizproctoring_get_image_content($record, $tablename = 'quizaccess_quizproctoring_da') {
+    if (!quizaccess_quizproctoring_image_is_stored($record)) {
+        return null;
+    }
+    $file = quizaccess_quizproctoring_get_image_file($record, $tablename);
+    if ($file) {
+        $content = $file->get_content();
+        if ($content !== false && $content !== '') {
+            return $content;
+        }
+    }
+    $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
+    if (file_exists($path) && is_file($path)) {
+        $content = file_get_contents($path);
+        if ($content !== false && $content !== '') {
+            return $content;
+        }
+    }
+    return null;
+}
+
+/**
+ * Mime type for stored image bytes.
+ *
+ * @param string $filename Stored file name
+ * @param string|null $content Image bytes, when they are already in hand
+ * @return string
+ */
+function quizaccess_quizproctoring_image_mimetype($filename, $content = null) {
+    $extension = strtolower(pathinfo((string) $filename, PATHINFO_EXTENSION));
+    if ($extension === 'jpg' || $extension === 'jpeg') {
+        return 'image/jpeg';
+    }
+    if ($extension === 'png') {
+        return 'image/png';
+    }
+    if (!empty($content) && function_exists('finfo_open')) {
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        if ($finfo) {
+            $detected = finfo_buffer($finfo, $content);
+            finfo_close($finfo);
+            if ($detected) {
+                return $detected;
+            }
+        }
+    }
+    return 'image/png';
+}
+
+/**
+ * A data URL for an image record, ready for an img src.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Image table the record belongs to
+ * @return string Data URL, or an empty string when there is no image
+ */
+function quizaccess_quizproctoring_get_image_data_url($record, $tablename = 'quizaccess_quizproctoring_da') {
+    $content = quizaccess_quizproctoring_get_image_content($record, $tablename);
+    if ($content === null) {
+        return '';
+    }
+    return 'data:' . quizaccess_quizproctoring_image_mimetype($record->userimg, $content) .
+        ';base64,' . base64_encode($content);
+}
+
+/**
+ * A readable file path for an image record.
+ *
+ * The PDF report works in paths, because it resizes every picture through GD
+ * before TCPDF sees it. A file held by the File API has no path, so it is
+ * copied into Moodle's temp directory once and read from there.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Image table the record belongs to
+ * @return string|null Path, or null when there is no readable image
+ */
+function quizaccess_quizproctoring_get_image_temp_path($record, $tablename = 'quizaccess_quizproctoring_da') {
+    if (!quizaccess_quizproctoring_image_is_stored($record)) {
+        return null;
+    }
+    $file = quizaccess_quizproctoring_get_image_file($record, $tablename);
+    if ($file) {
+        $dir = make_temp_directory('quizaccess_quizproctoring/render');
+        $path = $dir . '/' . (int) $record->id . '_' . clean_param($record->userimg, PARAM_FILE);
+        if (file_exists($path) && filesize($path) > 0) {
+            return $path;
+        }
+        try {
+            if ($file->copy_content_to($path)) {
+                return $path;
+            }
+        } catch (Throwable $e) {
+            debugging(
+                'quizproctoring: could not copy image ' . $record->userimg . ' out of the file API (' .
+                    $e->getMessage() . ')',
+                DEBUG_DEVELOPER
+            );
+        }
+        return null;
+    }
+    $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
+    return (file_exists($path) && is_file($path)) ? $path : null;
+}
+
+/**
+ * Delete the stored image for a record, wherever it lives.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Image table the record belongs to
  * @return void
  */
-function quizaccess_quizproctoring_delete_camera_image($record) {
-    if (class_exists('\mod_quiz\quiz_settings')) {
-        $quizobj = \mod_quiz\quiz_settings::create($record->quizid, $record->userid);
-    } else {
-        $quizobj = \quiz::create($record->quizid, $record->userid);
+function quizaccess_quizproctoring_delete_image_file($record, $tablename = 'quizaccess_quizproctoring_da') {
+    if (!quizaccess_quizproctoring_image_is_stored($record)) {
+        return;
     }
-    $context = $quizobj->get_context();
-    $fs = get_file_storage();
-    $file = $fs->get_file(
-        $context->id,
-        'quizaccess_quizproctoring',
-        'cameraimages',
-        $record->id,
-        '/',
-        $record->userimg
-    );
+    $file = quizaccess_quizproctoring_get_image_file($record, $tablename);
     if ($file) {
-        $file->delete();
+        try {
+            $file->delete();
+        } catch (Throwable $e) {
+            debugging(
+                'quizproctoring: deleting image ' . $record->userimg . ' failed (' . $e->getMessage() . ')',
+                DEBUG_DEVELOPER
+            );
+        }
     }
+    $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
+    if (file_exists($path) && is_file($path)) {
+        @unlink($path);
+    }
+}
+
+/**
+ * Move images already on disk into Moodle's file storage.
+ *
+ * Nothing calls this during an upgrade: a site with a term of exam footage on
+ * disk should not have it walked while an admin waits on a page. It is run from
+ * cli/migrate_images.php, in batches, as many times as it takes. Rows whose
+ * file is already in the File API, or whose file is missing from disk, are
+ * skipped, so running it twice costs a pass over the table and changes nothing.
+ *
+ * The file on disk is left where it is. Reading searches both places, so a
+ * migration that is stopped half way leaves every image readable, and a site
+ * that has to go back to the legacy storage still has all of them.
+ *
+ * @param int $limit Rows to look at in this batch
+ * @param bool $dryrun Report what would move without writing anything
+ * @param array $cursor Highest id already seen, keyed by table. The two tables
+ *      number their rows independently, so one cursor cannot serve both.
+ * @return array Counts, plus the cursor to pass to the next batch
+ */
+function quizaccess_quizproctoring_migrate_images($limit = 500, $dryrun = false, array $cursor = []) {
+    global $DB;
+
+    $results = [
+        'moved' => 0,
+        'skipped' => 0,
+        'missing' => 0,
+        'failed' => 0,
+        'seen' => 0,
+        'cursor' => [],
+    ];
+    $remaining = max(1, (int) $limit);
+
+    foreach (['quizaccess_quizproctoring_ma', 'quizaccess_quizproctoring_da'] as $table) {
+        $from = (int) ($cursor[$table] ?? 0);
+        $results['cursor'][$table] = $from;
+        if ($remaining < 1) {
+            continue;
+        }
+        $params = ['empty' => '', 'lastid' => $from];
+        $where = 'userimg IS NOT NULL AND userimg <> :empty AND id > :lastid';
+        $records = $DB->get_records_select($table, $where, $params, 'id ASC', '*', 0, $remaining);
+        foreach ($records as $record) {
+            $results['seen']++;
+            $remaining--;
+            $results['cursor'][$table] = (int) $record->id;
+
+            if (!quizaccess_quizproctoring_image_is_stored($record)) {
+                $results['skipped']++;
+                continue;
+            }
+            if (quizaccess_quizproctoring_get_image_file($record, $table)) {
+                $results['skipped']++;
+                continue;
+            }
+            $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
+            if (!file_exists($path) || !is_file($path)) {
+                $results['missing']++;
+                continue;
+            }
+            if ($dryrun) {
+                $results['moved']++;
+                continue;
+            }
+            $context = quizaccess_quizproctoring_image_context($record);
+            if (!$context) {
+                // The quiz is gone, so there is no context to store into. The
+                // file stays on disk, which is where the reports still look.
+                $results['failed']++;
+                continue;
+            }
+            $content = file_get_contents($path);
+            if ($content === false || $content === '') {
+                $results['failed']++;
+                continue;
+            }
+            try {
+                $fs = get_file_storage();
+                $fs->create_file_from_string([
+                    'contextid' => $context->id,
+                    'component' => 'quizaccess_quizproctoring',
+                    'filearea' => quizaccess_quizproctoring_image_filearea($table),
+                    'itemid' => (int) $record->id,
+                    'filepath' => '/',
+                    'filename' => $record->userimg,
+                    'userid' => (int) ($record->userid ?? 0),
+                    'timecreated' => (int) ($record->timecreated ?? time()),
+                    'timemodified' => time(),
+                ], $content);
+                $results['moved']++;
+            } catch (Throwable $e) {
+                $results['failed']++;
+                debugging(
+                    'quizproctoring: migrating image ' . $record->userimg . ' failed (' . $e->getMessage() . ')',
+                    DEBUG_DEVELOPER
+                );
+            }
+        }
+    }
+
+    return $results;
+}
+
+/**
+ * Delete the stored camera image for one proctoring record.
+ *
+ * Kept as the name the report pages already call. It now removes the file from
+ * both locations, so a site part way through the move to the File API does not
+ * leave half its images behind.
+ *
+ * @param stdClass $record Image record with quizid, userid, id and userimg.
+ * @param string $tablename Image table the record belongs to
+ * @return void
+ */
+function quizaccess_quizproctoring_delete_camera_image($record, $tablename = 'quizaccess_quizproctoring_da') {
+    quizaccess_quizproctoring_delete_image_file($record, $tablename);
 }
 
 /**
@@ -334,7 +782,16 @@ function quizaccess_quizproctoring_pluginfile(
     } else {
         $filepath = '/' . implode('/', $args) . '/';
     }
-    if (!$data = $DB->get_record("quizaccess_quizproctoring_ma", ['id' => $itemid]) && $filearea == 'identity') {
+    // Only the identity upload is served by URL, which is all this has ever
+    // served: the && bound tighter than the = in the condition this replaces,
+    // so every other area was refused. Captured frames and identity snapshots
+    // stay refused on purpose. The report pages inline them after their own
+    // access checks, and a URL for them would need an access check here that
+    // this function does not make.
+    if ($filearea !== 'identity') {
+        return false;
+    }
+    if (!$DB->record_exists('quizaccess_quizproctoring_ma', ['id' => $itemid])) {
         return false;
     }
 
@@ -1039,11 +1496,8 @@ function quizproctoring_storeimage(
             $compresseddata = $imagedata;
         }
 
-        $tmpdir = $CFG->dataroot . '/proctorlink/';
-        if (!file_exists($tmpdir)) {
-            check_dir_exists($tmpdir, true, true);
-        }
-        file_put_contents($tmpdir . $imagename, $compresseddata);
+        $record->id = $id;
+        quizaccess_quizproctoring_store_image_file($record, 'quizaccess_quizproctoring_da', $compresseddata);
     }
 
     // notproctored is evidence that analysis was skipped. It is not a warning.
@@ -1311,11 +1765,8 @@ function quizproctoring_storemainimage(
                 $compresseddata = $imagedata;
             }
 
-            $tmpdir = $CFG->dataroot . '/proctorlink';
-            if (!file_exists($tmpdir)) {
-                check_dir_exists($tmpdir, true, true);
-            }
-            file_put_contents($tmpdir . '/' . $imagename, $compresseddata);
+            $record->id = $id;
+            quizaccess_quizproctoring_store_image_file($record, 'quizaccess_quizproctoring_ma', $compresseddata);
         }
     }
 }
@@ -1385,14 +1836,8 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
         return ['status' => 'failed', 'recordid' => $record->id];
     }
 
-    $tmpdir = $CFG->dataroot . '/proctorlink/';
-    $imagepath = $tmpdir . $record->userimg;
-    if (!file_exists($imagepath)) {
-        return ['status' => 'failed', 'recordid' => $record->id];
-    }
-
-    $imagedata = file_get_contents($imagepath);
-    if ($imagedata === false) {
+    $imagedata = quizaccess_quizproctoring_get_image_content($record, $tablename);
+    if ($imagedata === null) {
         return ['status' => 'failed', 'recordid' => $record->id];
     }
 
@@ -1409,9 +1854,9 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
         'deleted' => 0,
     ]);
     if ($mainentry && !empty($mainentry->userimg) && $mainentry->id != $record->id) {
-        $mainpath = $tmpdir . $mainentry->userimg;
-        if (file_exists($mainpath)) {
-            $target = base64_encode(file_get_contents($mainpath));
+        $maindata = quizaccess_quizproctoring_get_image_content($mainentry, 'quizaccess_quizproctoring_ma');
+        if ($maindata !== null) {
+            $target = base64_encode($maindata);
         }
     }
 

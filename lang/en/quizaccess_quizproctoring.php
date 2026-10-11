@@ -231,6 +231,13 @@ $string['quizproctoring:quizproctoringoverallreport'] = 'View Proctoring Report'
 $string['quizproctoring:quizproctoringreport'] = 'View Proctoring Images and Proctoring Identity buttons';
 $string['refreshplan'] = 'Refresh now';
 $string['renewplan'] = 'Renew Plan';
+$string['imagestorage'] = 'Where proctoring images are stored';
+$string['imagestorage_help'] = 'Moodle file storage keeps proctoring images in the quiz activity, so a site
+ configured for S3, Azure or another alternative file system stores them there too. Site data directory is how
+ every release before v5.5 stored them, and is kept only so a site can be put back without downgrading. Images
+ already stored in either place stay readable whichever option is selected.';
+$string['imagestorage_dataroot'] = 'Site data directory (legacy)';
+$string['imagestorage_files'] = 'Moodle file storage';
 $string['reportingpagination'] = 'Reporting page pagination';
 $string['reportingpagination_help'] = 'Default number of records per page on ProctorLink reporting pages (User Images Report, Proctoring Report, Review Attempts). Users can still change the value per page using the dropdown.';
 $string['showquizextras'] = 'Show email and video settings on quizzes';

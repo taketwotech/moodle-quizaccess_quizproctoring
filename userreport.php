@@ -129,6 +129,14 @@ $sql = "SELECT * FROM {quizaccess_quizproctoring_da}
         WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0
          AND image_status != 'M' $statusfilter ORDER BY id ASC";
 $getimages = $DB->get_records_sql($sql, $params);
+// Each row has to carry its own table, because the two of them number rows
+// independently and the stored file is addressed by table and row id.
+foreach ($getmimages as $mrow) {
+    $mrow->proctoringtable = 'quizaccess_quizproctoring_ma';
+}
+foreach ($getimages as $drow) {
+    $drow->proctoringtable = 'quizaccess_quizproctoring_da';
+}
 $combinedimages = array_merge($getmimages, $getimages);
 
 $timestart = userdate($attempt->timestart, get_string('strftimerecent', 'langconfig'));
@@ -190,10 +198,9 @@ $col = 0;
 $startx = $pdf->GetX();
 $starty = $pdf->GetY();
 
-$tempdir = $CFG->dataroot . '/proctorlink/';
-if (!file_exists($tempdir)) {
-    mkdir($tempdir, 0777, true);
-}
+// Resized copies for the PDF are working files, not evidence, so they go to
+// Moodle's temp directory rather than beside the stored images.
+$tempdir = make_temp_directory('quizaccess_quizproctoring/pdf') . '/';
 
 foreach ($combinedimages as $img) {
     $processedpath = null;
@@ -227,15 +234,21 @@ foreach ($combinedimages as $img) {
         }
         $imagepath = $processedpath;
     } else {
-        $imagepath = $CFG->dataroot . '/proctorlink/' . $img->userimg;
-        $imagepath = str_replace('\\', '/', $imagepath);
-        if (strpos($imagepath, $CFG->dataroot) === 0) {
-            $processedpath = preprocessimage($imagepath, $tempdir);
-            if (!$processedpath || !file_exists($processedpath)) {
-                continue;
-            }
-            $imagepath = $processedpath;
+        // The picture may be held by the File API, which has no path to give
+        // GD, so it is copied out to Moodle's temp directory first.
+        $sourcepath = quizaccess_quizproctoring_get_image_temp_path(
+            $img,
+            $img->proctoringtable ?? 'quizaccess_quizproctoring_da'
+        );
+        if (!$sourcepath) {
+            continue;
         }
+        $imagepath = str_replace('\\', '/', $sourcepath);
+        $processedpath = preprocessimage($imagepath, $tempdir);
+        if (!$processedpath || !file_exists($processedpath)) {
+            continue;
+        }
+        $imagepath = $processedpath;
     }
 
     if (!file_exists($imagepath) || !getimagesize($imagepath)) {

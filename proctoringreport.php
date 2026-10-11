@@ -251,16 +251,12 @@ $PAGE->requires->js_init_code("
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 
 if ($deleteuserid) {
-    $tmpdir = $CFG->dataroot . '/proctorlink';
     $sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma} WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
     $params = ['userid' => $deleteuserid, 'quizid' => $quizid];
     $usersmrecords = $DB->get_records_sql($sqlm, $params);
     if ($all) {
         foreach ($usersmrecords as $usersmrecord) {
-            $tempfilepath = $tmpdir . '/' . $usersmrecord->userimg;
-            if (file_exists($tempfilepath) && is_file($tempfilepath)) {
-                unlink($tempfilepath);
-            }
+            quizaccess_quizproctoring_delete_image_file($usersmrecord, 'quizaccess_quizproctoring_ma');
         }
         $DB->set_field('quizaccess_quizproctoring_ma', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
     }
@@ -270,13 +266,7 @@ if ($deleteuserid) {
     $usersrecords = $DB->get_records_sql($sql, $params);
     if ($all) {
         foreach ($usersrecords as $usersrecord) {
-            quizaccess_quizproctoring_delete_camera_image($usersrecord);
-
-            $tmpdir = $CFG->dataroot . '/proctorlink/';
-            $tempfilepath = $tmpdir . $usersrecord->userimg;
-            if (file_exists($tempfilepath) && is_file($tempfilepath)) {
-                unlink($tempfilepath);
-            }
+            quizaccess_quizproctoring_delete_camera_image($usersrecord, 'quizaccess_quizproctoring_da');
         }
         $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
         $notification = new \core\output\notification(

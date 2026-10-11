@@ -132,21 +132,11 @@ if ($deletequizid || $delcourse) {
         }
     }
     if ($all) {
-        $tmpdir = $CFG->dataroot . '/proctorlink/';
         foreach ($usersrecords as $usersrecord) {
-            quizaccess_quizproctoring_delete_camera_image($usersrecord);
-
-            // Delete file from the temp directory.
-            $tempfilepath = $tmpdir . $usersrecord->userimg;
-            if (file_exists($tempfilepath) && is_file($tempfilepath)) {
-                unlink($tempfilepath);
-            }
+            quizaccess_quizproctoring_delete_camera_image($usersrecord, 'quizaccess_quizproctoring_da');
         }
         foreach ($mainrecords as $mainrecord) {
-            $tempfilepath = $tmpdir . '/' . $mainrecord->userimg;
-            if (file_exists($tempfilepath) && is_file($tempfilepath)) {
-                unlink($tempfilepath);
-            }
+            quizaccess_quizproctoring_delete_image_file($mainrecord, 'quizaccess_quizproctoring_ma');
         }
         if (!empty($deletequiz)) {
             if (is_array($deletequiz)) {
