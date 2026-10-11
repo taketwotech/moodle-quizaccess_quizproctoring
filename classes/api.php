@@ -63,6 +63,12 @@ class api {
     const URL_CREATE_SESSION = 'https://app-dev.proctorlink.com/create-session';
     const URL_END_SESSION = 'https://app-dev.proctorlink.com/end-session';
     const URL_MOODLE_ATTEMPTS = 'https://app-dev.proctorlink.com/api/v1/dashboard/moodle/attempts';
+    /**
+     * Where the browser uploads frames. Same host as the rest, so
+     * set-endpoints.sh rewrites it with them; the page is handed this rather
+     * than building a URL of its own, so there is one place it can be wrong.
+     */
+    const URL_INGEST_BASE = 'https://app-dev.proctorlink.com/v1/ingest';
 
     /** Seconds to wait for a session call. Observers run inside the student request. */
     const SESSION_TIMEOUT = 4;
@@ -367,7 +373,7 @@ class api {
      * @param string $reason submitted, abandoned, deleted, terminated or explicit
      * @return void
      */
-    public static function end_session($attemptid, $reason) {
+    public static function end_session($attemptid, $reason, $frames = null) {
         global $CFG;
 
         self::init();
@@ -380,11 +386,19 @@ class api {
             $reason = 'explicit';
         }
 
-        self::post_session(self::URL_END_SESSION, [
+        $payload = [
             'domain' => $CFG->wwwroot,
             'attemptid' => (int) $attemptid,
             'reason' => $reason,
-        ]);
+        ];
+        // Only when the browser told us. Sending a zero we invented would be
+        // worse than sending nothing: it reads as "the attempt uploaded
+        // nothing" rather than "we do not know".
+        if ($frames !== null) {
+            $payload['frames'] = (int) $frames;
+        }
+
+        self::post_session(self::URL_END_SESSION, $payload);
     }
 
     /**
@@ -479,6 +493,16 @@ class api {
         }
         $decoded = json_decode($response, true);
         return is_array($decoded) ? $decoded : null;
+    }
+
+
+    /**
+     * The ingest base the page uploads frames to.
+     *
+     * @return string
+     */
+    public static function ingest_base() {
+        return self::URL_INGEST_BASE;
     }
 
     /**

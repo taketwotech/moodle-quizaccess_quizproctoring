@@ -88,6 +88,10 @@
         <FIELD NAME="proctoringreason" TYPE="char" LENGTH="40" NOTNULL="false" SEQUENCE="false" COMMENT="Why a session was paused"/>
         <FIELD NAME="sessionmode" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="monitor, verify_later or verify_live"/>
         <FIELD NAME="sessioncredits" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Credits charged for this attempt"/>
+        <FIELD NAME="uploadsessionid" TYPE="char" LENGTH="40" NOTNULL="false" SEQUENCE="false" COMMENT="ProctorLink session the frames are uploaded against"/>
+        <FIELD NAME="uploadtoken" TYPE="text" NOTNULL="false" SEQUENCE="false" COMMENT="Short-lived ticket the browser writes frames with. Scoped to this attempt."/>
+        <FIELD NAME="uploadexpires" TYPE="int" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="When that ticket stops working"/>
+        <FIELD NAME="uploadedframes" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="Frames the browser believes it uploaded, reported at submit"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>

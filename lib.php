@@ -2034,12 +2034,29 @@ function quizaccess_quizproctoring_open_attempt_session(
  * @return void
  */
 function quizaccess_quizproctoring_close_attempt_session($attemptid, $reason) {
+    global $DB;
+
     $attemptid = (int) $attemptid;
     if ($attemptid <= 0) {
         return;
     }
     try {
-        \quizaccess_quizproctoring\api::end_session($attemptid, $reason);
+        // What the browser said it uploaded, if it said anything. The server
+        // compares it with what it committed, which is how a gap becomes a
+        // number in the report rather than a silence.
+        $frames = $DB->get_field_sql(
+            "SELECT uploadedframes
+               FROM {quizaccess_quizproctoring_ma}
+              WHERE attemptid = :attemptid AND deleted = 0 AND uploadedframes IS NOT NULL
+           ORDER BY id DESC",
+            ['attemptid' => $attemptid],
+            IGNORE_MULTIPLE
+        );
+        \quizaccess_quizproctoring\api::end_session(
+            $attemptid,
+            $reason,
+            $frames === false ? null : (int) $frames
+        );
     } catch (\Throwable $e) {
         return;
     }
@@ -2067,6 +2084,13 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $fields->proctoringreason = clean_param($decision['reason'] ?? '', PARAM_ALPHANUMEXT);
     $fields->sessionmode = quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null);
     $fields->sessioncredits = array_key_exists('credits', $decision) ? (int) $decision['credits'] : null;
+    // The upload ticket, when ProctorLink issued one. Only Verify later gets
+    // one; an attempt without it keeps storing frames the way it always has.
+    $fields->uploadsessionid = clean_param($decision['uploadSessionId'] ?? '', PARAM_ALPHANUMEXT);
+    $fields->uploadtoken = isset($decision['uploadToken']) && is_string($decision['uploadToken'])
+        ? $decision['uploadToken'] : null;
+    $fields->uploadexpires = !empty($decision['uploadExpiresAt'])
+        ? (int) strtotime($decision['uploadExpiresAt']) : null;
     $fields->timemodified = time();
 
     // Attach to the identity row the reports already show. Preflight stores it
@@ -2130,6 +2154,9 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $record->proctoringreason = $fields->proctoringreason;
     $record->sessionmode = $fields->sessionmode;
     $record->sessioncredits = $fields->sessioncredits;
+    $record->uploadsessionid = $fields->uploadsessionid;
+    $record->uploadtoken = $fields->uploadtoken;
+    $record->uploadexpires = $fields->uploadexpires;
     $DB->insert_record('quizaccess_quizproctoring_ma', $record);
 }
 

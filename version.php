@@ -25,9 +25,9 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version = 2026100903;
+$plugin->version = 2026101100;
 $plugin->requires = 2022041900;
-$plugin->release = 'v5.3.5';
+$plugin->release = 'v5.4.0';
 $plugin->maturity = MATURITY_STABLE;
 $plugin->component = 'quizaccess_quizproctoring';
 $plugin->supported = [400, 502];

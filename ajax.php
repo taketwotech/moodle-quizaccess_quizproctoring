@@ -39,6 +39,10 @@ $screenimg = optional_param('screenimg', '', PARAM_RAW);
 // A screen-sharing lifecycle event with no image of its own.
 $screenevent = optional_param('screenevent', '', PARAM_ALPHA);
 $deviceinfo = optional_param('deviceinfo', '', PARAM_TEXT);
+// What the browser believes it has uploaded to ProctorLink so far. Stored as
+// it arrives so a report can say "57 of 60 frames" instead of scoring an
+// attempt on whatever happened to reach us.
+$uploadedframes = optional_param('uploadedframes', -1, PARAM_INT);
 // Another window was used beside the quiz. Sent with a still of the shared
 // screen when screen sharing is on, and on its own when it is not.
 $splitscreen = optional_param('splitscreen', false, PARAM_BOOL);
@@ -140,6 +144,9 @@ if (
 
 $tmpdir = $CFG->dataroot . '/proctorlink';
 $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
+if ($uploadedframes >= 0 && $mainentry && (int) ($mainentry->uploadedframes ?? -1) !== $uploadedframes) {
+    $DB->set_field('quizaccess_quizproctoring_ma', 'uploadedframes', $uploadedframes, ['id' => $mainentry->id]);
+}
 if ($mainentry && !empty($mainentry->isautosubmit)) {
     echo json_encode(quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid));
     die();

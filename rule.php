@@ -305,6 +305,24 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         if (!empty($proctoringdata->enablerecordaudio)) {
             $PAGE->requires->js('/mod/quiz/accessrule/quizproctoring/libraries/js/audiorecord.js', true);
         }
+        // The upload ticket, when this attempt was issued one. Verify later
+        // uploads its frames to ProctorLink; every other mode gets nothing
+        // here and keeps storing them on this server as it always has.
+        $uploadbase = '';
+        $uploadsessionid = '';
+        $uploadtoken = '';
+        if (quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_later' && $attemptid) {
+            $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $this->quiz->id, $attemptid);
+            if (
+                $mainrow && !empty($mainrow->uploadtoken) && !empty($mainrow->uploadsessionid) &&
+                (empty($mainrow->uploadexpires) || $mainrow->uploadexpires > time())
+            ) {
+                $uploadbase = \quizaccess_quizproctoring\api::ingest_base();
+                $uploadsessionid = $mainrow->uploadsessionid;
+                $uploadtoken = $mainrow->uploadtoken;
+            }
+        }
+
         $PAGE->requires->js_call_amd(
             'quizaccess_quizproctoring/add_camera',
             'init',
@@ -336,6 +354,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_live'
                     ? (int) ($proctoringdata->warn_on_facetrack ?? 1) : 0,
                 (int) get_config('quizaccess_quizproctoring', 'screenok_interval'),
+                $uploadbase,
+                $uploadsessionid,
+                $uploadtoken,
             ]
         );
         $PAGE->requires->strings_for_js(

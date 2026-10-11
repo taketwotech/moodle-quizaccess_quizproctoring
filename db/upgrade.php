@@ -1136,5 +1136,26 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100903, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026101100) {
+        // The upload ticket a Verify later attempt is issued, and the count of
+        // frames the browser believes it sent. The count is what lets a report
+        // say "57 of 60 frames" rather than scoring an attempt on whatever
+        // happened to arrive.
+        $table = new xmldb_table('quizaccess_quizproctoring_ma');
+        $fields = [
+            new xmldb_field('uploadsessionid', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'sessioncredits'),
+            new xmldb_field('uploadtoken', XMLDB_TYPE_TEXT, null, null, null, null, null, 'uploadsessionid'),
+            new xmldb_field('uploadexpires', XMLDB_TYPE_INTEGER, '20', null, null, null, null, 'uploadtoken'),
+            new xmldb_field('uploadedframes', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'uploadexpires'),
+        ];
+        foreach ($fields as $field) {
+            if ($dbman->table_exists($table) && !$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026101100, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

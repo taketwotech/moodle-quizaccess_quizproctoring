@@ -864,6 +864,236 @@ function($, str, ModalFactory, EyeTracking) {
         });
     }
 
+
+    // --- Uploading frames to ProctorLink ------------------------------------
+    //
+    // Verify later analyses frames on ProctorLink's side after the attempt, so
+    // the browser sends each one as it is taken: presign, PUT straight to
+    // storage, then commit. Three small calls a minute, none of them carrying
+    // image bytes through Moodle.
+    //
+    // A drip rather than one batch at submit. The bytes are the same, but a
+    // candidate who closes the laptop at the end cannot take the whole attempt
+    // with them, the submit button never waits on an upload, and five hundred
+    // students finishing at eleven o'clock do not put their evidence on the
+    // wire in the same minute.
+    //
+    // Uploading is additive for now: frames are still stored on the Moodle
+    // server exactly as before. Running both is how we find out whether the
+    // pipeline holds before anything is switched off.
+
+    /** Where to upload, and the ticket to upload with. Empty when not issued. */
+    var uploadBase = '';
+    var uploadSessionId = '';
+    var uploadToken = '';
+
+    /** Frames waiting to go, oldest first. */
+    var uploadQueue = [];
+    var uploadSeq = 0;
+    var uploadDraining = false;
+    var uploadRetryTimer = null;
+    var uploadSent = 0;
+    var uploadDropped = 0;
+
+    /**
+     * Frames held while the network is away.
+     *
+     * At roughly 17 KB a frame this is about a megabyte, which is a quarter of
+     * an hour of a one-a-minute attempt. Past that the oldest go: a long
+     * outage should cost the start of the gap, not the student's memory.
+     */
+    var UPLOAD_MAX_QUEUE = 60;
+
+    /** Backoff between drain attempts, in ms. The last value repeats. */
+    var UPLOAD_RETRY_GAPS = [2000, 5000, 15000, 30000];
+    var uploadFailures = 0;
+
+    /**
+     * Point the uploader at a session. Called once, from init.
+     *
+     * @param {string} base Ingest base URL
+     * @param {string} sessionid ProctorLink session for this attempt
+     * @param {string} token Ticket scoped to that session
+     * @return {void}
+     */
+    function configureFrameUpload(base, sessionid, token) {
+        uploadBase = base || '';
+        uploadSessionId = sessionid || '';
+        uploadToken = token || '';
+    }
+
+    /**
+     * Whether this attempt uploads at all.
+     *
+     * @return {boolean}
+     */
+    function frameUploadEnabled() {
+        return Boolean(uploadBase && uploadSessionId && uploadToken);
+    }
+
+    /**
+     * Turn a data URL into bytes, for the PUT.
+     *
+     * @param {string} dataurl
+     * @return {Blob|null}
+     */
+    function dataUrlToBlob(dataurl) {
+        var parts = /^data:([^;]+);base64,(.*)$/.exec(dataurl || '');
+        if (!parts) {
+            return null;
+        }
+        try {
+            var binary = window.atob(parts[2]);
+            var bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            return new Blob([bytes], {type: parts[1]});
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * Queue a captured frame and start the drain.
+     *
+     * Never throws and never blocks the capture it was called from: a frame
+     * that cannot be queued is one frame, and the attempt carries on.
+     *
+     * @param {string} dataurl The frame, as captured
+     * @return {void}
+     */
+    function queueFrameForUpload(dataurl) {
+        if (!frameUploadEnabled() || !dataurl) {
+            return;
+        }
+        if (uploadQueue.length >= UPLOAD_MAX_QUEUE) {
+            uploadQueue.shift();
+            uploadDropped++;
+        }
+        uploadSeq++;
+        uploadQueue.push({
+            seq: uploadSeq,
+            ts: Math.floor(Date.now() / 1000),
+            dataurl: dataurl
+        });
+        drainUploadQueue();
+    }
+
+    /**
+     * One frame: ask for a URL, put the bytes there, say it landed.
+     *
+     * @param {Object} item Queued frame
+     * @return {Promise} Resolves when committed, rejects to be retried
+     */
+    function uploadOneFrame(item) {
+        var blob = dataUrlToBlob(item.dataurl);
+        if (!blob) {
+            // Unreadable rather than unsent. Retrying cannot fix it, so it is
+            // dropped here instead of blocking everything behind it.
+            return Promise.resolve();
+        }
+        var headers = {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + uploadToken
+        };
+        return window.fetch(uploadBase + '/frames/presign', {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify({
+                sessionId: uploadSessionId,
+                seq: item.seq,
+                ts: item.ts,
+                contentType: blob.type
+            })
+        }).then(function(response) {
+            if (!response.ok) {
+                throw new Error('presign ' + response.status);
+            }
+            return response.json();
+        }).then(function(ticket) {
+            return window.fetch(ticket.uploadUrl, {
+                method: 'PUT',
+                headers: {'Content-Type': blob.type},
+                body: blob
+            }).then(function(put) {
+                if (!put.ok) {
+                    throw new Error('put ' + put.status);
+                }
+                return ticket.key;
+            });
+        }).then(function(key) {
+            return window.fetch(uploadBase + '/frames/commit', {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify({
+                    sessionId: uploadSessionId,
+                    seq: item.seq,
+                    key: key
+                })
+            }).then(function(response) {
+                if (!response.ok) {
+                    throw new Error('commit ' + response.status);
+                }
+                uploadSent++;
+            });
+        });
+    }
+
+    /**
+     * Send what is queued, one at a time, oldest first.
+     *
+     * Serial on purpose: the frames of one attempt are small and arrive a
+     * minute apart, so there is nothing to gain from parallelism, and a queue
+     * that drains in order is one whose failures are easy to reason about.
+     *
+     * @return {void}
+     */
+    function drainUploadQueue() {
+        if (uploadDraining || !uploadQueue.length || !frameUploadEnabled()) {
+            return;
+        }
+        uploadDraining = true;
+
+        var item = uploadQueue[0];
+        uploadOneFrame(item).then(function() {
+            uploadQueue.shift();
+            uploadFailures = 0;
+            uploadDraining = false;
+            drainUploadQueue();
+        }).catch(function() {
+            // Left at the head of the queue. The network is the usual reason,
+            // and the next attempt is further away each time so a site that is
+            // down is not hammered by every student in the exam.
+            uploadDraining = false;
+            var gap = UPLOAD_RETRY_GAPS[Math.min(uploadFailures, UPLOAD_RETRY_GAPS.length - 1)];
+            uploadFailures++;
+            if (uploadRetryTimer) {
+                window.clearTimeout(uploadRetryTimer);
+            }
+            uploadRetryTimer = window.setTimeout(function() {
+                uploadRetryTimer = null;
+                drainUploadQueue();
+            }, gap);
+        });
+    }
+
+    /**
+     * What the attempt uploaded, for the seal at submit.
+     *
+     * Sent with end-session so the report can say "57 of 60 frames" rather
+     * than scoring an attempt on whatever happened to arrive.
+     *
+     * @return {Object} sent, queued and dropped counts
+     */
+    function frameUploadStats() {
+        return {
+            sent: uploadSent,
+            queued: uploadQueue.length,
+            dropped: uploadDropped
+        };
+    }
+
     Camera.prototype.proctoringimage = function() {
         if (quizTerminationInProgress || shouldSuppressMediaAlerts() || mediaAcquireInProgress) {
             return;
@@ -884,6 +1114,12 @@ function($, str, ModalFactory, EyeTracking) {
             attemptid: this.attemptid,
             mainimage: this.mainimage
         };
+        if (frameUploadEnabled()) {
+            // Reported on every capture rather than once at submit. A browser
+            // that never reaches submit still leaves a count behind, which is
+            // the case where knowing how much we missed matters most.
+            requestData.uploadedframes = frameUploadStats().sent;
+        }
         if (this.canvas) {
             requestData.imgBase64 = cropVideoFrameToDataUrl(this);
         }
@@ -891,6 +1127,9 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
         markProctorImageCaptured();
+        // Uploaded as well as stored, not instead of: running both is how we
+        // learn whether the pipeline holds before the local write is dropped.
+        queueFrameForUpload(requestData.imgBase64);
         postProctoringImageRequest(requestData);
     };
 
@@ -7453,8 +7692,12 @@ function($, str, ModalFactory, EyeTracking) {
         enablestudentvideo = 1, enablerecordaudio = 0, enableobjectdetect = 1, setinterval = 300,
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
         storeallimages = 0, enablescreenshare = 0, screenshareonly = 0,
-        warnontabswitch = 1, warnonfacetrack = 1, screenokinterval = 0) {
+        warnontabswitch = 1, warnonfacetrack = 1, screenokinterval = 0,
+        uploadbase = '', uploadsessionid = '', uploadtoken = '') {
         screenShareOnly = Boolean(Number(screenshareonly));
+        // Empty unless this attempt is Verify later and ProctorLink issued a
+        // ticket for it. Everything else leaves the uploader switched off.
+        configureFrameUpload(uploadbase, uploadsessionid, uploadtoken);
         // Seconds from the site setting, held in ms because every other timer
         // here is in ms. Zero means the site does not keep these stills.
         SCREEN_OK_INTERVAL = Math.max(0, Number(screenokinterval) || 0) * 1000;
