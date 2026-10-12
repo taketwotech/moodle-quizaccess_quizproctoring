@@ -3892,6 +3892,17 @@ function quizaccess_quizproctoring_score_summary(array $findings, array $perkind
 }
 
 /**
+ * Proctoring settings stored for a quiz.
+ *
+ * @param int $quizid quiz.id
+ * @return stdClass|false
+ */
+function quizaccess_quizproctoring_get_quiz_settings($quizid) {
+    global $DB;
+    return $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid]);
+}
+
+/**
  * Build the findings for one finished attempt and store its score.
  *
  * Called from the scheduled task after the attempt ends, and safe to call

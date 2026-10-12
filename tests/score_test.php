@@ -1,0 +1,390 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Scoring algorithm tests.
+ *
+ * @package    quizaccess_quizproctoring
+ * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace quizaccess_quizproctoring;
+
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/../lib.php');
+
+/**
+ * Scoring algorithm tests.
+ *
+ * @package    quizaccess_quizproctoring
+ * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+final class score_test extends \advanced_testcase {
+
+    /**
+     * One finding of a known kind.
+     *
+     * @param string $kind Finding kind
+     * @param int $corroborated 1 when the answer trail agreed
+     * @param int $timestart Start
+     * @param int $timeend End
+     * @return \stdClass
+     */
+    private function finding(string $kind, int $corroborated = 0, int $timestart = 100, int $timeend = 100): \stdClass {
+        return (object) [
+            'kind' => $kind,
+            'corroborated' => $corroborated,
+            'severity' => 0,
+            'timestart' => $timestart,
+            'timeend' => $timeend,
+        ];
+    }
+
+    /**
+     * Each kind moves the score at most three times.
+     *
+     * @covers ::quizaccess_quizproctoring_score_from_findings
+     */
+    public function test_kind_is_capped_at_three(): void {
+        $findings = [];
+        for ($i = 0; $i < 4; $i++) {
+            $findings[] = $this->finding('tabswitch');
+        }
+
+        $result = quizaccess_quizproctoring_score_from_findings($findings);
+
+        // 3 points each, and the fourth tab switch is recorded but free.
+        $this->assertSame(91, $result['score']);
+        $this->assertSame(9, $result['deducted']);
+        $this->assertSame(9, $result['perkind']['tabswitch']);
+        $this->assertSame(3, $findings[3]->severity);
+    }
+
+    /**
+     * A corroborated finding uses the second weight.
+     *
+     * @covers ::quizaccess_quizproctoring_score_from_findings
+     */
+    public function test_corroborated_weight(): void {
+        $result = quizaccess_quizproctoring_score_from_findings([
+            $this->finding('tabswitch', 1),
+        ]);
+
+        $this->assertSame(75, $result['score']);
+        $this->assertSame(25, $result['deducted']);
+    }
+
+    /**
+     * The score cannot go below zero.
+     *
+     * @covers ::quizaccess_quizproctoring_score_from_findings
+     */
+    public function test_score_floors_at_zero(): void {
+        $findings = [];
+        for ($i = 0; $i < 3; $i++) {
+            $findings[] = $this->finding('facemismatch');
+        }
+
+        $result = quizaccess_quizproctoring_score_from_findings($findings);
+
+        $this->assertSame(0, $result['score']);
+        $this->assertSame(135, $result['deducted']);
+    }
+
+    /**
+     * A microphone alert and an unknown kind are stored and score nothing.
+     *
+     * @covers ::quizaccess_quizproctoring_score_from_findings
+     */
+    public function test_unscored_kinds(): void {
+        $result = quizaccess_quizproctoring_score_from_findings([
+            $this->finding('microphoneoff'),
+            $this->finding('notakind'),
+        ]);
+
+        $this->assertSame(100, $result['score']);
+        $this->assertSame([], $result['perkind']);
+    }
+
+    /**
+     * Band boundaries, including coverage too thin to judge.
+     *
+     * @covers ::quizaccess_quizproctoring_score_band
+     */
+    public function test_score_band(): void {
+        $this->assertSame('notassessable', quizaccess_quizproctoring_score_band(100, 79));
+        $this->assertSame('clean', quizaccess_quizproctoring_score_band(85, 80));
+        $this->assertSame('review', quizaccess_quizproctoring_score_band(84, 80));
+        $this->assertSame('review', quizaccess_quizproctoring_score_band(60, 100));
+        $this->assertSame('serious', quizaccess_quizproctoring_score_band(59, 80));
+    }
+
+    /**
+     * A first answer does not corroborate. A revisit inside the window does.
+     *
+     * @covers ::quizaccess_quizproctoring_corroborate
+     */
+    public function test_corroboration_window(): void {
+        $inside = $this->finding('tabswitch', 0, 1000, 1000);
+        $outside = $this->finding('tabswitch', 0, 1000, 1000);
+        $firstanswer = (object) ['time' => 1030, 'slot' => 1, 'sequencenumber' => 1];
+        $revisit = (object) ['time' => 1030, 'slot' => 1, 'sequencenumber' => 2];
+        $late = (object) ['time' => 1070, 'slot' => 2, 'sequencenumber' => 2];
+
+        $this->assertSame(0, quizaccess_quizproctoring_corroborate([$inside], [$firstanswer], 60));
+        $this->assertSame(0, (int) $inside->corroborated);
+
+        $this->assertSame(1, quizaccess_quizproctoring_corroborate([$inside], [$revisit], 60));
+        $this->assertSame(1, (int) $inside->corroborated);
+
+        $this->assertSame(0, quizaccess_quizproctoring_corroborate([$outside], [$late], 60));
+        $this->assertSame(0, (int) $outside->corroborated);
+    }
+
+    /**
+     * Five different questions after a long silence are one burst.
+     *
+     * @covers ::quizaccess_quizproctoring_trail_findings
+     */
+    public function test_answer_burst_after_silence(): void {
+        $attempt = (object) [
+            'quiz' => 4,
+            'userid' => 8,
+            'id' => 15,
+            'timestart' => 10000,
+            'timefinish' => 12000,
+            'courseid' => 0,
+        ];
+        $events = [];
+        for ($slot = 1; $slot <= 5; $slot++) {
+            $events[] = (object) [
+                'time' => 10400 + ($slot * 10),
+                'slot' => $slot,
+                'sequencenumber' => 1,
+            ];
+        }
+
+        $findings = array_values(array_filter(
+            quizaccess_quizproctoring_trail_findings($attempt, $events),
+            function ($finding) {
+                return $finding->kind === 'answerburst';
+            }
+        ));
+
+        $this->assertCount(1, $findings);
+        $this->assertSame(1, (int) $findings[0]->corroborated);
+    }
+
+    /**
+     * Captures of one kind inside the gap are one finding. A later one is another.
+     *
+     * @covers ::quizaccess_quizproctoring_build_findings
+     */
+    public function test_findings_collapse_inside_the_gap(): void {
+        $this->resetAfterTest();
+        [$attempt] = $this->start_attempt();
+        $start = (int) $attempt->timestart;
+
+        $this->store_capture($attempt, 'minimizedetected', $start + 10, 'a.jpg');
+        $this->store_capture($attempt, 'minimizedetected', $start + 40, 'b.jpg');
+        $this->store_capture($attempt, 'minimizedetected', $start + 200, 'c.jpg');
+        $this->store_capture($attempt, 'nomicrophonedisabled', $start + 50, 'd.jpg');
+        $this->store_capture($attempt, 'notastatus', $start + 60, 'e.jpg');
+
+        $findings = quizaccess_quizproctoring_build_findings($attempt);
+
+        $local = array_values(array_filter($findings, function ($finding) {
+            return $finding->source === 'local';
+        }));
+        $this->assertCount(3, $local);
+        $this->assertSame('tabswitch', $local[0]->kind);
+        $this->assertSame(2, (int) $local[0]->occurrences);
+        $this->assertSame($start + 40, (int) $local[0]->timeend);
+        $this->assertSame('microphoneoff', $local[1]->kind);
+        $this->assertSame('tabswitch', $local[2]->kind);
+        $this->assertSame(1, (int) $local[2]->occurrences);
+    }
+
+    /**
+     * Rebuilding local findings leaves a remote finding in place.
+     *
+     * @covers ::quizaccess_quizproctoring_build_findings
+     */
+    public function test_rebuild_keeps_remote_findings(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$attempt] = $this->start_attempt();
+
+        $remoteid = $DB->insert_record('quizaccess_quizproctoring_fi', (object) [
+            'quizid' => $attempt->quiz,
+            'userid' => $attempt->userid,
+            'attemptid' => $attempt->id,
+            'kind' => 'facemismatch',
+            'source' => 'remote',
+            'severity' => 45,
+            'corroborated' => 0,
+            'occurrences' => 1,
+            'timestart' => (int) $attempt->timestart,
+            'timeend' => (int) $attempt->timestart,
+            'detail' => null,
+            'timecreated' => time(),
+        ]);
+        $this->store_capture($attempt, 'minimizedetected', (int) $attempt->timestart + 5, 'a.jpg');
+        quizaccess_quizproctoring_build_findings($attempt);
+        quizaccess_quizproctoring_build_findings($attempt);
+
+        $rows = $DB->get_records('quizaccess_quizproctoring_fi', ['attemptid' => $attempt->id]);
+        $remote = array_filter($rows, function ($row) {
+            return $row->source === 'remote';
+        });
+        $local = array_filter($rows, function ($row) {
+            return $row->source === 'local';
+        });
+        $this->assertCount(1, $remote);
+        $this->assertArrayHasKey($remoteid, $remote);
+        $this->assertCount(1, $local);
+    }
+
+    /**
+     * Coverage is captures received against the interval, and unknown coverage is full.
+     *
+     * @covers ::quizaccess_quizproctoring_attempt_coverage
+     */
+    public function test_attempt_coverage(): void {
+        $this->resetAfterTest();
+        [$attempt] = $this->start_attempt();
+        $attempt->timestart = 1000;
+        $attempt->timefinish = 1600;
+
+        $this->assertSame(100, quizaccess_quizproctoring_attempt_coverage($attempt, (object) ['time_interval' => 0]));
+        // One interval or less is treated as full coverage.
+        $attempt->timefinish = 1060;
+        $this->assertSame(100, quizaccess_quizproctoring_attempt_coverage($attempt, (object) ['time_interval' => 60]));
+
+        $attempt->timefinish = 1600;
+        for ($i = 0; $i < 5; $i++) {
+            $this->store_capture($attempt, 'minimizedetected', 1000 + $i, 'f' . $i . '.jpg');
+        }
+        // Ten captures expected, five stored.
+        $this->assertSame(50, quizaccess_quizproctoring_attempt_coverage($attempt, (object) ['time_interval' => 60]));
+    }
+
+    /**
+     * A finished attempt is scored from its captures and can be scored again.
+     *
+     * @covers ::quizaccess_quizproctoring_score_attempt
+     */
+    public function test_score_attempt_stores_and_rewrites(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$attempt, $quiz] = $this->start_attempt();
+        set_config('score_basis', 'evidence', 'quizaccess_quizproctoring');
+        $DB->insert_record('quizaccess_quizproctoring', (object) [
+            'quizid' => $quiz->id,
+            'enableproctoring' => 1,
+            'proctoringmode' => 'monitor',
+            'time_interval' => 30,
+            'enableteacherproctor' => 0,
+            'storeallimages' => 0,
+            'enableprofilematch' => 0,
+            'enablestudentvideo' => 0,
+            'enableeyecheck' => 0,
+            'enableuploadidentity' => 0,
+            'enableeyecheckreal' => 0,
+            'enablerecordaudio' => 0,
+            'enableobjectdetect' => 0,
+            'enablescreenshare' => 0,
+            'screenshareonly' => 0,
+            'warn_on_tabswitch' => 1,
+            'warn_on_facetrack' => 1,
+        ]);
+        $attempt->timefinish = (int) $attempt->timestart + 20;
+        $this->store_capture($attempt, 'minimizedetected', (int) $attempt->timestart + 10, 'a.jpg');
+
+        $row = quizaccess_quizproctoring_score_attempt($attempt);
+
+        $this->assertSame(97, (int) $row->score);
+        $this->assertSame('clean', $row->band);
+        $this->assertSame('evidence', $row->basis);
+        $stored = $DB->get_record('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id], '*', MUST_EXIST);
+        $this->assertSame($stored->id, $row->id);
+
+        $again = quizaccess_quizproctoring_score_attempt($attempt);
+        $this->assertSame($stored->id, $again->id);
+        $this->assertSame(1, $DB->count_records('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id]));
+    }
+
+    /**
+     * Start one attempt with a question in it.
+     *
+     * @return array attempt row and quiz record
+     */
+    private function start_attempt(): array {
+        $course = $this->getDataGenerator()->create_course();
+        $quizgenerator = $this->getDataGenerator()->get_plugin_generator('mod_quiz');
+        $quiz = $quizgenerator->create_instance([
+            'course' => $course->id,
+            'questionsperpage' => 0,
+            'grade' => 100.0,
+            'sumgrades' => 1,
+        ]);
+        $questiongenerator = $this->getDataGenerator()->get_plugin_generator('core_question');
+        $category = $questiongenerator->create_question_category();
+        $question = $questiongenerator->create_question('shortanswer', null, ['category' => $category->id]);
+        quiz_add_quiz_question($question->id, $quiz);
+
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $quizobj = \mod_quiz\quiz_settings::create($quiz->id, $user->id);
+        $quba = \question_engine::make_questions_usage_by_activity('mod_quiz', $quizobj->get_context());
+        $quba->set_preferred_behaviour($quizobj->get_quiz()->preferredbehaviour);
+        $now = time();
+        $attempt = quiz_create_attempt($quizobj, 1, false, $now, false);
+        quiz_start_new_attempt($quizobj, $quba, $attempt, 1, $now);
+        quiz_attempt_save_started($quizobj, $quba, $attempt);
+
+        return [$attempt, $quiz];
+    }
+
+    /**
+     * Store one capture row for an attempt.
+     *
+     * @param \stdClass $attempt Attempt row
+     * @param string $status Capture status
+     * @param int $time Created time
+     * @param string $name Image name
+     * @return void
+     */
+    private function store_capture(\stdClass $attempt, string $status, int $time, string $name): void {
+        global $DB;
+        $DB->insert_record('quizaccess_quizproctoring_da', (object) [
+            'userid' => $attempt->userid,
+            'quizid' => $attempt->quiz,
+            'user_identity' => 0,
+            'userimg' => $name,
+            'image_status' => 'A',
+            'timecreated' => $time,
+            'timemodified' => $time,
+            'attemptid' => $attempt->id,
+            'deleted' => 0,
+            'status' => $status,
+            'isautosubmit' => 0,
+        ]);
+    }
+}
