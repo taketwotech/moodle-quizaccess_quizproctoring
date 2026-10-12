@@ -33,7 +33,7 @@ use Exception;
  * @copyright  2024 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class checkGetUserInfo extends scheduled_task {
+class check_get_user_info extends scheduled_task {
     /**
      * Task Name
      *

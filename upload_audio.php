@@ -28,7 +28,6 @@ define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
-require_once(__DIR__ . '/compat.php');
 require_login();
 require_sesskey();
 global $USER, $DB;
@@ -56,7 +55,7 @@ $attempt = $DB->get_record('quiz_attempts', [
     'quiz' => $quizid,
 ], '*', MUST_EXIST);
 
-$allowedstates = [\mod_quiz\quiz_attempt::IN_PROGRESS, \mod_quiz\quiz_attempt::FINISHED];
+$allowedstates = [\quizaccess_quizproctoring\quiz_attempt::IN_PROGRESS, \quizaccess_quizproctoring\quiz_attempt::FINISHED];
 if (!in_array($attempt->state, $allowedstates, true)) {
     echo json_encode([
         'status' => 'error',
@@ -64,7 +63,7 @@ if (!in_array($attempt->state, $allowedstates, true)) {
     ]);
     exit;
 }
-if ($attempt->state === \mod_quiz\quiz_attempt::FINISHED) {
+if ($attempt->state === \quizaccess_quizproctoring\quiz_attempt::FINISHED) {
     $grace = 5 * MINSECS;
     $finishedat = max((int) $attempt->timefinish, (int) $attempt->timemodified);
     if ($finishedat > 0 && (time() - $finishedat) > $grace) {

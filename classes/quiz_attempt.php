@@ -15,24 +15,31 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Map quiz classes that moved into namespaces in Moodle 4.2.
+ * Local name for the quiz attempt class.
  *
  * Moodle 4.0 and 4.1 define quiz_attempt in mod/quiz/attemptlib.php.
- * Moodle 4.2+ autoloads mod_quiz\quiz_attempt.
+ * Moodle 4.2 (2023042400) and later autoload mod_quiz\quiz_attempt.
+ * The alias stays in this component so the plugin does not declare a class
+ * inside the mod_quiz namespace. $plugin->supported in version.php still
+ * covers 4.0 through 5.2.
  *
  * @package    quizaccess_quizproctoring
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
+namespace quizaccess_quizproctoring;
+
 defined('MOODLE_INTERNAL') || die();
 
-if (!class_exists('mod_quiz\\quiz_attempt')) {
-    if (!class_exists('quiz_attempt', false)) {
-        global $CFG;
+global $CFG;
+
+if (!class_exists(__NAMESPACE__ . '\\quiz_attempt', false)) {
+    // Moodle 4.2 introduced the namespaced attempt class.
+    if ((int) $CFG->version >= 2023042400) {
+        class_alias('\\mod_quiz\\quiz_attempt', __NAMESPACE__ . '\\quiz_attempt');
+    } else {
         require_once($CFG->dirroot . '/mod/quiz/attemptlib.php');
-    }
-    if (class_exists('quiz_attempt', false) && !class_exists('mod_quiz\\quiz_attempt', false)) {
-        class_alias('quiz_attempt', 'mod_quiz\\quiz_attempt');
+        class_alias('\\quiz_attempt', __NAMESPACE__ . '\\quiz_attempt');
     }
 }

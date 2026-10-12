@@ -78,7 +78,6 @@ class provider implements
             'userimg' => 'privacy:metadata:quizaccess_quizproctoring_da:userimg',
             'status' => 'privacy:metadata:quizaccess_quizproctoring_da:status',
             'response' => 'privacy:metadata:quizaccess_quizproctoring_da:response',
-            'aws_response' => 'privacy:metadata:quizaccess_quizproctoring_da:aws_response',
             'timecreated' => 'privacy:metadata:quizaccess_quizproctoring_da:timecreated',
         ], 'privacy:metadata:quizaccess_quizproctoring_da');
 
@@ -89,7 +88,6 @@ class provider implements
             'userimg' => 'privacy:metadata:quizaccess_quizproctoring_ma:userimg',
             'deviceinfo' => 'privacy:metadata:quizaccess_quizproctoring_ma:deviceinfo',
             'response' => 'privacy:metadata:quizaccess_quizproctoring_ma:response',
-            'aws_response' => 'privacy:metadata:quizaccess_quizproctoring_ma:aws_response',
             'uploadtoken' => 'privacy:metadata:quizaccess_quizproctoring_ma:uploadtoken',
             'timecreated' => 'privacy:metadata:quizaccess_quizproctoring_ma:timecreated',
         ], 'privacy:metadata:quizaccess_quizproctoring_ma');
@@ -338,7 +336,6 @@ class provider implements
                 'status' => $record->status,
                 'deviceinfo' => $record->deviceinfo ?? '',
                 'response' => $record->response,
-                'aws_response' => $record->aws_response,
                 'timecreated' => transform::datetime((int) $record->timecreated),
             ]);
             $file = quizaccess_quizproctoring_get_image_file($record, $table);

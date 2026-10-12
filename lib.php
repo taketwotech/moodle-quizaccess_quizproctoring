@@ -25,8 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->libdir . '/filelib.php');
-require_once(__DIR__ . '/compat.php');
-use mod_quiz\quiz_attempt;
+use quizaccess_quizproctoring\quiz_attempt;
 
 /**
  * Raised when the warning threshold finishes the attempt.
@@ -1943,7 +1942,6 @@ function quizproctoring_storeimage(
     $record->status = $status;
     $record->image_status = 'A';
     $record->timemodified = time();
-    $record->aws_response = 'take2';
     $record->response = $response;
     $id = $DB->insert_record('quizaccess_quizproctoring_da', $record);
 
@@ -2193,7 +2191,6 @@ function quizproctoring_storemainimage(
     $record->status = $status;
     $record->image_status = 'I';
     $record->timemodified = time();
-    $record->aws_response = 'take2';
     $record->response = $response;
     if ($mainimage && isset($eyedetectionvalue)) {
         $record->iseyecheck = $eyedetectionvalue;

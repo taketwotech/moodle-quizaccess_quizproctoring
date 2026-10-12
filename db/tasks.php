@@ -27,7 +27,7 @@ defined('MOODLE_INTERNAL') || die;
 
 $tasks = [
     [
-        'classname' => 'quizaccess_quizproctoring\task\checkGetUserInfo',
+        'classname' => 'quizaccess_quizproctoring\task\check_get_user_info',
         'blocking' => 0,
         'minute' => '0',
         'hour' => '0,12',

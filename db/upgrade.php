@@ -409,7 +409,7 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
     }
 
     if ($oldversion < 2025061704) {
-        $task = new \quizaccess_quizproctoring\task\mainImagesTask();
+        $task = new \quizaccess_quizproctoring\task\main_images_task();
         $task->set_component('quizaccess_quizproctoring');
 
         \core\task\manager::queue_adhoc_task($task);
@@ -1155,6 +1155,32 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         }
 
         upgrade_plugin_savepoint(true, 2026101100, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026101206) {
+        // aws_response only ever stored the literal 'take2'. The analysis lives
+        // in response. Drop the column named for a vendor the plugin no longer uses.
+        foreach (['quizaccess_quizproctoring_da', 'quizaccess_quizproctoring_ma'] as $tablename) {
+            $table = new xmldb_table($tablename);
+            $field = new xmldb_field('aws_response');
+            if ($dbman->table_exists($table) && $dbman->field_exists($table, $field)) {
+                $dbman->drop_field($table, $field);
+            }
+        }
+
+        // Keep a customised schedule when the task class moves to a lowercase name.
+        $taskrenames = [
+            '\\quizaccess_quizproctoring\\task\\checkGetUserInfo' => '\\quizaccess_quizproctoring\\task\\check_get_user_info',
+            'quizaccess_quizproctoring\\task\\checkGetUserInfo' => '\\quizaccess_quizproctoring\\task\\check_get_user_info',
+            '\\quizaccess_quizproctoring\\task\\mainImagesTask' => '\\quizaccess_quizproctoring\\task\\main_images_task',
+            'quizaccess_quizproctoring\\task\\mainImagesTask' => '\\quizaccess_quizproctoring\\task\\main_images_task',
+        ];
+        foreach ($taskrenames as $oldname => $newname) {
+            $DB->set_field('task_scheduled', 'classname', $newname, ['classname' => $oldname]);
+            $DB->set_field('task_adhoc', 'classname', $newname, ['classname' => $oldname]);
+        }
+
+        upgrade_plugin_savepoint(true, 2026101206, 'quizaccess', 'quizproctoring');
     }
 
     return true;

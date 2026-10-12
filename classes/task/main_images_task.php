@@ -33,7 +33,7 @@ use Exception;
  * @copyright  2025 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class mainImagesTask extends \core\task\adhoc_task {
+class main_images_task extends \core\task\adhoc_task {
     /**
      * Execute Task.
      *
@@ -57,7 +57,6 @@ class mainImagesTask extends \core\task\adhoc_task {
             $newrecord->image_status = $record->image_status;
             $newrecord->timecreated = $record->timecreated;
             $newrecord->timemodified = $record->timemodified;
-            $newrecord->aws_response = $record->aws_response;
             $newrecord->attemptid = $record->attemptid;
             $newrecord->deleted = $record->deleted;
             $newrecord->status = $record->status;

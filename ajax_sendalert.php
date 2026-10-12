@@ -30,7 +30,6 @@ if (!defined('MOODLE_INTERNAL')) {
 }
 require_once($CFG->libdir . '/completionlib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
-require_once(__DIR__ . '/compat.php');
 require_once(__DIR__ . '/lib.php');
 
 /**
@@ -74,7 +73,7 @@ function quizaccess_quizproctoring_service_send_alert(
     quizaccess_quizproctoring_require_attempt_actor($attemptid, $quizid, $context, $userid);
 
     if ($quizsubmit) {
-        $attemptobj = \mod_quiz\quiz_attempt::create($attemptid);
+        $attemptobj = \quizaccess_quizproctoring\quiz_attempt::create($attemptid);
         quizaccess_quizproctoring_close_attempt_session($attemptid, 'terminated');
         $attemptobj->process_finish(time(), false);
         $autosubmitdata = $DB->get_record('quizaccess_quizproctoring_ma', [
