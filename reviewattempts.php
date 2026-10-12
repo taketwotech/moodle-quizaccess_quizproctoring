@@ -50,7 +50,11 @@ if ($proctoringimageshow == 1) {
 
     $PAGE->navbar->add(
         get_string('quizaccess_quizproctoring', 'quizaccess_quizproctoring'),
-        '/mod/quiz/accessrule/quizproctoring/reviewattempts.php'
+        new moodle_url('/mod/quiz/accessrule/quizproctoring/reviewattempts.php', [
+            'userid' => $userid,
+            'cmid' => $cmid,
+            'quizid' => $quizid,
+        ])
     );
     $storerecord = quizaccess_quizproctoring_effective_settings(
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance])
@@ -68,131 +72,41 @@ if ($proctoringimageshow == 1) {
     // on the first visit and the attempts table stays empty until refresh.
     $lightboxjs = (new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/lightbox.min.js'))->out(false);
 
-    $columnsconfig = [
-        '{ orderable: true }',
-        '{ orderable: true }', // Proctor score.
-        '{ orderable: true }',
-        '{ orderable: true }',
-        '{ orderable: true }',
-        '{ orderable: false }',
-        '{ orderable: false }',
-    ];
-
+    $columns = [true, true, true, true, true, false, false];
     if ($enableaudio) {
-        $columnsconfig[] = '{ orderable: false }';
+        $columns[] = false;
     }
-
-    $columnsconfig[] = '{ orderable: true }';
-    $columnsconfig[] = '{ orderable: true }';
-
+    $columns[] = true;
+    $columns[] = true;
     if ($enableteacherproctor == 1) {
-        $columnsconfig[] = '{ orderable: true }'; // Alerts column.
-        $columnsconfig[] = '{ orderable: true }'; // Teacher submitted column.
+        $columns[] = true;
+        $columns[] = true;
     }
-
     if ($enableeyecheckreal == 1) {
-        $columnsconfig[] = '{ orderable: true }';
-        $columnsconfig[] = '{ orderable: true }';
+        $columns[] = true;
+        $columns[] = true;
     }
-    $columnsconfig[] = '{ orderable: false }';
+    $columns[] = false;
 
-    $columnsjs = '[' . implode(',', $columnsconfig) . ']';
-
-    $PAGE->requires->js_init_code("
-        require(['jquery'], function($) {
-            var enableteacherproctor = {$enableteacherproctorjs};
-            var enableeyecheckreal = {$enableeyecheckrealjs};
-            function startAttemptsReport() {
-                if ($.fn.dataTable && $.fn.dataTable.isDataTable('#attemptsreporttable')) {
-                    window.attemptsReportTable = $('#attemptsreporttable').DataTable();
-                    return;
-                }
-                window.attemptsReportTable = $('#attemptsreporttable').DataTable({
-                serverSide: true,
-                processing: true,
-                ajax: {
-                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/reviewattempts_ajax.php',
-                    type: 'POST',
-                    data: {
-                        userid: {$userid},
-                        quizid: {$quizid},
-                        cmid: {$cmid},
-                        enableteacherproctor: enableteacherproctor,
-                        enableeyecheckreal: enableeyecheckreal,
-                        enableaudio: {$enableaudiojs}
-                    }
-                },
-                pageLength: {$reportingpagination},
-                lengthMenu: [ [10, 25, 50, 100], [10, 25, 50, 100] ],
-                columns: {$columnsjs},
-                // Worst first: the score column exists so a reviewer can
-                // open a handful of rows instead of all of them.
-                order: [[1, 'asc']],
-                language: {
-                    search: 'Search:',
-                    lengthMenu: 'Show _MENU_ per page',
-                    info: 'Showing _START_ to _END_ of _TOTAL_ entries',
-                    paginate: {
-                        first: 'First',
-                        last: 'Last',
-                        next: 'Next',
-                        previous: 'Previous'
-                    },
-                    zeroRecords: 'No matching records found',
-                    infoEmpty: 'No records available',
-                    infoFiltered: '(filtered from _MAX_ total records)'
-                }
-            });
-            }
-
-            function loadScript(url, onload) {
-                fetch(url).then(function(response) {
-                    return response.text();
-                }).then(function(src) {
-                    // Hide AMD define so the file attaches to Moodle's jQuery.
-                    var loader = new Function('jQuery', 'define', 'exports', 'module', src);
-                    loader($, undefined, undefined, undefined);
-                    onload();
-                    return null;
-                }).catch(function() {
-                    return null;
-                });
-            }
-
-            window.jQuery = $;
-            loadScript(" . json_encode($lightboxjs) . ", function() {
-                if (typeof lightbox === 'undefined' || !lightbox.init) {
-                    return;
-                }
-                var originalInit = lightbox.init.bind(lightbox);
-                var started = false;
-                lightbox.init = function() {
-                    if (started) {
-                        return;
-                    }
-                    started = true;
-                    originalInit();
-                };
-                lightbox.init();
-            });
-
-            if ($.fn.DataTable) {
-                startAttemptsReport();
-            } else {
-                loadScript('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js', startAttemptsReport);
-            }
-        });
-    ");
-
+    $PAGE->requires->js_call_amd('quizaccess_quizproctoring/review_attempts_table', 'init', [[
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'cmid' => $cmid,
+        'enableteacherproctor' => (int) $enableteacherproctorjs,
+        'enableeyecheckreal' => (int) $enableeyecheckrealjs,
+        'enableaudio' => $enableaudiojs,
+        'pageLength' => $reportingpagination,
+        'columns' => $columns,
+        'ajaxUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/reviewattempts_ajax.php'))->out(false),
+        'lightboxUrl' => $lightboxjs,
+        'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
+    ]]);
     $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
     $PAGE->requires->strings_for_js(['noimageswarning', 'proctoringimages',
         'attemptstarted', 'proctoringidentity', 'allimages', 'eyeofferror',
         'alerts', 'proctoringaudio', 'reprocessimages', 'reprocessimages_busy', 'reprocessimages_processing',
         'reprocessimages_error'], 'quizaccess_quizproctoring');
     $PAGE->requires->css(new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/css/lightbox.min.css'));
-
-    echo '<input type="hidden" id="storeallimages" name="storeallimages" value="' . $storerecord->storeallimages . '" />';
-    echo '<input type="hidden" id="enableteacherproctor" name="enableteacherproctor" value="' . $enableteacherproctor . '" />';
 
     $headers = [
         get_string("attempts", "quizaccess_quizproctoring"),
@@ -236,28 +150,30 @@ if ($proctoringimageshow == 1) {
     $headers[] = get_string("generatereport", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('generatereport', 'quizaccess_quizproctoring'));
 
-    $btn = '';
+    $backurl = '';
+    $backlabel = '';
     if (has_capability('quizaccess/quizproctoring:quizproctoringreport', $context)) {
-        $backurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport.php', [
+        $backurl = (new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport.php', [
             'cmid' => $cmid, 'quizid' => $quizid,
-        ]);
-        $btn = '<a class="btn btn-primary" href="' . $backurl . '">' .
-            get_string('userimagereport', 'quizaccess_quizproctoring') .
-            '</a>';
+        ]))->out(false);
+        $backlabel = get_string('userimagereport', 'quizaccess_quizproctoring');
     }
     echo $OUTPUT->header();
-    echo '<div class="headtitle">' .
-        '<p>' . get_string('reviewattemptsu', 'quizaccess_quizproctoring', fullname($user) . ' (' . $user->email . ')') . '</p>' .
-        '<div>' . $btn . '</div>' .
-        '</div><br/>';
-
-    echo '<table id="attemptsreporttable" class="display" style="width:100%">';
-    echo '<thead><tr>';
-    foreach ($headers as $headcol) {
-        echo '<th>' . $headcol . '</th>';
-    }
-    echo '</tr></thead>';
-    echo '</table>';
+    echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_quizproctoring\output\page(
+        'quizaccess_quizproctoring/review_attempts',
+        [
+            'storeallimages' => (int) $storerecord->storeallimages,
+            'enableteacherproctor' => (int) $enableteacherproctor,
+            'title' => get_string(
+                'reviewattemptsu',
+                'quizaccess_quizproctoring',
+                fullname($user) . ' (' . $user->email . ')'
+            ),
+            'backurl' => $backurl,
+            'backlabel' => $backlabel,
+            'headers' => \quizaccess_quizproctoring\output\page::headers($headers),
+        ]
+    ));
     echo $OUTPUT->footer();
 } else {
     redirect(new moodle_url('/'));

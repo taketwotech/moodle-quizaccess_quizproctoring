@@ -25,6 +25,27 @@ function($, ModalFactory, Templates, str, notification) {
     });
 
     /**
+     * Plugin script URL. The directory is resolved from the site root, and
+     * query values are encoded by the URL API.
+     *
+     * @param {string} file Script name
+     * @param {object} [params] Query parameters
+     * @return {string}
+     */
+    function pluginUrl(file, params) {
+        var base = new URL('mod/quiz/accessrule/quizproctoring/', M.cfg.wwwroot.replace(/\/?$/, '/'));
+        var url = new URL(file, base);
+        if (params) {
+            Object.keys(params).forEach(function(key) {
+                if (params[key] !== undefined && params[key] !== null) {
+                    url.searchParams.set(key, params[key]);
+                }
+            });
+        }
+        return url.href;
+    }
+
+    /**
      * @param {number} ms Milliseconds to wait
      * @return {Promise}
      */
@@ -128,7 +149,7 @@ function($, ModalFactory, Templates, str, notification) {
             var data;
             try {
                 data = await $.ajax({
-                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_reprocess.php',
+                    url: pluginUrl('ajax_reprocess.php'),
                     method: 'POST',
                     dataType: 'json',
                     timeout: 90000,
@@ -214,8 +235,12 @@ function($, ModalFactory, Templates, str, notification) {
                 var cmid = $(this).data('cmid');
                 var quizid = $(this).data('quizid');
                 var userid = $(this).data('userid');
-                var newUrl = M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/proctoringreport.php?sesskey='
-                + M.cfg.sesskey + '&delete=' + userid + '&cmid=' + cmid + '&quizid=' + quizid;
+                var newUrl = pluginUrl('proctoringreport.php', {
+                    sesskey: M.cfg.sesskey,
+                    delete: userid,
+                    cmid: cmid,
+                    quizid: quizid
+                });
                 Promise.all([
                     str.get_string('deleteallimagesuser', 'quizaccess_quizproctoring', username),
                     str.get_string('confirmation', 'quizaccess_quizproctoring'),
@@ -268,8 +293,12 @@ function($, ModalFactory, Templates, str, notification) {
                 var cmid = $(this).data('cmid');
                 var quizid = $(this).data('quizid');
                 var userid = $(this).data('userid');
-                var newUrl = M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/proctoringreport.php?sesskey='
-                + M.cfg.sesskey + '&deleteaudio=' + userid + '&cmid=' + cmid + '&quizid=' + quizid;
+                var newUrl = pluginUrl('proctoringreport.php', {
+                    sesskey: M.cfg.sesskey,
+                    deleteaudio: userid,
+                    cmid: cmid,
+                    quizid: quizid
+                });
                 Promise.all([
                     str.get_string('deleteallaudiosuser', 'quizaccess_quizproctoring', username),
                     str.get_string('confirmation', 'quizaccess_quizproctoring'),
@@ -321,8 +350,11 @@ function($, ModalFactory, Templates, str, notification) {
                 var quizname = $(this).data('quiz');
                 var cmid = $(this).data('cmid');
                 var quizid = $(this).data('quizid');
-                var newUrl = M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/imagesreport.php?sesskey='
-                + M.cfg.sesskey + '&cmid=' + cmid + '&delete=' + quizid;
+                var newUrl = pluginUrl('imagesreport.php', {
+                    sesskey: M.cfg.sesskey,
+                    cmid: cmid,
+                    delete: quizid
+                });
                 Promise.all([
                     str.get_string('deleteallimagesquiz', 'quizaccess_quizproctoring', quizname),
                     str.get_string('confirmation', 'quizaccess_quizproctoring'),
@@ -374,8 +406,11 @@ function($, ModalFactory, Templates, str, notification) {
                 var quizname = $(this).data('quiz');
                 var cmid = $(this).data('cmid');
                 var quizid = $(this).data('quizid');
-                var newUrl = M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/imagesreport.php?sesskey='
-                + M.cfg.sesskey + '&cmid=' + cmid + '&deleteaudioquiz=' + quizid;
+                var newUrl = pluginUrl('imagesreport.php', {
+                    sesskey: M.cfg.sesskey,
+                    cmid: cmid,
+                    deleteaudioquiz: quizid
+                });
                 Promise.all([
                     str.get_string('deleteallaudiosquiz', 'quizaccess_quizproctoring', quizname),
                     str.get_string('confirmation', 'quizaccess_quizproctoring'),
@@ -427,8 +462,11 @@ function($, ModalFactory, Templates, str, notification) {
                 var coursename = $(this).data('course');
                 var cmid = $(this).data('cmid');
                 var courseid = $(this).data('courseid');
-                var newUrl = M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/imagesreport.php?sesskey='
-                + M.cfg.sesskey + '&cmid=' + cmid + '&deleteaudiocourse=' + courseid;
+                var newUrl = pluginUrl('imagesreport.php', {
+                    sesskey: M.cfg.sesskey,
+                    cmid: cmid,
+                    deleteaudiocourse: courseid
+                });
                 Promise.all([
                     str.get_string('deleteallaudioscourse', 'quizaccess_quizproctoring', coursename),
                     str.get_string('confirmation', 'quizaccess_quizproctoring'),
@@ -480,8 +518,11 @@ function($, ModalFactory, Templates, str, notification) {
                 var coursename = $(this).data('course');
                 var cmid = $(this).data('cmid');
                 var courseid = $(this).data('courseid');
-                var newUrl = M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/imagesreport.php?sesskey='
-                + M.cfg.sesskey + '&cmid=' + cmid + '&delcourse=' + courseid;
+                var newUrl = pluginUrl('imagesreport.php', {
+                    sesskey: M.cfg.sesskey,
+                    cmid: cmid,
+                    delcourse: courseid
+                });
                 Promise.all([
                     str.get_string('deleteallimagescourse', 'quizaccess_quizproctoring', coursename),
                     str.get_string('confirmation', 'quizaccess_quizproctoring'),
@@ -612,7 +653,7 @@ function($, ModalFactory, Templates, str, notification) {
                      */
                     function loadImages(page) {
                         $.ajax({
-                            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_report.php',
+                            url: pluginUrl('ajax_report.php'),
                             data: {
                                 attemptid: attemptid,
                                 userid: userid,
@@ -881,7 +922,7 @@ function($, ModalFactory, Templates, str, notification) {
                      */
                     function loadAudios(page) {
                         $.ajax({
-                            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/audio_report.php',
+                            url: pluginUrl('audio_report.php'),
                             data: {
                                 attemptid: attemptid,
                                 page: page,
@@ -981,7 +1022,7 @@ function($, ModalFactory, Templates, str, notification) {
             $('#attemptsreporttable').on('click', '.proctoridentity', function(event) {
                 event.preventDefault();
                 $.ajax({
-                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/proctoridentity.php',
+                    url: pluginUrl('proctoridentity.php'),
                     data: {
                         attemptid: $(this).data('attemptid'),
                         userid: $(this).data('userid'),
@@ -1038,13 +1079,12 @@ function($, ModalFactory, Templates, str, notification) {
                 const attemptid = $(this).data('attemptid');
                 const quizid = $(this).data('quizid');
                 const userid = $(this).data('userid');
-                const username = encodeURIComponent($(this).data('username')); // URL-safe.
-
-                const url = `${M.cfg.wwwroot}/mod/quiz/accessrule/quizproctoring/userreport.php` +
-                `?attemptid=${attemptid}` +
-                `&quizid=${quizid}` +
-                `&userid=${userid}` +
-                `&username=${username}`;
+                const url = pluginUrl('userreport.php', {
+                    attemptid: attemptid,
+                    quizid: quizid,
+                    userid: userid,
+                    username: $(this).data('username')
+                });
 
                 window.open(url, '_blank');
             });
@@ -1287,7 +1327,7 @@ function($, ModalFactory, Templates, str, notification) {
                  */
                 function handleToggleAction(setGlobalValue) {
                     $.ajax({
-                        url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_eyetoggle.php',
+                        url: pluginUrl('ajax_eyetoggle.php'),
                         method: 'POST',
                         data: {
                             cmid: cmid,
@@ -1365,7 +1405,7 @@ function($, ModalFactory, Templates, str, notification) {
 
                 // Get global preference to determine if checkbox should be checked.
                 $.ajax({
-                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_eyetoggle.php',
+                    url: pluginUrl('ajax_eyetoggle.php'),
                     method: 'POST',
                     data: {
                         cmid: cmid,

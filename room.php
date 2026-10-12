@@ -51,13 +51,11 @@ $proctorrecord = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $room
 // waiting for students who are never going to appear.
 if (!empty($proctorrecord->enableteacherproctor)) {
     if (!has_capability('quizaccess/quizproctoring:quizproctoringonlinestudent', $context)) {
-        redirect($CFG->wwwroot . "/mod/quiz/view.php?id={$cmid}");
+        redirect(new moodle_url('/mod/quiz/view.php', ['id' => $cmid]));
     }
     $PAGE->set_title(get_string('viewstudentonline', 'quizaccess_quizproctoring'));
     $PAGE->set_pagelayout('report');
     $PAGE->add_body_class('drawer-closed');
-    echo $OUTPUT->header();
-
     $proctoringgrouping = $DB->get_record('groupings', ['name' => 'proctoring', 'courseid' => $course->id]);
     $usergroup = '';
 
@@ -89,11 +87,12 @@ if (!empty($proctorrecord->enableteacherproctor)) {
 
     $teacheriframeurl = $teacherurl . '?' . http_build_query($teacherparams, '', '&', PHP_QUERY_RFC3986);
 
-    echo '<div class="teacher-iframe-container">';
-    echo '<iframe src="' . htmlspecialchars($teacheriframeurl) . '"></iframe>';
-    echo '</div>';
-
+    echo $OUTPUT->header();
+    echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_quizproctoring\output\page(
+        'quizaccess_quizproctoring/teacher_room',
+        ['url' => $teacheriframeurl]
+    ));
     echo $OUTPUT->footer();
 } else {
-    redirect($CFG->wwwroot . "/mod/quiz/view.php?id={$cmid}");
+    redirect(new moodle_url('/mod/quiz/view.php', ['id' => $cmid]));
 }

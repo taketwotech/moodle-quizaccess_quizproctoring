@@ -1511,12 +1511,28 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         if (!empty($attemptid)) {
             quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
         }
-        $PAGE->requires->js_init_code("
-        require(['quizaccess_quizproctoring/add_camera'], function(add_camera) {
-            add_camera.init(" . (int)$cmid . ", false, true, " . (int)$attemptid . ", false,
-            " . (int)$quizid . ", 0, '', 0, '', '', 0, 0, 0, 0, 0, " . (int)$USER->id . ", '', null, 0);
-        });
-        M.util.js_complete();", true);
+        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', [
+            (int) $cmid,
+            false,
+            true,
+            (int) $attemptid,
+            false,
+            (int) $quizid,
+            0,
+            '',
+            0,
+            '',
+            '',
+            0,
+            0,
+            0,
+            0,
+            0,
+            (int) $USER->id,
+            '',
+            null,
+            0,
+        ]);
         return;
     }
 
@@ -1600,33 +1616,34 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $PAGE->requires->js('/mod/quiz/accessrule/quizproctoring/libraries/js/audiorecord.js', true);
     }
     $warningemailthreshold = isset($quizaproctoring->warning_email_threshold) ? (int)$quizaproctoring->warning_email_threshold : 0;
-    $PAGE->requires->js_init_call('M.util.js_pending', [true], true);
-    $PAGE->requires->js_init_code("
-    require(['quizaccess_quizproctoring/add_camera'], function(add_camera) {
-        add_camera.init($cmid, false, true, $attemptid, false,
-        $quizid,
-        $quizaproctoring->enableeyecheckreal,
-        '$studenthexstring',
-        $quizaproctoring->enableteacherproctor,
-        '$securewindow->browsersecurity',
-        '$fullname',
-        $quizaproctoring->enablestudentvideo,
-        $quizaproctoring->enablerecordaudio,
-        $quizaproctoring->enableobjectdetect,
-        $quizaproctoring->time_interval,
-        $warningsleft,
-        $USER->id,
-        '$usergroup',
-        $detectionval,
+    $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', [
+        (int) $cmid,
+        false,
+        true,
+        (int) $attemptid,
+        false,
+        (int) $quizid,
+        (int) $quizaproctoring->enableeyecheckreal,
+        (string) $studenthexstring,
+        (int) $quizaproctoring->enableteacherproctor,
+        (string) $securewindow->browsersecurity,
+        (string) $fullname,
+        (int) $quizaproctoring->enablestudentvideo,
+        (int) $quizaproctoring->enablerecordaudio,
+        (int) $quizaproctoring->enableobjectdetect,
+        $quizaproctoring->time_interval === null ? null : (int) $quizaproctoring->time_interval,
+        (int) $warningsleft,
+        (int) $USER->id,
+        (string) $usergroup,
+        $detectionval === null ? null : (int) $detectionval,
         $warningemailthreshold,
-        " . (int)$quizaproctoring->storeallimages . ",
-        " . (int)($quizaproctoring->enablescreenshare ?? 0) . ",
-        " . $screenshareonly . ",
-        " . (int)($quizaproctoring->warn_on_tabswitch ?? 1) . ",
-        " . (quizaccess_quizproctoring_session_mode($quizaproctoring) === 'verify_live'
-            ? (int)($quizaproctoring->warn_on_facetrack ?? 1) : 0) . ");
-    });
-    M.util.js_complete();", true);
+        (int) $quizaproctoring->storeallimages,
+        (int) ($quizaproctoring->enablescreenshare ?? 0),
+        (int) $screenshareonly,
+        (int) ($quizaproctoring->warn_on_tabswitch ?? 1),
+        quizaccess_quizproctoring_session_mode($quizaproctoring) === 'verify_live'
+            ? (int) ($quizaproctoring->warn_on_facetrack ?? 1) : 0,
+    ]);
     $PAGE->requires->strings_for_js([
         'tabwarning',
         'tabwarningoneleft',

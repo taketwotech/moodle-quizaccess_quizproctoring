@@ -1,0 +1,60 @@
+{{!
+    @template quizaccess_quizproctoring/proctoring_report
+
+    Proctoring user report.
+
+    Context variables required for this template:
+    * notice - Intro text
+    * imagesreporturl - Optional link to the course image report
+    * imagesreportlabel - Label for that link
+    * exportpdf - PDF button label
+    * exportcsv - CSV button label
+    * reprocess - Optional reprocess button label
+    * reprocessnote - Optional note under the reprocess button
+    * grouplabel - Group filter label
+    * groups - Optional list of id, name, selected
+    * headers - Column headings, each with html
+}}
+<div class="headtitle">
+    <p>{{notice}}</p>
+    <div>
+        {{#imagesreporturl}}
+        <a class="btn btn-primary" href="{{imagesreporturl}}">{{imagesreportlabel}}</a>
+        {{/imagesreporturl}}
+    </div>
+</div>
+<br/>
+<div class="report-export-toolbar">
+    <div class="report-export-buttons">
+        <button id="exportpdf" class="btn btn-secondary" type="button">{{exportpdf}}</button>
+        <button id="exportcsv" class="btn btn-secondary" type="button">{{exportcsv}}</button>
+        {{#reprocess}}
+        <button id="reprocessimages" class="btn btn-warning" type="button">{{reprocess}}</button>
+        {{/reprocess}}
+    </div>
+    {{#groups}}
+    {{#first}}
+    <div class="mb-2">
+        <label class="mr-2" for="groupid">{{grouplabel}}</label>
+        <select id="groupid" name="groupid" class="custom-select">
+    {{/first}}
+            <option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>
+    {{#last}}
+        </select>
+    </div>
+    {{/last}}
+    {{/groups}}
+    {{#reprocessnote}}
+    <p class="pending-images-note report-pending-images-note">{{reprocessnote}}</p>
+    {{/reprocessnote}}
+</div>
+<table id="proctoringreporttable" class="generaltable display" style="width:100%">
+    <thead>
+        <tr>
+            {{#headers}}
+            <th>{{{html}}}</th>
+            {{/headers}}
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>

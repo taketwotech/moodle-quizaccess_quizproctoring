@@ -87,51 +87,14 @@ $PAGE->set_title(get_string('proctoringreport', 'quizaccess_quizproctoring'));
 $PAGE->set_pagelayout('report');
 $PAGE->activityheader->disable();
 $PAGE->requires->css(new moodle_url('https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css'));
-$PAGE->requires->js(new moodle_url('https://code.jquery.com/jquery-3.7.0.min.js'), true);
-$PAGE->requires->js(new moodle_url('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js'), true);
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
-$imagesreportajaxurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/imagesreport_ajax.php');
-$PAGE->requires->js_init_code("
-    $(document).ready(function() {
-        $('#imagesreporttable').DataTable({
-            serverSide: true,
-            processing: true,
-            pageLength: {$reportingpagination},
-            lengthMenu: [ [10, 25, 50, 100], [10, 25, 50, 100] ],
-            ajax: {
-                url: " . json_encode($imagesreportajaxurl->out(false)) . ",
-                type: 'POST',
-                data: function(d) {
-                    d.cmid = {$cmid};
-                    d.courseid = {$course->id};
-                }
-            },
-            columns: [
-                { data: 0, orderable: true },
-                { data: 1, orderable: true },
-                { data: 2, orderable: true },
-                { data: 3, orderable: false },
-                { data: 4, orderable: false }
-            ],
-            order: [[0, 'asc']],
-            language: {
-                search: 'Search:',
-                lengthMenu: 'Show _MENU_ per page',
-                info: 'Showing _START_ to _END_ of _TOTAL_ entries',
-                infoEmpty: 'No records available',
-                emptyTable: 'No records found',
-                paginate: {
-                    first: 'First',
-                    last: 'Last',
-                    next: 'Next',
-                    previous: 'Previous'
-                },
-                zeroRecords: 'No matching records found',
-                infoFiltered: '(filtered from _MAX_ total records)'
-            }
-        });
-    });
-");
+$PAGE->requires->js_call_amd('quizaccess_quizproctoring/images_report_table', 'init', [[
+    'cmid' => $cmid,
+    'courseid' => (int) $course->id,
+    'pageLength' => $reportingpagination,
+    'ajaxUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/imagesreport_ajax.php'))->out(false),
+    'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
+]]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 $mainrecords = [];
 if ($deletequizid || $delcourse) {
@@ -270,37 +233,26 @@ $headers = [
     get_string("actions", "quizaccess_quizproctoring"),
     get_string("actionas", "quizaccess_quizproctoring"),
 ];
-echo $OUTPUT->header();
-if (has_capability('quizaccess/quizproctoring:quizproctoringreport', $context)) {
-    $btn = '<a class="btn btn-primary delcourse" href="#"
-    data-cmid="' . $cmid . '" data-courseid="' . $course->id . '"
-    data-course="' . $course->fullname . '">
-    ' . get_string("delcoursemages", "quizaccess_quizproctoring", $course->fullname) . '</a>';
-    $btnaudio = '<a class="btn btn-primary delcourseaudio" href="#"
-    data-cmid="' . $cmid . '" data-courseid="' . $course->id . '"
-    data-course="' . $course->fullname . '">
-    ' . get_string("delcourseaudios", "quizaccess_quizproctoring", $course->fullname) . '</a>';
-}
-
 $sqlcount = "SELECT COUNT(DISTINCT p.quizid) AS totalcount
              FROM {quizaccess_quizproctoring_ma} p
              JOIN {quiz} q ON p.quizid = q.id
              WHERE p.userimg IS NOT NULL AND p.deleted=0
              AND p.userimg !='' AND q.course = :courseid";
 $totalcount = $DB->count_records_sql($sqlcount, ['courseid' => $course->id]);
-if ($totalcount > 0) {
-    echo '<div class="headtitle d-flex justify-content-between align-items-center flex-wrap gap-2">' .
-     '<p class="mb-0">' . get_string("delinformation", "quizaccess_quizproctoring", $course->fullname) . '</p>' .
-     '<div class="d-flex flex-wrap gap-2 ms-auto">' .
-     $btn .
-     (isset($btnaudio) ? $btnaudio : '') .
-     '</div>' .
-     '</div><br/>';
-}
-echo '<table id="imagesreporttable" class="display generaltable" style="width:100%">';
-echo '<thead><tr>';
-foreach ($headers as $h) {
-    echo '<th>' . $h . '</th>';
-}
-echo '</tr></thead><tbody></tbody></table>';
+echo $OUTPUT->header();
+echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_quizproctoring\output\page(
+    'quizaccess_quizproctoring/images_report',
+    [
+        'notice' => $totalcount > 0
+            ? get_string('delinformation', 'quizaccess_quizproctoring', $course->fullname)
+            : '',
+        'candelete' => $totalcount > 0 && has_capability('quizaccess/quizproctoring:quizproctoringreport', $context),
+        'cmid' => $cmid,
+        'courseid' => (int) $course->id,
+        'coursename' => $course->fullname,
+        'deleteimages' => get_string('delcoursemages', 'quizaccess_quizproctoring', $course->fullname),
+        'deleteaudio' => get_string('delcourseaudios', 'quizaccess_quizproctoring', $course->fullname),
+        'headers' => \quizaccess_quizproctoring\output\page::headers($headers),
+    ]
+));
 echo $OUTPUT->footer();

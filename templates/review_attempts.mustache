@@ -1,0 +1,34 @@
+{{!
+    @template quizaccess_quizproctoring/review_attempts
+
+    Attempts for one student.
+
+    Context variables required for this template:
+    * storeallimages - Hidden field value
+    * enableteacherproctor - Hidden field value
+    * title - Page heading
+    * backurl - Optional link back to the user report
+    * backlabel - Label for that link
+    * headers - Column headings, each with html
+}}
+<input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}" />
+<input type="hidden" id="enableteacherproctor" name="enableteacherproctor" value="{{enableteacherproctor}}" />
+<div class="headtitle">
+    <p>{{title}}</p>
+    <div>
+        {{#backurl}}
+        <a class="btn btn-primary" href="{{backurl}}">{{backlabel}}</a>
+        {{/backurl}}
+    </div>
+</div>
+<br/>
+<table id="attemptsreporttable" class="display" style="width:100%">
+    <thead>
+        <tr>
+            {{#headers}}
+            <th>{{{html}}}</th>
+            {{/headers}}
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>

@@ -1,0 +1,168 @@
+define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
+    var table = null;
+
+    /**
+     * Load DataTables onto Moodle's jQuery when it is not already there.
+     *
+     * @param {function} done Called once the plugin is attached
+     */
+    var ensureDataTable = function(done) {
+        if ($.fn.DataTable) {
+            done();
+            return;
+        }
+        fetch('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js')
+            .then(function(response) {
+                return response.text();
+            })
+            .then(function(src) {
+                var loader = new Function('jQuery', 'define', 'exports', 'module', src);
+                loader($, undefined, undefined, undefined);
+                done();
+                return null;
+            })
+            .catch(function() {
+                return null;
+            });
+    };
+
+    /**
+     * @param {object} config Report settings from PHP
+     */
+    var start = function(config) {
+        if ($.fn.dataTable && $.fn.dataTable.isDataTable('#proctoringreporttable')) {
+            table = $('#proctoringreporttable').DataTable();
+            return;
+        }
+        var columns = [
+            {data: 'fullname', orderable: true},
+            {data: 'username', orderable: true},
+            {data: 'email', orderable: true},
+            {data: 'lastattempt', orderable: true},
+            {data: 'totalimages', orderable: true},
+            {data: 'totalscreens', orderable: true},
+            {data: 'warnings', orderable: true},
+        ];
+        if (config.proctoringimageshow) {
+            columns.push({data: 'review', orderable: false});
+        }
+        columns.push({data: 'actions', orderable: false});
+        if (config.enableaudio) {
+            columns.push({data: 'actionas', orderable: false});
+        }
+        table = $('#proctoringreporttable').DataTable({
+            serverSide: true,
+            processing: true,
+            pageLength: config.pageLength,
+            lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+            ajax: {
+                url: config.ajaxUrl,
+                type: 'POST',
+                data: function(d) {
+                    d.cmid = config.cmid;
+                    d.quizid = config.quizid;
+                    d.courseid = config.courseid;
+                    d.proctoringimageshow = config.proctoringimageshow;
+                    d.enableaudio = config.enableaudio;
+                    d.groupid = $('#groupid').length ? $('#groupid').val() : 0;
+                }
+            },
+            columns: columns,
+            order: [[0, 'asc']],
+            responsive: true,
+            language: config.language,
+        });
+        $('#groupid').on('change', function() {
+            table.ajax.reload();
+        });
+    };
+
+    /**
+     * @return {number|string}
+     */
+    var selectedGroup = function() {
+        return $('#groupid').length ? $('#groupid').val() : 0;
+    };
+
+    /**
+     * @param {jQuery} button
+     * @param {string} url
+     * @param {object} data
+     * @param {string} busy
+     * @param {string} idle
+     * @param {object} strings
+     */
+    var downloadReport = function(button, url, data, busy, idle, strings) {
+        button.prop('disabled', true).text(busy);
+        $.ajax({
+            url: url,
+            method: 'GET',
+            data: data,
+            success: function(response) {
+                try {
+                    var parsed = typeof response === 'string' ? JSON.parse(response) : response;
+                    if (parsed.url) {
+                        window.location.href = parsed.url;
+                    } else {
+                        window.alert(strings.error);
+                    }
+                } catch (e) {
+                    window.alert(strings.unexpected);
+                }
+            },
+            error: function() {
+                window.alert(strings.ajaxerror);
+            },
+            complete: function() {
+                button.prop('disabled', false).text(idle);
+            }
+        });
+    };
+
+    return {
+        /**
+         * @param {object} config Report settings from PHP
+         */
+        init: function(config) {
+            ensureDataTable(function() {
+                start(config);
+            });
+            $('#exportpdf').on('click', function() {
+                downloadReport($(this), config.exportPdfUrl, {
+                    cmid: config.cmid,
+                    quizid: config.quizid,
+                    course: config.course,
+                    quizname: config.quizname,
+                    quizopen: config.quizopen,
+                    groupid: selectedGroup(),
+                }, config.strings.generatingPdf, config.strings.exportPdf, config.strings);
+            });
+            $('#exportcsv').on('click', function() {
+                downloadReport($(this), config.exportCsvUrl, {
+                    cmid: config.cmid,
+                    quizid: config.quizid,
+                    groupid: selectedGroup(),
+                }, config.strings.generatingCsv, config.strings.exportCsv, config.strings);
+            });
+            $('#reprocessimages').on('click', function() {
+                var button = $(this);
+                Report.reprocessPendingImages({
+                    cmid: config.cmid,
+                    quizid: config.quizid,
+                    button: button,
+                    onComplete: function(message, totals, data) {
+                        if (data.remaining > 0) {
+                            $('#reprocessimages').text(config.strings.reprocess + ' (' + data.remaining + ')');
+                        } else {
+                            $('#reprocessimages').hide();
+                            $('.report-pending-images-note').hide();
+                        }
+                        if (table) {
+                            table.ajax.reload(null, false);
+                        }
+                    }
+                });
+            });
+        }
+    };
+});

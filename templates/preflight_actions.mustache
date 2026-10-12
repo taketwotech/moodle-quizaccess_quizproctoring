@@ -1,0 +1,21 @@
+{{!
+    @template quizaccess_quizproctoring/preflight_actions
+
+    Take-picture and retake controls.
+
+    Context variables required for this template:
+    * takepicture - Take picture label
+    * retake - Retake label
+}}
+<div id="fitem_id_user_takepicture" class="form-group row fitem">
+    <div class="col-md-3"></div>
+    <div class="col-md-9">
+        <button class="btn btn-primary" id="takepicture" type="button">{{takepicture}}</button>
+    </div>
+</div>
+<div id="fitem_id_user_retake" class="form-group row fitem">
+    <div class="col-md-3"></div>
+    <div class="col-md-9">
+        <button class="btn btn-primary hidden" id="retake" type="button">{{retake}}</button>
+    </div>
+</div>

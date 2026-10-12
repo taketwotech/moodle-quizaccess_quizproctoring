@@ -445,22 +445,10 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $filemanageroptions['maxbytes'] = 0;
         $filemanageroptions['maxfiles'] = 1;
         $filemanageroptions['mainfile'] = true;
-        // Video tag.
-        $html = html_writer::start_tag('div', ['id' => 'fitem_id_user_video', 'class' => 'form-group row fitem videohtml']);
-        $html .= html_writer::div('', 'col-md-3');
-        $videotag = html_writer::tag('video', '', ['id' => 'video', 'width' => '320',
-            'height' => '240', 'autoplay' => 'autoplay', 'draggable' => 'false']);
-        $html .= html_writer::div($videotag, 'col-md-9');
-        $html .= html_writer::end_tag('div');
-
-        // Canvas tag.
-        $html .= html_writer::start_tag('div', ['id' => 'fitem_id_user_canvas', 'class' => 'form-group row fitem videohtml']);
-        $html .= html_writer::div('', 'col-md-3');
-        $canvastag = html_writer::tag('canvas', '', ['id' => 'canvas', 'width' => '320', 'height' => '240', 'class' => 'hidden']);
-        $html .= html_writer::div($canvastag, 'col-md-9');
-        $html .= html_writer::end_tag('div');
         if (!$screenshareonly) {
-            $mform->addElement('html', $html);
+            $mform->addElement('html', $PAGE->get_renderer('quizaccess_quizproctoring')->render(
+                new \quizaccess_quizproctoring\output\page('quizaccess_quizproctoring/preflight_camera', [])
+            ));
         }
 
         // Add consent checkbox at the top.
@@ -476,30 +464,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             ['class' => 'consentcheckbox']
         );
 
-        // Take picture button.
-        $html = html_writer::start_tag('div', ['id' => 'fitem_id_user_takepicture', 'class' => 'form-group row fitem']);
-        $html .= html_writer::div('', 'col-md-3');
-        $button = html_writer::tag(
-            'button',
-            get_string('takepicture', 'quizaccess_quizproctoring'),
-            ['class' => 'btn btn-primary', 'id' => 'takepicture', 'type' => 'button']
-        );
-        $html .= html_writer::div($button, 'col-md-9');
-        $html .= html_writer::end_tag('div');
-
-        // Retake button.
-        $html .= html_writer::start_tag('div', ['id' => 'fitem_id_user_retake', 'class' => 'form-group row fitem']);
-        $html .= html_writer::div('', 'col-md-3');
-        $button = html_writer::tag(
-            'button',
-            get_string('retake', 'quizaccess_quizproctoring'),
-            ['class' => 'btn btn-primary hidden', 'id' => 'retake', 'type' => 'button']
-        );
-        $html .= html_writer::div($button, 'col-md-9');
-        $html .= html_writer::end_tag('div');
-
         if (!$screenshareonly) {
-            $mform->addElement('html', $html);
+            $mform->addElement('html', $PAGE->get_renderer('quizaccess_quizproctoring')->render(
+                new \quizaccess_quizproctoring\output\page('quizaccess_quizproctoring/preflight_actions', [
+                    'takepicture' => get_string('takepicture', 'quizaccess_quizproctoring'),
+                    'retake' => get_string('retake', 'quizaccess_quizproctoring'),
+                ])
+            ));
         }
         if (!empty($proctoringdata) && $proctoringdata->enableuploadidentity == 1) {
             $mform->addElement(
@@ -518,16 +489,12 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
 
         // Video button.
         if ($proctoringdata->proctoringvideo_link) {
-            $html = html_writer::start_tag('div', ['id' => 'fitem_id_user_demovideo', 'class' => 'form-group row fitem']);
-            $html .= html_writer::div('', 'col-md-3');
-            $link = html_writer::tag(
-                'a',
-                get_string('demovideo', 'quizaccess_quizproctoring'),
-                ['id' => 'demovideo', 'target' => '_blank', 'href' => $proctoringdata->proctoringvideo_link]
-            );
-            $html .= html_writer::div($link, 'col-md-9');
-            $html .= html_writer::end_tag('div');
-            $mform->addElement('html', $html);
+            $mform->addElement('html', $PAGE->get_renderer('quizaccess_quizproctoring')->render(
+                new \quizaccess_quizproctoring\output\page('quizaccess_quizproctoring/preflight_demovideo', [
+                    'url' => $proctoringdata->proctoringvideo_link,
+                    'label' => get_string('demovideo', 'quizaccess_quizproctoring'),
+                ])
+            ));
         }
     }
 
@@ -761,37 +728,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // behind a field the teacher can no longer see. A native event, so
         // Moodle's form dependency handling re-evaluates what to show.
         global $PAGE;
-        $PAGE->requires->js_amd_inline("
-            require([], function() {
-                var share = document.getElementById('id_enablescreenshare');
-                var only = document.getElementById('id_screenshareonly');
-                if (!share || !only) {
-                    return;
-                }
-                var face = document.getElementById('id_warn_on_facetrack');
-                var clearFaceCount = function() {
-                    if (!face || !face.checked) {
-                        return;
-                    }
-                    face.checked = false;
-                    face.dispatchEvent(new Event('change', {bubbles: true}));
-                };
-                share.addEventListener('change', function() {
-                    if (share.value === '0' && only.value !== '0') {
-                        only.value = '0';
-                        only.dispatchEvent(new Event('change', {bubbles: true}));
-                    }
-                });
-                only.addEventListener('change', function() {
-                    if (only.value === '1') {
-                        clearFaceCount();
-                    }
-                });
-                if (only.value === '1') {
-                    clearFaceCount();
-                }
-            });
-        ");
+        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/screenshare_form', 'init');
 
         // Allow admin or teacher to capture all images not just warning images.
         $mform->addElement(

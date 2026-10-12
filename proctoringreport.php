@@ -69,7 +69,10 @@ $PAGE->set_title(get_string('proctoringreport', 'quizaccess_quizproctoring'));
 $PAGE->set_pagelayout('report');
 $PAGE->navbar->add(
     get_string('quizaccess_quizproctoring', 'quizaccess_quizproctoring'),
-    '/mod/quiz/accessrule/quizproctoring/proctoringreport.php'
+    new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport.php', [
+        'cmid' => $cmid,
+        'quizid' => $quiz->id,
+    ])
 );
 $PAGE->requires->css(new moodle_url('https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css'));
 // DataTables is loaded below onto Moodle's own jQuery. A second jQuery from a
@@ -91,171 +94,31 @@ if ($groupid && empty($allowedgroups[$groupid])) {
     $groupid = 0;
 }
 
-$PAGE->requires->js_init_code("
-    require(['jquery'], function($) {
-    var proctoringReportTable = null;
-    function startProctoringReport() {
-        if ($.fn.dataTable && $.fn.dataTable.isDataTable('#proctoringreporttable')) {
-            proctoringReportTable = $('#proctoringreporttable').DataTable();
-            return;
-        }
-        proctoringReportTable = $('#proctoringreporttable').DataTable({
-            serverSide: true,
-            processing: true,
-            pageLength: {$reportingpagination},
-            lengthMenu: [ [10, 25, 50, 100], [10, 25, 50, 100] ],
-            ajax: {
-                url: M.cfg.wwwroot +
-                    '/mod/quiz/accessrule/quizproctoring/proctoringreport_ajax.php',
-                type: 'POST',
-                data: function(d) {
-                    d.cmid = {$cmid};
-                    d.quizid = {$quizid};
-                    d.courseid = {$course->id};
-                    d.proctoringimageshow = {$proctoringimageshow};
-                    d.enableaudio = " . ($enableaudio ? 1 : 0) . ";
-                    d.groupid = $('#groupid').length ? $('#groupid').val() : 0;
-                }
-            },
-            columns: [
-                { data: 'fullname', orderable: true },
-                { data: 'username', orderable: true },
-                { data: 'email', orderable: true },
-                { data: 'lastattempt', orderable: true },
-                { data: 'totalimages', orderable: true },
-                { data: 'totalscreens', orderable: true },
-                { data: 'warnings', orderable: true }" .
-                ($proctoringimageshow == 1 ? ",
-                { data: 'review', orderable: false }" : "") . ",
-                { data: 'actions', orderable: false }" .
-                ($enableaudio ? ",
-                { data: 'actionas', orderable: false }" : "") . "
-            ],
-            order: [[0, 'asc']],
-            responsive: true
-        });
-
-        $('#groupid').on('change', function() {
-            proctoringReportTable.ajax.reload();
-        });
-    }
-
-    function getSelectedGroupId() {
-        return $('#groupid').length ? $('#groupid').val() : 0;
-    }
-
-    $('#exportpdf').on('click', function() {
-        const button = $(this);
-        button.prop('disabled', true).text('" . get_string('exportpdf_generating', 'quizaccess_quizproctoring') . "');
-        $.ajax({
-            url: '" . (new moodle_url('/mod/quiz/accessrule/quizproctoring/ajaxexport.php')) . "',
-            method: 'GET',
-            data: {
-                cmid: {$cmid},
-                quizid: {$quizid},
-                course: " . json_encode($course->shortname) . ",
-                quizname: " . json_encode($quiz->name) . ",
-                quizopen: {$quiz->timeopen},
-                groupid: getSelectedGroupId()
-            },
-            success: function(response) {
-                try {
-                    const data = JSON.parse(response);
-                    if (data.url) {
-                        window.location.href = data.url;
-                    } else {
-                        alert('Error generating report.');
-                    }
-                } catch (e) {
-                    alert('Unexpected response');
-                }
-            },
-            error: function() {
-                alert('AJAX error');
-            },
-            complete: function() {
-                button.prop('disabled', false).text('" . get_string('exportpdf', 'quizaccess_quizproctoring') . "');
-            }
-        });
-    });
-
-    $('#reprocessimages').on('click', function() {
-        const button = $(this);
-        require(['quizaccess_quizproctoring/report'], function(Report) {
-            Report.reprocessPendingImages({
-                cmid: {$cmid},
-                quizid: {$quizid},
-                button: button,
-                onComplete: function(message, totals, data) {
-                    if (data.remaining > 0) {
-                        $('#reprocessimages').text('" . get_string('reprocessimages', 'quizaccess_quizproctoring') .
-                            " (' + data.remaining + ')');
-                    } else {
-                        $('#reprocessimages').hide();
-                        $('.report-pending-images-note').hide();
-                    }
-                    if (proctoringReportTable) {
-                        proctoringReportTable.ajax.reload(null, false);
-                    }
-                }
-            });
-        });
-    });
-
-    $('#exportcsv').on('click', function() {
-        const button = $(this);
-        button.prop('disabled', true).text('" . get_string('exportcsv_generating', 'quizaccess_quizproctoring') . "');
-        $.ajax({
-            url: '" . (new moodle_url('/mod/quiz/accessrule/quizproctoring/csvreport.php')) . "',
-            method: 'GET',
-            data: {
-                cmid: {$cmid},
-                quizid: {$quizid},
-                groupid: getSelectedGroupId()
-            },
-            success: function(response) {
-                try {
-                    const data = typeof response === 'string' ? JSON.parse(response) : response;
-                    if (data.url) {
-                        window.location.href = data.url;
-                    } else {
-                        alert('Error generating report.');
-                    }
-                } catch (e) {
-                    console.error(e);
-                    alert('Unexpected response');
-                }
-            },
-            error: function() {
-                alert('AJAX error');
-            },
-            complete: function() {
-                button.prop('disabled', false).text('" . get_string('exportcsv', 'quizaccess_quizproctoring') . "');
-            }
-        });
-    });
-
-    if ($.fn.DataTable) {
-        startProctoringReport();
-    } else {
-        fetch('https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js')
-            .then(function(response) {
-                return response.text();
-            })
-            .then(function(src) {
-                // Hide AMD define so DataTables attaches to this jQuery instance.
-                var loader = new Function('jQuery', 'define', 'exports', 'module', src);
-                loader($, undefined, undefined, undefined);
-                startProctoringReport();
-                return null;
-            })
-            .catch(function() {
-                return null;
-            });
-    }
-    });
-
-");
+$PAGE->requires->js_call_amd('quizaccess_quizproctoring/proctoring_report_table', 'init', [[
+    'cmid' => $cmid,
+    'quizid' => (int) $quiz->id,
+    'courseid' => (int) $course->id,
+    'proctoringimageshow' => $proctoringimageshow,
+    'enableaudio' => $enableaudio ? 1 : 0,
+    'pageLength' => $reportingpagination,
+    'course' => $course->shortname,
+    'quizname' => $quiz->name,
+    'quizopen' => (int) $quiz->timeopen,
+    'ajaxUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport_ajax.php'))->out(false),
+    'exportPdfUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/ajaxexport.php'))->out(false),
+    'exportCsvUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/csvreport.php'))->out(false),
+    'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
+    'strings' => [
+        'generatingPdf' => get_string('exportpdf_generating', 'quizaccess_quizproctoring'),
+        'exportPdf' => get_string('exportpdf', 'quizaccess_quizproctoring'),
+        'generatingCsv' => get_string('exportcsv_generating', 'quizaccess_quizproctoring'),
+        'exportCsv' => get_string('exportcsv', 'quizaccess_quizproctoring'),
+        'reprocess' => get_string('reprocessimages', 'quizaccess_quizproctoring'),
+        'error' => get_string('reportgenerateerror', 'quizaccess_quizproctoring'),
+        'unexpected' => get_string('reportunexpected', 'quizaccess_quizproctoring'),
+        'ajaxerror' => get_string('reportajaxerror', 'quizaccess_quizproctoring'),
+    ],
+]]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 
 if ($deleteuserid) {
@@ -341,52 +204,50 @@ if ($enableaudio) {
         $OUTPUT->render(new help_icon('actionas', 'quizaccess_quizproctoring'));
 }
 
-$output = $PAGE->get_renderer('mod_quiz');
-echo $output->header();
-
-if (has_capability('quizaccess/quizproctoring:quizproctoringreport', $context)) {
-    $url = $CFG->wwwroot . '/mod/quiz/accessrule/quizproctoring/imagesreport.php?cmid=' . $cmid;
-    $btn = '<a class="btn btn-primary" href="' . $url . '">' .
-        get_string("proctoringimagereport", "quizaccess_quizproctoring", $course->fullname) . '</a>';
-}
-echo '<div class="headtitle">' .
-     '<p>' . get_string("delinformationu", "quizaccess_quizproctoring") . '</p>' .
-     '<div>' . $btn . '</div>' .
-     '</div><br/>';
-
-echo '<div class="report-export-toolbar">';
-echo '<div class="report-export-buttons">';
-echo '<button id="exportpdf" class="btn btn-secondary">' . get_string('exportpdf', 'quizaccess_quizproctoring') . '</button>';
-echo '<button id="exportcsv" class="btn btn-secondary">' . get_string('exportcsv', 'quizaccess_quizproctoring') . '</button>';
-if ($allowreprocess && $pendingcount > 0) {
-    echo '<button id="reprocessimages" class="btn btn-warning">' .
-        get_string('reprocessimages', 'quizaccess_quizproctoring') . ' (' . $pendingcount . ')</button>';
-}
-echo '</div>';
+$groups = [];
 if (!empty($allowedgroups)) {
-    echo '<div class="mb-2">';
-    echo html_writer::label(get_string('filterbygroup', 'quizaccess_quizproctoring'), 'groupid', false, ['class' => 'mr-2']);
-    $groupoptions = [0 => get_string('allparticipants')];
+    $groups[] = [
+        'id' => 0,
+        'name' => get_string('allparticipants'),
+        'selected' => (int) $groupid === 0,
+    ];
     foreach ($allowedgroups as $group) {
-        $groupoptions[$group->id] = format_string($group->name);
+        $groups[] = [
+            'id' => (int) $group->id,
+            'name' => format_string($group->name),
+            'selected' => (int) $groupid === (int) $group->id,
+        ];
     }
-    echo html_writer::select($groupoptions, 'groupid', $groupid, false, [
-        'id' => 'groupid',
-        'class' => 'custom-select',
-    ]);
-    echo '</div>';
+    $groups[0]['first'] = true;
+    $groups[count($groups) - 1]['last'] = true;
 }
-if ($allowreprocess && $pendingcount > 0) {
-    echo '<p class="pending-images-note report-pending-images-note">' .
-        get_string('reprocessimages_note', 'quizaccess_quizproctoring') . '</p>';
+$imagesreporturl = '';
+$imagesreportlabel = '';
+if (has_capability('quizaccess/quizproctoring:quizproctoringreport', $context)) {
+    $imagesreporturl = (new moodle_url(
+        '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
+        ['cmid' => $cmid]
+    ))->out(false);
+    $imagesreportlabel = get_string('proctoringimagereport', 'quizaccess_quizproctoring', $course->fullname);
 }
-echo '</div>';
+$showreprocess = $allowreprocess && $pendingcount > 0;
 
-echo '<table id="proctoringreporttable" class="generaltable display" style="width:100%">
-        <thead>
-            <tr>';
-foreach ($headers as $headcol) {
-    echo '<th>' . $headcol . '</th>';
-}
-echo '</tr> </thead>       <tbody></tbody>    </table>';
+echo $OUTPUT->header();
+echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_quizproctoring\output\page(
+    'quizaccess_quizproctoring/proctoring_report',
+    [
+        'notice' => get_string('delinformationu', 'quizaccess_quizproctoring'),
+        'imagesreporturl' => $imagesreporturl,
+        'imagesreportlabel' => $imagesreportlabel,
+        'exportpdf' => get_string('exportpdf', 'quizaccess_quizproctoring'),
+        'exportcsv' => get_string('exportcsv', 'quizaccess_quizproctoring'),
+        'reprocess' => $showreprocess
+            ? get_string('reprocessimages', 'quizaccess_quizproctoring') . ' (' . $pendingcount . ')'
+            : '',
+        'reprocessnote' => $showreprocess ? get_string('reprocessimages_note', 'quizaccess_quizproctoring') : '',
+        'grouplabel' => get_string('filterbygroup', 'quizaccess_quizproctoring'),
+        'groups' => $groups,
+        'headers' => \quizaccess_quizproctoring\output\page::headers($headers),
+    ]
+));
 echo $OUTPUT->footer();

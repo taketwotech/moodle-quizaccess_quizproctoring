@@ -47,7 +47,9 @@ $audios = [];
 
 foreach ($records as $record) {
     $audios[] = [
-        'audiofile' => $CFG->wwwroot . '/mod/quiz/accessrule/quizproctoring/audiofile.php?file=' . urlencode($record->audioname),
+        'audiofile' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/audiofile.php', [
+            'file' => $record->audioname,
+        ]))->out(false),
         'timecreated' => userdate($record->timecreated, '%H:%M'),
     ];
 }
