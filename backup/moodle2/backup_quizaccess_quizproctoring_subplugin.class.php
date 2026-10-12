@@ -38,8 +38,8 @@ class backup_quizaccess_quizproctoring_subplugin extends backup_mod_quiz_access_
      * Stores the quiz proctoring settings for a particular quiz.
      *
      * Attempt evidence stays on the site. The capture, identity, audio, alert,
-     * finding and score tables, and the cameraimages, mainimages and identity
-     * file areas, are not part of this structure and are not annotated. A course
+     * finding and score tables, and the cameraimages, mainimages, identity and
+     * audio file areas, are not part of this structure and are not annotated. A course
      * backup therefore keeps the quiz configuration and leaves the evidence
      * behind, which is what keeps File API images out of the backup archive.
      * Those files are also outside any later retention delete once they have

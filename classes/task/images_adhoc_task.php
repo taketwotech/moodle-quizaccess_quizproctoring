@@ -47,21 +47,19 @@ class images_adhoc_task extends \core\task\adhoc_task {
 
         $sourcedir = make_temp_directory('quizaccess_quizproctoring/captured');
         $destinationdir = $CFG->dataroot . '/proctorlink';
-        if (!file_exists($destinationdir)) {
-            mkdir($destinationdir, 0777, true);
-        }
+        check_dir_exists($destinationdir, true, true);
 
-        $files = glob($sourcedir . '/*');
-        foreach ($files as $file) {
-            if (is_file($file)) {
-                $basename = basename($file);
-                $destinationpath = $destinationdir . '/' . $basename;
-
-                if (copy($file, $destinationpath)) {
-                    mtrace("Copied: $basename");
-                } else {
-                    mtrace("Failed to copy: $basename");
-                }
+        $files = get_directory_list($sourcedir, '', false);
+        foreach ($files as $basename) {
+            $file = $sourcedir . '/' . $basename;
+            if (!is_file($file)) {
+                continue;
+            }
+            $destinationpath = $destinationdir . '/' . $basename;
+            if (copy($file, $destinationpath)) {
+                mtrace("Copied: $basename");
+            } else {
+                mtrace("Failed to copy: $basename");
             }
         }
 

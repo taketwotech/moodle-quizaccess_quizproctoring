@@ -27,6 +27,7 @@ define('AJAX_SCRIPT', true);
 
 require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 require_once(__DIR__ . '/compat.php');
 require_login();
 require_sesskey();
@@ -74,9 +75,6 @@ if ($attempt->state === \mod_quiz\quiz_attempt::FINISHED) {
         exit;
     }
 }
-
-$dest = $CFG->dataroot . '/quizproctoring/audio/';
-check_dir_exists($dest, true, true);
 
 /**
  * True when the file is a complete WebM, Ogg, or MP4/M4A container.
@@ -144,18 +142,17 @@ foreach ($_FILES as $key => $file) {
         continue;
     }
 
-    $filepath = $dest . $filename;
-
-    if (move_uploaded_file($file['tmp_name'], $filepath)) {
-        $record = new stdClass();
-        $record->quizid = $quizid;
-        $record->userid = $USER->id;
-        $record->attemptid = $attemptid;
-        $record->audioname = $filename;
-        $record->timecreated = $capturetime;
-        $DB->insert_record('quizaccess_quizproctoring_au', $record);
+    $record = new stdClass();
+    $record->quizid = $quizid;
+    $record->userid = $USER->id;
+    $record->attemptid = $attemptid;
+    $record->audioname = $filename;
+    $record->timecreated = $capturetime;
+    $record->id = $DB->insert_record('quizaccess_quizproctoring_au', $record);
+    if (quizaccess_quizproctoring_store_audio_file($record, $file['tmp_name'])) {
         $savedfiles[] = $filename;
     } else {
+        $DB->delete_records('quizaccess_quizproctoring_au', ['id' => $record->id]);
         echo json_encode([
             'status' => 'error',
             'message' => 'Failed to save audio file',

@@ -235,13 +235,9 @@ if ($deleteaudioquiz || $deleteaudiocourse) {
             $deletequiz = [];
         }
     }
-    $dest = $CFG->dataroot . '/quizproctoring/audio/';
     if ($all) {
         foreach ($audiorecords as $audiorecord) {
-            $tempfilepath = $dest . '/' . $audiorecord->audioname;
-            if (file_exists($tempfilepath) && is_file($tempfilepath)) {
-                unlink($tempfilepath);
-            }
+            quizaccess_quizproctoring_delete_audio_file($audiorecord);
         }
         if (!empty($deletequiz)) {
             if (is_array($deletequiz)) {

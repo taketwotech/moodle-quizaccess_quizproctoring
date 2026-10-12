@@ -24,6 +24,7 @@
  */
 
 require_once(__DIR__ . '/../../../../config.php');
+require_once($CFG->libdir . '/filelib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 require_login();
@@ -34,33 +35,22 @@ $audiorecord = $DB->get_record('quizaccess_quizproctoring_au', [
 ], '*', MUST_EXIST);
 quizaccess_quizproctoring_require_report_access((int) $audiorecord->quizid);
 
-$basedir = $CFG->dataroot . '/quizproctoring/audio';
-$filepath = $basedir . '/' . $filename;
-$realbase = realpath($basedir);
-$realpath = realpath($filepath);
-if (
-    $realpath === false ||
-    $realbase === false ||
-    strpos($realpath, $realbase . DIRECTORY_SEPARATOR) !== 0
-) {
-    header("HTTP/1.0 404 Not Found");
-    echo "File not found.";
-    exit;
+$storedfile = quizaccess_quizproctoring_get_audio_file($audiorecord);
+if ($storedfile) {
+    send_stored_file($storedfile, null, 0, false);
 }
-$filepath = $realpath;
 
-$ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-$mimes = [
-    'webm' => 'audio/webm',
-    'm4a' => 'audio/mp4',
-    'mp4' => 'audio/mp4',
-    'aac' => 'audio/aac',
-    'ogg' => 'audio/ogg',
-];
-$mime = isset($mimes[$ext]) ? $mimes[$ext] : (mime_content_type($filepath) ?: 'application/octet-stream');
-header('Content-Type: ' . $mime);
-header('Content-Length: ' . filesize($filepath));
-header('Accept-Ranges: bytes');
-header('Content-Disposition: inline; filename="' . basename($filepath) . '"');
-readfile($filepath);
-exit;
+$filepath = quizaccess_quizproctoring_audio_path($audiorecord);
+if ($filepath) {
+    send_file(
+        $filepath,
+        $filename,
+        null,
+        0,
+        false,
+        false,
+        quizaccess_quizproctoring_audio_mimetype($filename)
+    );
+}
+
+throw new moodle_exception('filenotfound', 'error');

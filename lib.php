@@ -140,6 +140,13 @@ define('QUIZACCESS_QUIZPROCTORING_FILEAREA_FRAMES', 'cameraimages');
  */
 define('QUIZACCESS_QUIZPROCTORING_FILEAREA_MAIN', 'mainimages');
 /**
+ * File area holding the audio recordings listed in quizaccess_quizproctoring_au.
+ *
+ * Recordings written before this area existed stay in the data directory, and
+ * reading still looks there.
+ */
+define('QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO', 'audio');
+/**
  * Longest userimg value that names a file we stored.
  *
  * Anything longer is a remote URL written by an older build, and the reports
@@ -789,23 +796,147 @@ function quizaccess_quizproctoring_delete_record_files($record, $tablename = 'qu
 }
 
 /**
- * Absolute path of one stored audio recording, when the name stays inside the audio directory.
+ * Directory that holds recordings written before the audio file area existed.
+ *
+ * @return string Directory path with a trailing slash
+ */
+function quizaccess_quizproctoring_audio_dir() {
+    global $CFG;
+    return $CFG->dataroot . '/quizproctoring/audio/';
+}
+
+/**
+ * Mime type for a stored recording.
+ *
+ * @param string $filename Stored file name
+ * @return string
+ */
+function quizaccess_quizproctoring_audio_mimetype($filename) {
+    $extension = strtolower(pathinfo((string) $filename, PATHINFO_EXTENSION));
+    $types = [
+        'webm' => 'audio/webm',
+        'm4a' => 'audio/mp4',
+        'mp4' => 'audio/mp4',
+        'aac' => 'audio/aac',
+        'ogg' => 'audio/ogg',
+    ];
+    return $types[$extension] ?? 'application/octet-stream';
+}
+
+/**
+ * Whether audioname is a file name we stored, with no directory parts.
+ *
+ * @param stdClass $record Audio record
+ * @return bool
+ */
+function quizaccess_quizproctoring_audio_is_stored($record) {
+    $name = (string) ($record->audioname ?? '');
+    return $name !== '' && $name === clean_param($name, PARAM_FILE);
+}
+
+/**
+ * Write one recording into the audio file area.
+ *
+ * Falls back to the legacy directory when the File API cannot take the file.
+ *
+ * @param stdClass $record Audio record, already inserted, with id and audioname
+ * @param string $pathname Readable source path, including an upload temp path
+ * @return bool Whether the bytes were stored anywhere
+ */
+function quizaccess_quizproctoring_store_audio_file($record, $pathname) {
+    if (!quizaccess_quizproctoring_audio_is_stored($record) || empty($record->id) || !is_readable($pathname)) {
+        return false;
+    }
+
+    $context = quizaccess_quizproctoring_image_context($record);
+    if ($context) {
+        try {
+            $fs = get_file_storage();
+            $existing = $fs->get_file(
+                $context->id,
+                'quizaccess_quizproctoring',
+                QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
+                (int) $record->id,
+                '/',
+                $record->audioname
+            );
+            if ($existing) {
+                $existing->delete();
+            }
+            $fs->create_file_from_pathname([
+                'contextid' => $context->id,
+                'component' => 'quizaccess_quizproctoring',
+                'filearea' => QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
+                'itemid' => (int) $record->id,
+                'filepath' => '/',
+                'filename' => $record->audioname,
+                'mimetype' => quizaccess_quizproctoring_audio_mimetype($record->audioname),
+                'userid' => (int) ($record->userid ?? 0),
+                'timecreated' => (int) ($record->timecreated ?? time()),
+                'timemodified' => time(),
+            ], $pathname);
+            return true;
+        } catch (Throwable $e) {
+            debugging(
+                'quizproctoring: storing audio ' . $record->audioname . ' through the file API failed (' .
+                    $e->getMessage() . '), falling back to dataroot',
+                DEBUG_DEVELOPER
+            );
+        }
+    }
+
+    $dir = quizaccess_quizproctoring_audio_dir();
+    if (!check_dir_exists($dir, true, true)) {
+        return false;
+    }
+    $destination = $dir . $record->audioname;
+    if (is_uploaded_file($pathname)) {
+        return move_uploaded_file($pathname, $destination);
+    }
+    return copy($pathname, $destination);
+}
+
+/**
+ * The stored file for an audio record, when it is in the File API.
+ *
+ * @param stdClass $record Audio record
+ * @return stored_file|null
+ */
+function quizaccess_quizproctoring_get_audio_file($record) {
+    if (!quizaccess_quizproctoring_audio_is_stored($record) || empty($record->id)) {
+        return null;
+    }
+    $context = quizaccess_quizproctoring_image_context($record);
+    if (!$context) {
+        return null;
+    }
+    $file = get_file_storage()->get_file(
+        $context->id,
+        'quizaccess_quizproctoring',
+        QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
+        (int) $record->id,
+        '/',
+        $record->audioname
+    );
+    return $file ?: null;
+}
+
+/**
+ * Absolute path of one recording in the legacy directory, when the name stays inside it.
  *
  * @param stdClass $record Audio record with audioname
  * @return string|null
  */
 function quizaccess_quizproctoring_audio_path($record) {
-    global $CFG;
-    $name = (string) ($record->audioname ?? '');
-    if ($name === '' || $name !== clean_param($name, PARAM_FILE)) {
+    if (!quizaccess_quizproctoring_audio_is_stored($record)) {
         return null;
     }
-    $dir = $CFG->dataroot . '/quizproctoring/audio';
-    $path = $dir . DIRECTORY_SEPARATOR . $name;
+    $dir = quizaccess_quizproctoring_audio_dir();
+    $path = $dir . $record->audioname;
     if (!is_file($path)) {
         return null;
     }
-    $realdir = realpath($dir);
+    $realdir = realpath(rtrim($dir, '/\\'));
     $realpath = realpath($path);
     if (
         $realpath === false ||
@@ -818,12 +949,34 @@ function quizaccess_quizproctoring_audio_path($record) {
 }
 
 /**
- * Delete one audio recording from the data directory.
+ * Delete one recording from the File API and from the legacy directory.
  *
  * @param stdClass $record Audio record with audioname
  * @return void
  */
 function quizaccess_quizproctoring_delete_audio_file($record) {
+    $file = quizaccess_quizproctoring_get_audio_file($record);
+    if ($file) {
+        try {
+            $file->delete();
+        } catch (Throwable $e) {
+            debugging(
+                'quizproctoring: deleting audio ' . $record->audioname . ' failed (' . $e->getMessage() . ')',
+                DEBUG_DEVELOPER
+            );
+        }
+    }
+    if (!empty($record->id)) {
+        $context = quizaccess_quizproctoring_image_context($record);
+        if ($context) {
+            get_file_storage()->delete_area_files(
+                $context->id,
+                'quizaccess_quizproctoring',
+                QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
+                (int) $record->id
+            );
+        }
+    }
     $path = quizaccess_quizproctoring_audio_path($record);
     if ($path) {
         @unlink($path);
@@ -842,7 +995,7 @@ function quizaccess_quizproctoring_purge_stored_files() {
     get_file_storage()->delete_component_files('quizaccess_quizproctoring');
     $dirs = [
         $CFG->dataroot . '/proctorlink',
-        $CFG->dataroot . '/quizproctoring/audio',
+        rtrim(quizaccess_quizproctoring_audio_dir(), '/\\'),
     ];
     foreach ($dirs as $dir) {
         if (is_dir($dir)) {

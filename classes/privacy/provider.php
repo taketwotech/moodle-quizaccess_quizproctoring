@@ -381,11 +381,16 @@ class provider implements
                 'audioname' => $record->audioname,
                 'timecreated' => transform::datetime((int) $record->timecreated),
             ]);
-            $audiopath = quizaccess_quizproctoring_audio_path($record);
-            if ($audiopath) {
-                $bytes = file_get_contents($audiopath);
-                if ($bytes !== false && $bytes !== '') {
-                    $exportwriter->export_custom_file($path, $record->audioname, $bytes);
+            $storedfile = quizaccess_quizproctoring_get_audio_file($record);
+            if ($storedfile) {
+                $exportwriter->export_file($path, $storedfile);
+            } else {
+                $audiopath = quizaccess_quizproctoring_audio_path($record);
+                if ($audiopath) {
+                    $bytes = file_get_contents($audiopath);
+                    if ($bytes !== false && $bytes !== '') {
+                        $exportwriter->export_custom_file($path, $record->audioname, $bytes);
+                    }
                 }
             }
         }

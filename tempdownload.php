@@ -24,14 +24,9 @@
  */
 
 require_once(__DIR__ . '/../../../../config.php');
+require_once($CFG->libdir . '/filelib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 $filename = required_param('filename', PARAM_FILE);
 $fullpath = quizaccess_quizproctoring_require_temp_report($filename);
 
-header('Content-Type: application/pdf');
-header('Content-Disposition: attachment; filename="' . $filename . '"');
-header('Content-Length: ' . filesize($fullpath));
-
-readfile($fullpath);
-unlink($fullpath);
-exit;
+send_temp_file($fullpath, $filename);

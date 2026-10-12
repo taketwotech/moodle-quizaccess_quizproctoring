@@ -291,17 +291,13 @@ if ($deleteuserid) {
 }
 
 if ($deleteaudio) {
-    $dest = $CFG->dataroot . '/quizproctoring/audio/';
     $sqlm = "SELECT * FROM {quizaccess_quizproctoring_au}
              WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
     $params = ['userid' => $deleteaudio, 'quizid' => $quizid];
     $usersmrecords = $DB->get_records_sql($sqlm, $params);
     if ($all) {
         foreach ($usersmrecords as $usersmrecord) {
-            $tempfilepath = $dest . '/' . $usersmrecord->audioname;
-            if (file_exists($tempfilepath) && is_file($tempfilepath)) {
-                unlink($tempfilepath);
-            }
+            quizaccess_quizproctoring_delete_audio_file($usersmrecord);
         }
         $DB->set_field(
             'quizaccess_quizproctoring_au',
