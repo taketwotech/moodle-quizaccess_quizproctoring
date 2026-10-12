@@ -753,6 +753,163 @@ function quizaccess_quizproctoring_delete_camera_image($record, $tablename = 'qu
 }
 
 /**
+ * Delete every file held for one image row.
+ *
+ * The named image is removed from the File API and from the legacy directory.
+ * An identity document stored against a main-image row is removed as well.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Image table the record belongs to
+ * @return void
+ */
+function quizaccess_quizproctoring_delete_record_files($record, $tablename = 'quizaccess_quizproctoring_da') {
+    quizaccess_quizproctoring_delete_image_file($record, $tablename);
+    if (empty($record->id)) {
+        return;
+    }
+    $context = quizaccess_quizproctoring_image_context($record);
+    if (!$context) {
+        return;
+    }
+    $fs = get_file_storage();
+    $fs->delete_area_files(
+        $context->id,
+        'quizaccess_quizproctoring',
+        quizaccess_quizproctoring_image_filearea($tablename),
+        (int) $record->id
+    );
+    if ($tablename === 'quizaccess_quizproctoring_ma') {
+        $fs->delete_area_files(
+            $context->id,
+            'quizaccess_quizproctoring',
+            'identity',
+            (int) $record->id
+        );
+    }
+}
+
+/**
+ * Absolute path of one stored audio recording, when the name stays inside the audio directory.
+ *
+ * @param stdClass $record Audio record with audioname
+ * @return string|null
+ */
+function quizaccess_quizproctoring_audio_path($record) {
+    global $CFG;
+    $name = (string) ($record->audioname ?? '');
+    if ($name === '' || $name !== clean_param($name, PARAM_FILE)) {
+        return null;
+    }
+    $dir = $CFG->dataroot . '/quizproctoring/audio';
+    $path = $dir . DIRECTORY_SEPARATOR . $name;
+    if (!is_file($path)) {
+        return null;
+    }
+    $realdir = realpath($dir);
+    $realpath = realpath($path);
+    if (
+        $realpath === false ||
+        $realdir === false ||
+        strpos($realpath, $realdir . DIRECTORY_SEPARATOR) !== 0
+    ) {
+        return null;
+    }
+    return $realpath;
+}
+
+/**
+ * Delete one audio recording from the data directory.
+ *
+ * @param stdClass $record Audio record with audioname
+ * @return void
+ */
+function quizaccess_quizproctoring_delete_audio_file($record) {
+    $path = quizaccess_quizproctoring_audio_path($record);
+    if ($path) {
+        @unlink($path);
+    }
+}
+
+/**
+ * Remove every proctoring file this plugin has stored.
+ *
+ * Used when the plugin is uninstalled. Database tables are dropped by XMLDB.
+ *
+ * @return void
+ */
+function quizaccess_quizproctoring_purge_stored_files() {
+    global $CFG;
+    get_file_storage()->delete_component_files('quizaccess_quizproctoring');
+    $dirs = [
+        $CFG->dataroot . '/proctorlink',
+        $CFG->dataroot . '/quizproctoring/audio',
+    ];
+    foreach ($dirs as $dir) {
+        if (is_dir($dir)) {
+            remove_dir($dir);
+        }
+    }
+    $parent = $CFG->dataroot . '/quizproctoring';
+    if (is_dir($parent)) {
+        $left = array_diff(scandir($parent), ['.', '..']);
+        if (!$left) {
+            @rmdir($parent);
+        }
+    }
+}
+
+/**
+ * Read a request array, including the nested arrays DataTables posts.
+ *
+ * A flat array is returned by optional_param_array(). order[0][column] is an
+ * array of arrays, which that function refuses, so those leaves are cleaned
+ * with the same key rules.
+ *
+ * @param string $name Parameter name
+ * @param string $type PARAM constant applied to each leaf
+ * @return array
+ */
+function quizaccess_quizproctoring_optional_request_array(string $name, string $type = PARAM_RAW): array {
+    $posted = null;
+    if (isset($_POST[$name])) {
+        $posted = $_POST[$name];
+    } else if (isset($_GET[$name])) {
+        $posted = $_GET[$name];
+    }
+    if (!is_array($posted)) {
+        return [];
+    }
+    foreach ($posted as $value) {
+        if (is_array($value)) {
+            return quizaccess_quizproctoring_clean_request_array($posted, $type);
+        }
+    }
+    return optional_param_array($name, [], $type);
+}
+
+/**
+ * Clean a nested request array. Keys that are not parameter names are dropped.
+ *
+ * @param array $raw Posted array
+ * @param string $type PARAM constant applied to each leaf
+ * @return array
+ */
+function quizaccess_quizproctoring_clean_request_array(array $raw, string $type): array {
+    $result = [];
+    foreach ($raw as $key => $value) {
+        if (!preg_match('/^[a-z0-9_-]+$/i', (string) $key)) {
+            continue;
+        }
+        if (is_array($value)) {
+            $result[$key] = quizaccess_quizproctoring_clean_request_array($value, $type);
+        } else {
+            $result[$key] = clean_param($value, $type);
+        }
+    }
+    return $result;
+}
+
+/**
  * Log in to the quiz module and return its course module, course and context.
  *
  * @param int $quizid Quiz id

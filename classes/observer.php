@@ -163,12 +163,27 @@ class observer {
      * @return void
      */
     public static function quizproctoring_image_delete($event) {
-        global $DB, $CFG;
-        $proctoringdata = $DB->execute("update {quizaccess_quizproctoring_da} set deleted = 1 where
-         attemptid=?", [$event->objectid]);
+        global $DB;
+        $attemptid = (int) $event->objectid;
+        if ($attemptid > 0) {
+            $frames = $DB->get_records('quizaccess_quizproctoring_da', ['attemptid' => $attemptid]);
+            foreach ($frames as $record) {
+                quizaccess_quizproctoring_delete_record_files($record, 'quizaccess_quizproctoring_da');
+            }
+            $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['attemptid' => $attemptid]);
 
-        $proctoringmaindata = $DB->execute("update {quizaccess_quizproctoring_ma} set deleted = 1 where
-         attemptid=?", [$event->objectid]);
+            $mains = $DB->get_records('quizaccess_quizproctoring_ma', ['attemptid' => $attemptid]);
+            foreach ($mains as $record) {
+                quizaccess_quizproctoring_delete_record_files($record, 'quizaccess_quizproctoring_ma');
+            }
+            $DB->set_field('quizaccess_quizproctoring_ma', 'deleted', 1, ['attemptid' => $attemptid]);
+
+            $audios = $DB->get_records('quizaccess_quizproctoring_au', ['attemptid' => $attemptid]);
+            foreach ($audios as $record) {
+                quizaccess_quizproctoring_delete_audio_file($record);
+            }
+            $DB->set_field('quizaccess_quizproctoring_au', 'deleted', 1, ['attemptid' => $attemptid]);
+        }
         self::close_session_from_event($event, 'deleted');
     }
 }

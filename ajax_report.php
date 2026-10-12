@@ -37,29 +37,33 @@ $page = required_param('page', PARAM_INT);
 $perpage = required_param('perpage', PARAM_INT);
 $offset = ($page - 1) * $perpage;
 
-$addsql = '';
+$where = "userid = :userid
+        AND quizid = :quizid
+        AND attemptid = :attemptid
+        AND deleted = 0
+        AND image_status <> :mainimage";
+$params = [
+    'userid' => $userid,
+    'quizid' => $quizid,
+    'attemptid' => $attemptid,
+    'mainimage' => 'M',
+];
 if (!$all) {
     // Warnings only. A paused capture is not a warning and not an approval.
-    $addsql = " (status != '' AND status != '" . QUIZACCESS_QUIZPROCTORING_NOTPROCTORED . "') AND ";
+    $where = "status <> :emptystatus AND status <> :notproctored AND " . $where;
+    $params['emptystatus'] = '';
+    $params['notproctored'] = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
 }
 $sql = "SELECT * FROM {quizaccess_quizproctoring_da}
-        WHERE " . $addsql . "userid = " . $userid . "
-        AND quizid = " . $quizid . "
-        AND attemptid = " . $attemptid . "
-        AND deleted = 0 AND image_status != 'M'
-        ORDER BY id ASC
-        LIMIT " . $perpage . " OFFSET " . $offset;
-
-$getimages = $DB->get_records_sql($sql);
-$sqlt = "SELECT * FROM {quizaccess_quizproctoring_da}
-        WHERE " . $addsql . "userid = " . $userid . "
-        AND quizid = " . $quizid . "
-        AND attemptid = " . $attemptid . "
-        AND deleted = 0 AND image_status != 'M'
+        WHERE $where
         ORDER BY id ASC";
-$totalimages = $DB->get_records_sql($sqlt);
+$getimages = $DB->get_records_sql($sql, $params, $offset, $perpage);
+$totalimages = $DB->count_records_sql(
+    "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $where",
+    $params
+);
 $imgarray = [];
-$totalrecord = count($totalimages) + 1;
+$totalrecord = $totalimages + 1;
 $totalpages = ceil($totalrecord / $perpage);
 $sqlm = $DB->get_record('quizaccess_quizproctoring_ma', ['userid' => $userid,
             'quizid' => $quizid, 'attemptid' => $attemptid, 'image_status' => 'M', 'deleted' => 0 ]);

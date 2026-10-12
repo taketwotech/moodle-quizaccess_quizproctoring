@@ -199,7 +199,6 @@ $string['planstarter'] = 'Başlangıç';
 $string['plansyncfailed'] = 'ProctorLink\'ten plan ayrıntıları yenilenemedi. En son senkronize edilen bilgiler gösteriliyor.';
 $string['plansyncsuccess'] = 'Plan ayrıntıları başarıyla yenilendi.';
 $string['pluginname'] = 'ProctorLink test erişim kuralı';
-$string['privacy:metadata'] = 'Proctoring test erişim kuralı eklentisi herhangi bir kişisel veri depolamaz.';
 $string['proctoring_image_show'] = 'Gözetim Görsellerini Göster';
 $string['proctoring_image_show_help'] = 'Etkinleştirildiğinde, gözetim görselleri rapor sayfasında görüntülenebilir.';
 $string['proctoring_videolink'] = 'Test gözetim video bağlantısı';

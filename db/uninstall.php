@@ -30,6 +30,7 @@ function xmldb_quizaccess_quizproctoring_uninstall() {
     global $DB, $USER, $CFG;
 
     require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+    quizaccess_quizproctoring_purge_stored_files();
 
     $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
     $timestamp = time();

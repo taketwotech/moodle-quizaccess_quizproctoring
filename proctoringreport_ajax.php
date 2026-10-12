@@ -51,10 +51,8 @@ if (!in_array($length, [10, 25, 50, 100], true)) {
     quizaccess_quizproctoring_set_reporting_pagination($length);
 }
 
-$searchvalue = '';
-if (isset($_POST['search']['value'])) {
-    $searchvalue = trim($_POST['search']['value']);
-}
+$search = optional_param_array('search', [], PARAM_RAW);
+$searchvalue = trim((string) ($search['value'] ?? ''));
 
 $columns = ['fullname', 'username', 'email', 'lastattempt', 'totalimages',
     'totalscreens', 'warnings', 'review', 'actions'];
@@ -79,9 +77,10 @@ $ordercolumn = 'u.firstname';
 $orderdir = 'ASC';
 $needfullcounts = false;
 
-if (!empty($_POST['order'][0]['column']) && isset($_POST['order'][0]['dir'])) {
-    $colindex = (int) $_POST['order'][0]['column'];
-    $orderdir = strtoupper($_POST['order'][0]['dir']) === 'DESC' ? 'DESC' : 'ASC';
+$order = quizaccess_quizproctoring_optional_request_array('order');
+if (isset($order[0]['column'], $order[0]['dir']) && is_numeric($order[0]['column'])) {
+    $colindex = (int) $order[0]['column'];
+    $orderdir = strtoupper($order[0]['dir']) === 'DESC' ? 'DESC' : 'ASC';
 
     if (isset($columns[$colindex])) {
         switch ($columns[$colindex]) {

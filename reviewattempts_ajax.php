@@ -54,7 +54,7 @@ $searchval = $search['value'] ?? '';
 $context = context_module::instance($cmid);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
-$order = $_POST['order'] ?? [];
+$order = quizaccess_quizproctoring_optional_request_array('order');
 $columns = [
     'qa.attempt',
     // Not yet scored sorts last either way: a reviewer working down the list
@@ -89,7 +89,7 @@ $columns[] = '';
 $ordercol = 'qa.attempt';
 $orderdir = 'DESC';
 
-if (!empty($order[0])) {
+if (!empty($order[0]) && isset($order[0]['column'], $order[0]['dir'])) {
     $index = intval($order[0]['column']);
     $dir = strtoupper($order[0]['dir']);
     if (isset($columns[$index]) && in_array($dir, ['ASC', 'DESC']) && $columns[$index] !== '') {

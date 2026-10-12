@@ -130,14 +130,12 @@ if ($hassiteconfig && !empty($USER->id)) {
 
     global $DB;
     $rolechoices = [];
-    $roles = $DB->get_records_sql(
-        "SELECT r.id, r.name, r.shortname
-           FROM {role} r
-           JOIN {role_context_levels} rcl ON rcl.roleid = r.id
-          WHERE rcl.contextlevel = ?
-          ORDER BY r.sortorder",
-        [CONTEXT_COURSE]
-    );
+    $roleids = array_values(array_unique(array_map('intval', get_roles_for_contextlevels(CONTEXT_COURSE))));
+    $roles = [];
+    if ($roleids) {
+        [$insql, $inparams] = $DB->get_in_or_equal($roleids, SQL_PARAMS_NAMED);
+        $roles = $DB->get_records_select('role', "id $insql", $inparams, 'sortorder');
+    }
     $defaultroleid = 0;
     foreach ($roles as $role) {
         $rolechoices[$role->id] = role_get_name($role);

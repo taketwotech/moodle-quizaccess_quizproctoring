@@ -198,7 +198,6 @@ $string['planstarter'] = 'Inicial';
 $string['plansyncfailed'] = 'No se pudieron actualizar los detalles del plan desde ProctorLink. Se muestra la información sincronizada más reciente.';
 $string['plansyncsuccess'] = 'Los detalles del plan se actualizaron correctamente.';
 $string['pluginname'] = 'Regla de acceso al cuestionario ProctorLink';
-$string['privacy:metadata'] = 'El plugin de regla de acceso de supervisión no almacena datos personales.';
 $string['proctoring_image_show'] = 'Mostrar imágenes de supervisión';
 $string['proctoring_image_show_help'] = 'Si se establece, las imágenes de supervisión se pueden mostrar en la página del informe de supervisión.';
 $string['proctoring_videolink'] = 'Enlace de vídeo de supervisión del cuestionario';

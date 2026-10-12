@@ -199,7 +199,6 @@ $string['planstarter'] = 'Démarrage';
 $string['plansyncfailed'] = 'Impossible d\'actualiser les détails du plan depuis ProctorLink. Les informations les plus récentes sont affichées.';
 $string['plansyncsuccess'] = 'Les détails du plan ont été actualisés avec succès.';
 $string['pluginname'] = 'Règle d\'accès au quiz ProctorLink';
-$string['privacy:metadata'] = 'Le plugin de règle d\'accès au quiz surveillé ne stocke aucune donnée personnelle.';
 $string['proctoring_image_show'] = 'Afficher les images de surveillance';
 $string['proctoring_image_show_help'] = 'Si activé, les images de surveillance seront affichées sur la page de rapport.';
 $string['proctoring_videolink'] = 'Lien vidéo de surveillance du quiz';
