@@ -30,6 +30,7 @@ require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once(__DIR__ . '/compat.php');
 require_once(__DIR__ . '/lib.php');
 require_login();
+require_sesskey();
 global $DB, $USER;
 use mod_quiz\quiz_attempt;
 
@@ -37,12 +38,16 @@ $attemptid = required_param('attemptid', PARAM_INT);
 $eyeoff = optional_param('eyeoff', false, PARAM_BOOL);
 
 if ($eyeoff) {
+    $eyeattempt = $DB->get_record('quiz_attempts', ['id' => $attemptid], '*', MUST_EXIST);
+    [, , $eyecontext] = quizaccess_quizproctoring_require_quiz_context((int) $eyeattempt->quiz);
+    quizaccess_quizproctoring_require_attempt_actor($attemptid, (int) $eyeattempt->quiz, $eyecontext);
     $eyeoffdata = $DB->get_record('quizaccess_quizproctoring_ma', [
         'attemptid' => $attemptid,
+        'userid' => $eyeattempt->userid,
     ]);
     $response = [
         'success' => true,
-        'eyeoffdisable' => (int)$eyeoffdata->iseyecheck,
+        'eyeoffdisable' => $eyeoffdata ? (int) $eyeoffdata->iseyecheck : 0,
     ];
     echo json_encode($response);
     exit();
@@ -54,13 +59,9 @@ $alertmessage = optional_param('alertmessage', '', PARAM_TEXT);
 $quizsubmit = optional_param('quizsubmit', false, PARAM_BOOL);
 $teacherid = optional_param('teacherid', '', PARAM_INT);
 
-$cm = get_coursemodule_from_instance('quiz', $quizid);
-if (!$cm) {
-    echo json_encode(['errorcode' => 1, 'success' => false, 'msg' => 'Invalid quiz ID']);
-    die();
-}
-$context = context_module::instance($cm->id);
+[$cm, $course, $context] = quizaccess_quizproctoring_require_quiz_context($quizid);
 $PAGE->set_context($context);
+quizaccess_quizproctoring_require_attempt_actor($attemptid, $quizid, $context, $userid);
 
 if ($quizsubmit) {
     $attemptobj = quiz_attempt::create($attemptid);

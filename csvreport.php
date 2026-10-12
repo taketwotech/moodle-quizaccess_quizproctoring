@@ -91,7 +91,7 @@ ORDER BY totalwarnings DESC";
 
 $records = $DB->get_records_sql($sql, $params);
 
-$filename = clean_param('proctoring_report_' . $courselabel . '.csv', PARAM_FILE);
+$filename = clean_param('proctoring_report_' . (int) $cmid . '_' . $courselabel . '.csv', PARAM_FILE);
 $tempdir = make_temp_directory('quizaccess_quizproctoring/reports');
 $filepath = $tempdir . '/' . $filename;
 

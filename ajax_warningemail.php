@@ -29,19 +29,28 @@ require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 require_login();
+require_sesskey();
 
 $cmid = required_param('cmid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
 $attemptid = required_param('attemptid', PARAM_INT);
 $warningemailcount = required_param('warningemailcount', PARAM_INT);
 
-if (!$cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST)) {
+[$cm, $course, $context] = quizaccess_quizproctoring_require_quiz_context_cm($cmid);
+if ((int) $cm->instance !== $quizid) {
     throw new moodle_exception('invalidcoursemodule');
 }
-
-$course = $DB->get_record('course', ['id' => $cm->course], '*', MUST_EXIST);
-$context = context_module::instance($cm->id);
 $PAGE->set_context($context);
+$DB->get_record('quiz_attempts', [
+    'id' => $attemptid,
+    'quiz' => $quizid,
+    'userid' => $USER->id,
+], '*', MUST_EXIST);
+if (has_capability('mod/quiz:attempt', $context)) {
+    require_capability('mod/quiz:attempt', $context);
+} else {
+    require_capability('mod/quiz:preview', $context);
+}
 
 // Only proceed when the configured warnings threshold is "unlimited".
 $settings = quizaccess_quizproctoring_effective_settings(

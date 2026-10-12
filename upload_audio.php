@@ -29,6 +29,7 @@ require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once(__DIR__ . '/compat.php');
 require_login();
+require_sesskey();
 global $USER, $DB;
 
 $attemptid = required_param('attemptid', PARAM_INT);

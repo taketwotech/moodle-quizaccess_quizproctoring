@@ -473,6 +473,26 @@ var proctorlinkWarningCounts = {tabswitch: true, facetrack: true};
 define(['jquery', 'core/str', 'quizaccess_quizproctoring/modal', 'quizaccess_quizproctoring/eye_tracking'],
 function($, str, ModalFactory, EyeTracking) {
     var ModalEvents = ModalFactory.events;
+
+    // jQuery serialises object data before prefilters run, so append the key
+    // to that query string. Write endpoints reject a request without it.
+    $.ajaxPrefilter(function(options) {
+        if (!options.url || options.url.indexOf('/mod/quiz/accessrule/quizproctoring/') === -1) {
+            return;
+        }
+        var key = 'sesskey=' + encodeURIComponent(M.cfg.sesskey);
+        if (typeof options.data === 'string') {
+            if (options.data.indexOf('sesskey=') === -1) {
+                options.data += (options.data.length ? '&' : '') + key;
+            }
+        } else if (options.data && typeof options.data === 'object') {
+            if (!options.data.sesskey) {
+                options.data.sesskey = M.cfg.sesskey;
+            }
+        } else if (!options.data) {
+            options.data = key;
+        }
+    });
     applyStoredVideoPositionStyle();
 
     $('.quizstartbuttondiv [type=submit]').prop("disabled", true);

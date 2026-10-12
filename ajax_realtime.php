@@ -27,6 +27,7 @@ define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 require_login();
+require_sesskey();
 
 $img = optional_param('imgBase64', '', PARAM_RAW);
 $cmid = required_param('cmid', PARAM_INT);
@@ -36,6 +37,17 @@ $validate = required_param('validate', PARAM_RAW);
 $teachersub = optional_param('teachersub', 0, PARAM_INT);
 $context = context_module::instance($cmid);
 $PAGE->set_context($context);
+
+if (!$cm = get_coursemodule_from_id('quiz', $cmid)) {
+    throw new moodle_exception('invalidcoursemodule');
+}
+if (empty($attemptid) || !$DB->record_exists('quiz_attempts', [
+    'id' => $attemptid,
+    'userid' => $USER->id,
+    'quiz' => $cm->instance,
+])) {
+    throw new moodle_exception('invalidattemptid', 'quiz');
+}
 
 // A screen-sharing-only attempt has no webcam and no microphone, so an alert
 // about either can only come from a browser running a cached copy of the older
@@ -70,23 +82,19 @@ if ($validate === 'eyecheckoff') {
             "UPDATE {quizaccess_quizproctoring_ma}
                       SET iseyecheck = 0,
                           iseyedisabledbyteacher = 1
-                      WHERE attemptid = ?",
-            [$attemptid]
+                      WHERE attemptid = ? AND userid = ?",
+            [$attemptid, $USER->id]
         );
     } else {
         $DB->execute(
             "UPDATE {quizaccess_quizproctoring_ma}
                       SET iseyecheck = 0
-                      WHERE attemptid = ?",
-            [$attemptid]
+                      WHERE attemptid = ? AND userid = ?",
+            [$attemptid, $USER->id]
         );
     }
     echo json_encode(['status' => 'eyecheckoff']);
     exit;
-}
-
-if (!$cm = get_coursemodule_from_id('quiz', $cmid)) {
-    throw new moodle_exception('invalidcoursemodule');
 }
 
 if (!$mainimage) {

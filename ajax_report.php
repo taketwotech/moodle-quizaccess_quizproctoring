@@ -27,11 +27,11 @@ require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->libdir . '/completionlib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
-require_login();
 
 $userid = required_param('userid', PARAM_INT);
 $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
+quizaccess_quizproctoring_require_report_access($quizid);
 $all = required_param('all', PARAM_BOOL);
 $page = required_param('page', PARAM_INT);
 $perpage = required_param('perpage', PARAM_INT);

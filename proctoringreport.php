@@ -50,8 +50,16 @@ if (class_exists('\mod_quiz\quiz_settings')) {
     $quiz = $DB->get_record('quiz', ['id' => $cm->instance], '*', MUST_EXIST);
 }
 
+if ((int) $cm->id !== (int) $cmid) {
+    throw new moodle_exception('invalidcoursemodule');
+}
+
 require_login($course, true, $cm);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+
+if ($deleteuserid || $deleteaudio) {
+    require_sesskey();
+}
 
 $PAGE->set_url(new moodle_url(
     '/mod/quiz/accessrule/quizproctoring/proctoringreport.php',

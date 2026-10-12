@@ -24,12 +24,9 @@
  */
 
 require_once(__DIR__ . '/../../../../config.php');
-require_login();
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 $filename = required_param('filename', PARAM_FILE);
-$fullpath = make_temp_directory('quizaccess_quizproctoring/reports') . '/' . $filename;
-if (!file_exists($fullpath)) {
-    throw new moodle_exception('filenotfound');
-}
+$fullpath = quizaccess_quizproctoring_require_temp_report($filename);
 
 header('Content-Type: application/pdf');
 header('Content-Disposition: attachment; filename="' . $filename . '"');

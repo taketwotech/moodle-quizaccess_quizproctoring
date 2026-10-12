@@ -27,6 +27,7 @@ define('AJAX_SCRIPT', true);
 
 require_once(__DIR__ . '/../../../../config.php');
 require_login();
+require_sesskey();
 
 global $DB, $USER;
 

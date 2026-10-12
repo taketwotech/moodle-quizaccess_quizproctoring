@@ -25,6 +25,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
                     method: 'POST',
                     data: {
+                        sesskey: M.cfg.sesskey,
                         eyeoff: true,
                         attemptid: data.attemptid
                     },

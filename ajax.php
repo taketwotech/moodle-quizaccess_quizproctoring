@@ -27,6 +27,7 @@ define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 require_login();
+require_sesskey();
 global $SESSION, $USER, $DB, $CFG, $PAGE;
 
 $img = optional_param('imgBase64', '', PARAM_RAW);
@@ -96,6 +97,16 @@ if (!$cm = get_coursemodule_from_id('quiz', $cmid)) {
 }
 $context = context_module::instance($cm->id);
 $PAGE->set_context($context);
+
+// Rows are stored against the logged-in user. Without this, that user can still
+// attach those rows to an attempt that belongs to someone else.
+if (!empty($attemptid) && !$DB->record_exists('quiz_attempts', [
+    'id' => $attemptid,
+    'userid' => $USER->id,
+    'quiz' => $cm->instance,
+])) {
+    throw new moodle_exception('invalidattemptid', 'quiz');
+}
 
 // Attempt-time captures only while the quiz is in progress (working mode).
 if (!$mainimage) {

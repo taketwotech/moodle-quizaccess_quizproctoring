@@ -42,6 +42,43 @@ $cm = $courseandcm[1];
 require_login($course, true);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
+if ($deletequizid || $delcourse || $deleteaudioquiz || $deleteaudiocourse) {
+    require_sesskey();
+}
+foreach ([$deletequizid, $deleteaudioquiz] as $targetquizid) {
+    if (!$targetquizid) {
+        continue;
+    }
+    $targetcm = get_coursemodule_from_instance('quiz', $targetquizid, $course->id, false, MUST_EXIST);
+    require_capability(
+        'quizaccess/quizproctoring:quizproctoringoverallreport',
+        context_module::instance($targetcm->id)
+    );
+}
+if (
+    ($delcourse && (int) $delcourse !== (int) $course->id) ||
+    ($deleteaudiocourse && (int) $deleteaudiocourse !== (int) $course->id)
+) {
+    throw new moodle_exception('invalidcourseid');
+}
+if ($delcourse || $deleteaudiocourse) {
+    $coursequizids = $DB->get_fieldset_sql(
+        "SELECT q.id
+           FROM {quiz} q
+           JOIN {course_modules} cm ON cm.instance = q.id
+           JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+          WHERE cm.course = :courseid",
+        ['modname' => 'quiz', 'courseid' => $course->id]
+    );
+    foreach ($coursequizids as $coursequizid) {
+        $coursecm = get_coursemodule_from_instance('quiz', $coursequizid, $course->id, false, MUST_EXIST);
+        require_capability(
+            'quizaccess/quizproctoring:quizproctoringoverallreport',
+            context_module::instance($coursecm->id)
+        );
+    }
+}
+
 $PAGE->set_url(new moodle_url(
     '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
     ['cmid' => $cmid]

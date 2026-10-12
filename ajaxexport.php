@@ -262,7 +262,7 @@ if (empty($records)) {
     }
 }
 
-$filename = 'proctoring_report_' . $course . '.pdf';
+$filename = clean_param('proctoring_report_' . (int) $cmid . '_' . $course . '.pdf', PARAM_FILE);
 $tempdir = make_temp_directory('quizaccess_quizproctoring/reports');
 $filepath = $tempdir . '/' . $filename;
 $pdf->Output($filepath, 'F');

@@ -753,6 +753,135 @@ function quizaccess_quizproctoring_delete_camera_image($record, $tablename = 'qu
 }
 
 /**
+ * Log in to the quiz module and return its course module, course and context.
+ *
+ * @param int $quizid Quiz id
+ * @return array Course module, course and module context
+ */
+function quizaccess_quizproctoring_require_quiz_context(int $quizid): array {
+    require_login();
+    $cm = get_coursemodule_from_instance('quiz', $quizid, 0, false, MUST_EXIST);
+    $course = get_course($cm->course);
+    $context = context_module::instance($cm->id);
+    require_login($course, true, $cm);
+    return [$cm, $course, $context];
+}
+
+/**
+ * Log in to the quiz module identified by its course-module id.
+ *
+ * @param int $cmid Course module id
+ * @return array Course module, course and module context
+ */
+function quizaccess_quizproctoring_require_quiz_context_cm(int $cmid): array {
+    require_login();
+    $cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
+    $course = get_course($cm->course);
+    $context = context_module::instance($cm->id);
+    require_login($course, true, $cm);
+    return [$cm, $course, $context];
+}
+
+/**
+ * Require the proctoring report capability in the quiz module context.
+ *
+ * @param int $quizid Quiz id
+ * @return array Course module, course and module context
+ */
+function quizaccess_quizproctoring_require_report_access(int $quizid): array {
+    [$cm, $course, $context] = quizaccess_quizproctoring_require_quiz_context($quizid);
+    require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    return [$cm, $course, $context];
+}
+
+/**
+ * Require the proctoring report capability for a quiz course module.
+ *
+ * @param int $cmid Course module id
+ * @return array Course module, course and module context
+ */
+function quizaccess_quizproctoring_require_report_access_cm(int $cmid): array {
+    [$cm, $course, $context] = quizaccess_quizproctoring_require_quiz_context_cm($cmid);
+    require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    return [$cm, $course, $context];
+}
+
+/**
+ * Require the caller to be taking this attempt, or to hold a proctoring capability.
+ *
+ * Students send alerts and warning emails from their own attempt. A proctor
+ * reaches the same endpoints for someone else's attempt, and then needs the
+ * report or live-proctor capability in that quiz.
+ *
+ * @param int $attemptid Attempt id
+ * @param int $quizid Quiz id
+ * @param context $context Quiz module context
+ * @param int $posteduserid User id from the request, or 0 when the request does not name one
+ * @return stdClass Attempt row
+ */
+function quizaccess_quizproctoring_require_attempt_actor(
+    int $attemptid,
+    int $quizid,
+    context $context,
+    int $posteduserid = 0
+): stdClass {
+    global $DB, $USER;
+
+    $attempt = $DB->get_record('quiz_attempts', [
+        'id' => $attemptid,
+        'quiz' => $quizid,
+    ], '*', MUST_EXIST);
+    if ($posteduserid && (int) $posteduserid !== (int) $attempt->userid) {
+        throw new moodle_exception('nopermissions', 'error', '', 'attempt');
+    }
+    if ((int) $attempt->userid === (int) $USER->id) {
+        if (has_capability('mod/quiz:attempt', $context)) {
+            require_capability('mod/quiz:attempt', $context);
+        } else {
+            require_capability('mod/quiz:preview', $context);
+        }
+    } else if (has_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context)) {
+        require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    } else {
+        require_capability('quizaccess/quizproctoring:quizproctoringonlinestudent', $context);
+    }
+    return $attempt;
+}
+
+/**
+ * Open a generated report file after checking the quiz named in its filename.
+ *
+ * The course-module id is part of the name so a caller cannot pass a quiz they
+ * may report on and then download a file that was built for a different one.
+ *
+ * @param string $filename File name inside the proctoring reports temp directory
+ * @return string Absolute path of the file
+ */
+function quizaccess_quizproctoring_require_temp_report(string $filename): string {
+    $filename = clean_param($filename, PARAM_FILE);
+    if (!preg_match('/^proctoring_report_(\d+)_/', $filename, $matches)) {
+        throw new moodle_exception('filenotfound', 'error');
+    }
+    quizaccess_quizproctoring_require_report_access_cm((int) $matches[1]);
+
+    $dir = make_temp_directory('quizaccess_quizproctoring/reports');
+    $path = $dir . DIRECTORY_SEPARATOR . $filename;
+    if (!is_file($path)) {
+        throw new moodle_exception('filenotfound', 'error');
+    }
+    $realdir = realpath($dir);
+    $realpath = realpath($path);
+    if (
+        $realpath === false ||
+        $realdir === false ||
+        strpos($realpath, $realdir . DIRECTORY_SEPARATOR) !== 0
+    ) {
+        throw new moodle_exception('filenotfound', 'error');
+    }
+    return $realpath;
+}
+
+/**
  * Serves the quizaccess proctoring files.
  *
  * @param stdClass $course course object
@@ -774,6 +903,16 @@ function quizaccess_quizproctoring_pluginfile(
     array $options = []
 ) {
     global $DB;
+
+    // This component is not a module, so pluginfile.php performs no login or
+    // capability check before calling here. Identity documents are the only
+    // files this serves, and only a user who can view the proctoring report.
+    if ($context->contextlevel != CONTEXT_MODULE || empty($cm) || $cm->modname !== 'quiz') {
+        return false;
+    }
+    require_login($course, true, $cm);
+    require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+
     $itemid = array_shift($args);
     $filename = array_pop($args);
 
@@ -782,16 +921,13 @@ function quizaccess_quizproctoring_pluginfile(
     } else {
         $filepath = '/' . implode('/', $args) . '/';
     }
-    // Only the identity upload is served by URL, which is all this has ever
-    // served: the && bound tighter than the = in the condition this replaces,
-    // so every other area was refused. Captured frames and identity snapshots
-    // stay refused on purpose. The report pages inline them after their own
-    // access checks, and a URL for them would need an access check here that
-    // this function does not make.
+    // Captured frames stay refused. The report pages inline them after their
+    // own access checks. Only the identity document is fetched by URL.
     if ($filearea !== 'identity') {
         return false;
     }
-    if (!$DB->record_exists('quizaccess_quizproctoring_ma', ['id' => $itemid])) {
+    $proctoringimage = $DB->get_record('quizaccess_quizproctoring_ma', ['id' => $itemid]);
+    if (!$proctoringimage || (int) $proctoringimage->quizid !== (int) $cm->instance) {
         return false;
     }
 

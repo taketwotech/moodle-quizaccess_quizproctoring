@@ -7,6 +7,26 @@
  */
 
 define(['jquery'], function($) {
+    // jQuery serialises object data before prefilters run, so append the key
+    // to that query string. Write endpoints reject a request without it.
+    $.ajaxPrefilter(function(options) {
+        if (!options.url || options.url.indexOf('/mod/quiz/accessrule/quizproctoring/') === -1) {
+            return;
+        }
+        var key = 'sesskey=' + encodeURIComponent(M.cfg.sesskey);
+        if (typeof options.data === 'string') {
+            if (options.data.indexOf('sesskey=') === -1) {
+                options.data += (options.data.length ? '&' : '') + key;
+            }
+        } else if (options.data && typeof options.data === 'object') {
+            if (!options.data.sesskey) {
+                options.data.sesskey = M.cfg.sesskey;
+            }
+        } else if (!options.data) {
+            options.data = key;
+        }
+    });
+
     const EYE_TRACKING_WARNING_GAP_MS = 3000;
     const HEAD_TILT_HOLD_MS = 2000;
     const HEAD_TILT_THRESHOLD = 0.30;

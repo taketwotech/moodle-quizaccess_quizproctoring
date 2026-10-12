@@ -24,7 +24,6 @@
  */
 
 require_once(__DIR__ . '/../../../../config.php');
-require_login();
 require_once($CFG->libdir . '/pdflib.php');
 // Defines the QUIZACCESS_QUIZPROCTORING_* status constants this report reads.
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
@@ -33,6 +32,7 @@ $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
 $userid = required_param('userid', PARAM_INT);
 $username = required_param('username', PARAM_RAW);
+quizaccess_quizproctoring_require_report_access($quizid);
 
 $quiz = $DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST);
 $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
@@ -40,7 +40,7 @@ $attempt = $DB->get_record('quiz_attempts', [
     'quiz' => $quizid,
     'userid' => $userid,
     'id' => $attemptid,
-]);
+], '*', MUST_EXIST);
 
 /**
  * Preprocesses an image by loading it and saving a re-encoded copy in a temp directory.

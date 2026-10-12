@@ -24,17 +24,30 @@
  */
 
 require_once(__DIR__ . '/../../../../config.php');
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
-$filename = required_param('file', PARAM_FILE);
 require_login();
+$filename = required_param('file', PARAM_FILE);
+$audiorecord = $DB->get_record('quizaccess_quizproctoring_au', [
+    'audioname' => $filename,
+    'deleted' => 0,
+], '*', MUST_EXIST);
+quizaccess_quizproctoring_require_report_access((int) $audiorecord->quizid);
 
-$filepath = $CFG->dataroot . '/quizproctoring/audio/' . $filename;
-
-if (!file_exists($filepath)) {
+$basedir = $CFG->dataroot . '/quizproctoring/audio';
+$filepath = $basedir . '/' . $filename;
+$realbase = realpath($basedir);
+$realpath = realpath($filepath);
+if (
+    $realpath === false ||
+    $realbase === false ||
+    strpos($realpath, $realbase . DIRECTORY_SEPARATOR) !== 0
+) {
     header("HTTP/1.0 404 Not Found");
     echo "File not found.";
     exit;
 }
+$filepath = $realpath;
 
 $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
 $mimes = [

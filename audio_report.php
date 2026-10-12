@@ -24,9 +24,12 @@
  */
 define('AJAX_SCRIPT', true);
 require_once(__DIR__ . '/../../../../config.php');
-require_login();
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
+require_login();
 $attemptid = required_param('attemptid', PARAM_INT);
+$attempt = $DB->get_record('quiz_attempts', ['id' => $attemptid], '*', MUST_EXIST);
+quizaccess_quizproctoring_require_report_access((int) $attempt->quiz);
 $page = optional_param('page', 1, PARAM_INT);
 $perpage = optional_param('perpage', 20, PARAM_INT);
 
