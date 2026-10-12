@@ -15,70 +15,78 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * AJAX endpoint to schedule warning-threshold emails as an adhoc task.
+ * Queue the warning-threshold email.
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
- * @copyright  2026
+ * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define('AJAX_SCRIPT', true);
-
-require_once(__DIR__ . '/../../../../config.php');
+if (!defined('AJAX_SCRIPT')) {
+    define('AJAX_SCRIPT', true);
+}
+if (!defined('MOODLE_INTERNAL')) {
+    require_once(__DIR__ . '/../../../../config.php');
+}
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
-require_login();
-require_sesskey();
+/**
+ * @param int $cmid Course module id
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id
+ * @param int $warningemailcount Warnings counted in the browser
+ * @return array
+ */
+function quizaccess_quizproctoring_service_warning_email($cmid, $quizid, $attemptid, $warningemailcount) {
+    global $DB, $USER, $PAGE;
+    [$cm, $course, $context] = quizaccess_quizproctoring_require_quiz_context_cm($cmid);
+    if ((int) $cm->instance !== $quizid) {
+        throw new moodle_exception('invalidcoursemodule');
+    }
+    $PAGE->set_context($context);
+    \external_api::validate_context($context);
+    $DB->get_record('quiz_attempts', [
+        'id' => $attemptid,
+        'quiz' => $quizid,
+        'userid' => $USER->id,
+    ], '*', MUST_EXIST);
+    if (has_capability('mod/quiz:attempt', $context)) {
+        require_capability('mod/quiz:attempt', $context);
+    } else {
+        require_capability('mod/quiz:preview', $context);
+    }
 
-$cmid = required_param('cmid', PARAM_INT);
-$quizid = required_param('quizid', PARAM_INT);
-$attemptid = required_param('attemptid', PARAM_INT);
-$warningemailcount = required_param('warningemailcount', PARAM_INT);
-
-[$cm, $course, $context] = quizaccess_quizproctoring_require_quiz_context_cm($cmid);
-if ((int) $cm->instance !== $quizid) {
-    throw new moodle_exception('invalidcoursemodule');
-}
-$PAGE->set_context($context);
-$DB->get_record('quiz_attempts', [
-    'id' => $attemptid,
-    'quiz' => $quizid,
-    'userid' => $USER->id,
-], '*', MUST_EXIST);
-if (has_capability('mod/quiz:attempt', $context)) {
-    require_capability('mod/quiz:attempt', $context);
-} else {
-    require_capability('mod/quiz:preview', $context);
-}
-
-// Only proceed when the configured warnings threshold is "unlimited".
-$settings = quizaccess_quizproctoring_effective_settings(
-    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
-);
-if (
-    !$settings ||
-    (int) $settings->warning_threshold !== 0 ||
-    empty($settings->warning_email_threshold)
-) {
-    echo json_encode(['status' => 'ignored']);
-    die();
-}
-
-// Queue the email task only when the current warning count matches the
-// configured email threshold. No server-side recount of warnings.
-if ((int)$warningemailcount === (int)$settings->warning_email_threshold) {
-    quizaccess_quizproctoring_schedule_warning_email(
-        $course->id,
-        $cmid,
-        $quizid,
-        $USER->id,
-        $attemptid,
-        $warningemailcount
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
     );
-    echo json_encode(['status' => 'queued']);
-    die();
+    if (
+        !$settings ||
+        (int) $settings->warning_threshold !== 0 ||
+        empty($settings->warning_email_threshold)
+    ) {
+        return ['status' => 'ignored'];
+    }
+    if ((int) $warningemailcount === (int) $settings->warning_email_threshold) {
+        quizaccess_quizproctoring_schedule_warning_email(
+            $course->id,
+            $cmid,
+            $quizid,
+            $USER->id,
+            $attemptid,
+            $warningemailcount
+        );
+        return ['status' => 'queued'];
+    }
+    return ['status' => 'noaction'];
 }
 
-echo json_encode(['status' => 'noaction']);
-die();
+if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
+    require_login();
+    require_sesskey();
+    echo json_encode(quizaccess_quizproctoring_service_warning_email(
+        required_param('cmid', PARAM_INT),
+        required_param('quizid', PARAM_INT),
+        required_param('attemptid', PARAM_INT),
+        required_param('warningemailcount', PARAM_INT)
+    ));
+}

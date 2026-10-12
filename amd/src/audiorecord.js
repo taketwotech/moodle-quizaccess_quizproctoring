@@ -1,4 +1,11 @@
-(function () {
+define([], function() {
+    var started = false;
+    return {
+        init: function() {
+            if (started) {
+                return;
+            }
+            started = true;
     /**
      * Proctoring audio recorder (readable source — not minified).
      *
@@ -10,7 +17,7 @@
      * 5) checkAndUploadChunks() / uploadMultipleBlobs() — POST to upload_audio.php
      * 6) submit/click handlers — flush upload before Next / Finish / navigation
      *
-     * File loaded as: libraries/js/audiorecord.js (see lib.php $PAGE->requires->js)
+     * Loaded as the quizaccess_quizproctoring/audiorecord AMD module.
      */
     let mediaRecorder;
     let audioChunks = [];
@@ -1782,4 +1789,7 @@
             checkAndUploadChunks(true, true);
         }
     });
-})();
+
+        }
+    };
+});

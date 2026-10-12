@@ -22,19 +22,30 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define('AJAX_SCRIPT', true);
-require_once(__DIR__ . '/../../../../config.php');
+if (!defined('AJAX_SCRIPT')) {
+    define('AJAX_SCRIPT', true);
+}
+if (!defined('MOODLE_INTERNAL')) {
+    require_once(__DIR__ . '/../../../../config.php');
+}
 require_once($CFG->libdir . '/completionlib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
-$userid = required_param('userid', PARAM_INT);
-$attemptid = required_param('attemptid', PARAM_INT);
-$quizid = required_param('quizid', PARAM_INT);
-quizaccess_quizproctoring_require_report_access($quizid);
-$all = required_param('all', PARAM_BOOL);
-$page = required_param('page', PARAM_INT);
-$perpage = required_param('perpage', PARAM_INT);
+/**
+ * Captured images for one attempt.
+ *
+ * @param int $userid Student user id
+ * @param int $attemptid Attempt id
+ * @param int $quizid Quiz id
+ * @param bool $all Include images that are not warnings
+ * @param int $page Page number
+ * @param int $perpage Page size
+ * @return array
+ */
+function quizaccess_quizproctoring_service_attempt_images($userid, $attemptid, $quizid, $all, $page, $perpage) {
+    global $DB, $CFG;
+    quizaccess_quizproctoring_require_report_access($quizid);
 $offset = ($page - 1) * $perpage;
 
 $where = "userid = :userid
@@ -64,7 +75,7 @@ $totalimages = $DB->count_records_sql(
 );
 $imgarray = [];
 $totalrecord = $totalimages + 1;
-$totalpages = ceil($totalrecord / $perpage);
+$totalpages = (int) ceil($totalrecord / $perpage);
 $sqlm = $DB->get_record('quizaccess_quizproctoring_ma', ['userid' => $userid,
             'quizid' => $quizid, 'attemptid' => $attemptid, 'image_status' => 'M', 'deleted' => 0 ]);
 $targetm = '';
@@ -167,4 +178,17 @@ $response = [
     'totalPages' => $totalpages,
     'currentPage' => $page,
 ];
-echo json_encode($response);
+    return $response;
+}
+
+if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
+    require_login();
+    echo json_encode(quizaccess_quizproctoring_service_attempt_images(
+        required_param('userid', PARAM_INT),
+        required_param('attemptid', PARAM_INT),
+        required_param('quizid', PARAM_INT),
+        required_param('all', PARAM_BOOL),
+        required_param('page', PARAM_INT),
+        required_param('perpage', PARAM_INT)
+    ));
+}

@@ -15,56 +15,65 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * AJAX call to show proctor identity on review attempt page
+ * Return the identity document URL for an attempt.
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define('AJAX_SCRIPT', true);
-require_once(__DIR__ . '/../../../../config.php');
+
+if (!defined('AJAX_SCRIPT')) {
+    define('AJAX_SCRIPT', true);
+}
+if (!defined('MOODLE_INTERNAL')) {
+    require_once(__DIR__ . '/../../../../config.php');
+}
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
-$userid = required_param('userid', PARAM_INT);
-$attemptid = required_param('attemptid', PARAM_INT);
-$quizid = required_param('quizid', PARAM_INT);
-quizaccess_quizproctoring_require_report_access($quizid);
 
-$url = '';
-if (
-    $proctoringimage = $DB->get_record(
-        'quizaccess_quizproctoring_ma',
-        [
+/**
+ * @param int $userid Student user id
+ * @param int $attemptid Attempt id
+ * @param int $quizid Quiz id
+ * @return array
+ */
+function quizaccess_quizproctoring_service_identity($userid, $attemptid, $quizid) {
+    global $DB;
+    [, , $context] = quizaccess_quizproctoring_require_quiz_context($quizid);
+    \external_api::validate_context($context);
+    $url = '';
+    if (
+        $proctoringimage = $DB->get_record('quizaccess_quizproctoring_ma', [
             'attemptid' => $attemptid,
             'userid' => $userid,
             'quizid' => $quizid,
             'image_status' => 'M',
-        ]
-    )
-) {
-    if (class_exists('\mod_quiz\quiz_settings')) {
-        $quizobj = \mod_quiz\quiz_settings::create($quizid, $userid);
-    } else {
-        $quizobj = \quiz::create($quizid, $userid);
+        ])
+    ) {
+        $fs = get_file_storage();
+        $files = $fs->get_area_files($context->id, 'quizaccess_quizproctoring', 'identity', $proctoringimage->id);
+        foreach ($files as $file) {
+            if ($file->is_directory()) {
+                continue;
+            }
+            $url = moodle_url::make_file_url(
+                '/pluginfile.php',
+                '/' . $file->get_contextid() . '/quizaccess_quizproctoring/identity/' .
+                    $file->get_itemid() . '/' . $file->get_filename()
+            )->out(false);
+        }
+        if ($url) {
+            return ['success' => true, 'url' => $url];
+        }
     }
-    $context = $quizobj->get_context();
-    $fs = get_file_storage();
-    $files = $fs->get_area_files($context->id, 'quizaccess_quizproctoring', 'identity', $proctoringimage->id);
-    foreach ($files as $file) {
-        $filename = $file->get_filename();
-        $url = moodle_url::make_file_url(
-            '/pluginfile.php',
-            '/' . $file->get_contextid() . '/quizaccess_quizproctoring/identity/' . $file->get_itemid() . '/' . $filename
-        );
-    }
+    return ['success' => false, 'message' => get_string('noimages', 'quizaccess_quizproctoring')];
+}
 
-    if ($url) {
-        $url = new moodle_url($url);
-        echo json_encode(['success' => true, 'url' => $url->out()]);
-    } else {
-        echo json_encode(['success' => false, 'message' => get_string('noimages', 'quizaccess_quizproctoring')]);
-    }
-} else {
-    echo json_encode(['success' => false, 'message' => get_string('noimages', 'quizaccess_quizproctoring')]);
+if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
+    require_login();
+    echo json_encode(quizaccess_quizproctoring_service_identity(
+        required_param('userid', PARAM_INT),
+        required_param('attemptid', PARAM_INT),
+        required_param('quizid', PARAM_INT)
+    ));
 }

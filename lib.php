@@ -1613,7 +1613,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     }
     $studenthexstring = get_config('quizaccess_quizproctoring', 'quizproctoringhexstring');
     if (!empty($quizaproctoring->enablerecordaudio)) {
-        $PAGE->requires->js('/mod/quiz/accessrule/quizproctoring/libraries/js/audiorecord.js', true);
+        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/audiorecord', 'init');
     }
     $warningemailthreshold = isset($quizaproctoring->warning_email_threshold) ? (int)$quizaproctoring->warning_email_threshold : 0;
     $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', [
@@ -1843,8 +1843,7 @@ function quizproctoring_ajax_storeimage(
             $storeallimg
         );
     } catch (quizproctoring_autosubmit_exception $e) {
-        echo json_encode($e->redirectpayload);
-        die();
+        throw new \quizaccess_quizproctoring\ajax_result($e->redirectpayload);
     }
 }
 

@@ -22,31 +22,54 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define('AJAX_SCRIPT', true);
+if (!defined('AJAX_SCRIPT')) {
+    define('AJAX_SCRIPT', true);
+}
 
-require_once(__DIR__ . '/../../../../config.php');
+if (!defined('MOODLE_INTERNAL')) {
+    require_once(__DIR__ . '/../../../../config.php');
+}
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
-require_login();
-require_sesskey();
-global $SESSION, $USER, $DB, $CFG, $PAGE;
 
-$img = optional_param('imgBase64', '', PARAM_RAW);
-$cmid = required_param('cmid', PARAM_INT);
-$attemptid = required_param('attemptid', PARAM_INT);
-$mainimage = optional_param('mainimage', false, PARAM_BOOL);
-$tab = optional_param('tab', false, PARAM_BOOL);
-// A still of the shared screen, attached to a tab switch or an away capture.
-$screenimg = optional_param('screenimg', '', PARAM_RAW);
-// A screen-sharing lifecycle event with no image of its own.
-$screenevent = optional_param('screenevent', '', PARAM_ALPHA);
-$deviceinfo = optional_param('deviceinfo', '', PARAM_TEXT);
-// What the browser believes it has uploaded to ProctorLink so far. Stored as
-// it arrives so a report can say "57 of 60 frames" instead of scoring an
-// attempt on whatever happened to reach us.
-$uploadedframes = optional_param('uploadedframes', -1, PARAM_INT);
-// Another window was used beside the quiz. Sent with a still of the shared
-// screen when screen sharing is on, and on its own when it is not.
-$splitscreen = optional_param('splitscreen', false, PARAM_BOOL);
+/**
+ * Store a proctoring capture and return the browser payload.
+ *
+ * @param string $img Image data URL
+ * @param int $cmid Course module id
+ * @param int $attemptid Attempt id
+ * @param bool $mainimage Identity photo when true
+ * @param bool $tab Tab-switch capture
+ * @param string $screenimg Shared-screen still
+ * @param string $screenevent Screen-sharing lifecycle event
+ * @param string $deviceinfo Device description
+ * @param int $uploadedframes Frames the browser has uploaded
+ * @param bool $splitscreen Split-screen capture
+ * @param bool $devicesync Device description only
+ * @return array
+ */
+function quizaccess_quizproctoring_service_store_image(
+    $img,
+    $cmid,
+    $attemptid,
+    $mainimage,
+    $tab,
+    $screenimg,
+    $screenevent,
+    $deviceinfo,
+    $uploadedframes,
+    $splitscreen,
+    $devicesync
+) {
+    global $SESSION, $USER, $DB, $PAGE;
+
+    try {
+    // A still of the shared screen, attached to a tab switch or an away capture.
+    // A screen-sharing lifecycle event with no image of its own.
+    // What the browser believes it has uploaded to ProctorLink so far. Stored as
+    // it arrives so a report can say "57 of 60 frames" instead of scoring an
+    // attempt on whatever happened to reach us.
+    // Another window was used beside the quiz. Sent with a still of the shared
+    // screen when screen sharing is on, and on its own when it is not.
 
 $domainblockedresponse = function () use ($mainimage, $attemptid, $img, $cmid) {
     global $DB;
@@ -80,16 +103,14 @@ $domainblockedresponse = function () use ($mainimage, $attemptid, $img, $cmid) {
                     );
                 }
             }
-            echo json_encode(['success' => 1]);
-            die();
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         }
     }
 
-    echo json_encode([
+    throw new \quizaccess_quizproctoring\ajax_result([
         'errorcode' => 'domainblocked',
         'error' => get_string('proctoringaccessrestricted', 'quizaccess_quizproctoring'),
     ]);
-    die();
 };
 
 if (!$cm = get_coursemodule_from_id('quiz', $cmid)) {
@@ -118,18 +139,16 @@ if (!$mainimage) {
     if ($attemptstate !== 'inprogress') {
         $finishedentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
         if ($finishedentry && !empty($finishedentry->isautosubmit)) {
-            echo json_encode(quizproctoring_autosubmit_redirect_payload($attemptid));
-            die();
+            throw new \quizaccess_quizproctoring\ajax_result(quizproctoring_autosubmit_redirect_payload($attemptid));
         }
-        echo json_encode(['success' => 1]);
-        die();
+        throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
     }
 }
 
 // Device information normally travels with the identity photo, which is never
 // taken without a webcam, so the report had nothing to show for these attempts.
 // Written straight onto the attempt's identity row instead.
-if (optional_param('devicesync', 0, PARAM_BOOL)) {
+if ($devicesync) {
     if ($deviceinfo !== '' && !empty($attemptid)) {
         $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
         if ($mainrow && (string) $mainrow->deviceinfo !== $deviceinfo) {
@@ -138,8 +157,7 @@ if (optional_param('devicesync', 0, PARAM_BOOL)) {
             $DB->update_record('quizaccess_quizproctoring_ma', $mainrow);
         }
     }
-    echo json_encode(['success' => 1]);
-    die();
+    throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
 }
 
 // Screen-sharing-only quizzes never use the webcam, so only tab switches and
@@ -149,8 +167,7 @@ if (
     !$tab && !$splitscreen && $screenevent === '' &&
     $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $cm->instance])
 ) {
-    echo json_encode(['success' => 1]);
-    die();
+    throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
 }
 
 $mainentry = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
@@ -158,8 +175,7 @@ if ($uploadedframes >= 0 && $mainentry && (int) ($mainentry->uploadedframes ?? -
     $DB->set_field('quizaccess_quizproctoring_ma', 'uploadedframes', $uploadedframes, ['id' => $mainentry->id]);
 }
 if ($mainentry && !empty($mainentry->isautosubmit)) {
-    echo json_encode(quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid));
-    die();
+    throw new \quizaccess_quizproctoring\ajax_result(quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid));
 }
 if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab && $screenevent !== '') {
@@ -181,9 +197,9 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     ''
                 );
             }
-            echo json_encode(['success' => 1]);
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         } catch (moodle_exception $e) {
-            echo json_encode(['success' => 1]);
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         }
         die();
     }
@@ -202,9 +218,9 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
                 ''
             );
-            echo json_encode(['success' => 1]);
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         } catch (moodle_exception $e) {
-            echo json_encode([
+            throw new \quizaccess_quizproctoring\ajax_result([
                 'errorcode' => 1,
                 'error' => $e->getMessage(),
             ]);
@@ -230,11 +246,11 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
                 ''
             );
-            echo json_encode(['success' => 1]);
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         } catch (quizproctoring_autosubmit_exception $e) {
-            echo json_encode($e->redirectpayload);
+            throw new \quizaccess_quizproctoring\ajax_result($e->redirectpayload);
         } catch (moodle_exception $e) {
-            echo json_encode(['success' => 1]);
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         }
         die();
     }
@@ -256,11 +272,11 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
                 ''
             );
-            echo json_encode(['success' => 1]);
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         } catch (quizproctoring_autosubmit_exception $e) {
-            echo json_encode($e->redirectpayload);
+            throw new \quizaccess_quizproctoring\ajax_result($e->redirectpayload);
         } catch (moodle_exception $e) {
-            echo json_encode(['success' => 1]);
+            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         }
         die();
     }
@@ -334,8 +350,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 true
             );
         }
-        echo json_encode(['status' => 'true']);
-        die();
+        throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);
     }
     if (!$analyse) {
         $validate = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
@@ -410,8 +425,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     if (!$mainimage && !empty($attemptid)) {
                         $attemptstate = $DB->get_field('quiz_attempts', 'state', ['id' => $attemptid]);
                         if ($attemptstate === 'inprogress') {
-                            echo json_encode(['success' => 1]);
-                            die();
+                            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
                         }
                     }
                     throw new moodle_exception('profilemandatory', 'quizaccess_quizproctoring');
@@ -601,7 +615,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         );
     }
     if ($mainimagefailed) {
-        echo json_encode([
+        throw new \quizaccess_quizproctoring\ajax_result([
             'status' => false,
             'message' => get_string('verificationunavailable', 'quizaccess_quizproctoring'),
         ]);
@@ -612,7 +626,29 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             }
             $SESSION->proctoringcheckedquizzes[$cm->instance] = true;
         }
-        echo json_encode(['status' => 'true']);
+        throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);
     }
-    die();
+    }
+    } catch (\quizaccess_quizproctoring\ajax_result $result) {
+        return $result->payload;
+    }
+    return ['success' => 1];
+}
+
+if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
+    require_login();
+    require_sesskey();
+    echo json_encode(quizaccess_quizproctoring_service_store_image(
+        optional_param('imgBase64', '', PARAM_RAW),
+        required_param('cmid', PARAM_INT),
+        required_param('attemptid', PARAM_INT),
+        optional_param('mainimage', false, PARAM_BOOL),
+        optional_param('tab', false, PARAM_BOOL),
+        optional_param('screenimg', '', PARAM_RAW),
+        optional_param('screenevent', '', PARAM_ALPHA),
+        optional_param('deviceinfo', '', PARAM_TEXT),
+        optional_param('uploadedframes', -1, PARAM_INT),
+        optional_param('splitscreen', false, PARAM_BOOL),
+        optional_param('devicesync', 0, PARAM_BOOL)
+    ));
 }

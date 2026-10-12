@@ -470,8 +470,14 @@ try {
  */
 var proctorlinkWarningCounts = {tabswitch: true, facetrack: true};
 
-define(['jquery', 'core/str', 'quizaccess_quizproctoring/modal', 'quizaccess_quizproctoring/eye_tracking'],
-function($, str, ModalFactory, EyeTracking) {
+define([
+    'jquery',
+    'core/str',
+    'quizaccess_quizproctoring/modal',
+    'quizaccess_quizproctoring/eye_tracking',
+    'quizaccess_quizproctoring/service'
+],
+function($, str, ModalFactory, EyeTracking, Service) {
     var ModalEvents = ModalFactory.events;
 
     // jQuery serialises object data before prefilters run, so append the key
@@ -752,11 +758,7 @@ function($, str, ModalFactory, EyeTracking) {
             requestData.deviceinfo = detectDeviceInfo();
         }
 
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-            method: 'POST',
-            data: requestData,
-            success: function(response) {
+        Service.call('store_image', requestData).then(function(response) {
                 if (response && response.errorcode) {
                     $('#userimageset').val(0);
                     showPluginErrorPopup(response);
@@ -774,15 +776,14 @@ function($, str, ModalFactory, EyeTracking) {
                     $(document).trigger('popup', unavailablemsg);
                     revertPreflightCapture(cameraInstance);
                 }
-            },
-            error: function() {
+                return null;
+            }).catch(function() {
                 if (requestData.mainimage) {
                     $(document).trigger('popup',
                         M.util.get_string('verificationunavailable', 'quizaccess_quizproctoring'));
                     revertPreflightCapture(cameraInstance);
                 }
-            }
-        });
+            });
     };
 
     /**
@@ -860,27 +861,20 @@ function($, str, ModalFactory, EyeTracking) {
      */
     function postProctoringImageRequest(requestData) {
         proctorCaptureInFlight = true;
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-            method: 'POST',
-            dataType: 'json',
-            data: requestData,
-            success: function(response) {
-                response = parseProctoringAjaxResponse(response);
-                if (response && response.errorcode) {
-                    handleRealtimeWarningResponse(response, response.error || '', requestData.cmid, requestData.attemptid);
-                } else if (response && response.redirect && response.url) {
-                    redirectAfterProctorAutoSubmit(
-                        response.url, response.msg, requestData.attemptid
-                    );
-                }
-            },
-            error: function(xhr) {
-                handleRealtimeWarningXhrError(xhr, '', requestData.cmid, requestData.attemptid);
-            },
-            complete: function() {
-                proctorCaptureInFlight = false;
+        Service.call('store_image', requestData).then(function(response) {
+            response = parseProctoringAjaxResponse(response);
+            if (response && response.errorcode) {
+                handleRealtimeWarningResponse(response, response.error || '', requestData.cmid, requestData.attemptid);
+            } else if (response && response.redirect && response.url) {
+                redirectAfterProctorAutoSubmit(
+                    response.url, response.msg, requestData.attemptid
+                );
             }
+            return null;
+        }).catch(function(xhr) {
+            handleRealtimeWarningXhrError(xhr, '', requestData.cmid, requestData.attemptid);
+        }).always(function() {
+            proctorCaptureInFlight = false;
         });
     }
 
@@ -6264,16 +6258,14 @@ function($, str, ModalFactory, EyeTracking) {
         if (!screenShotDuringAttempt() || !cmid || !attemptid) {
             return;
         }
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-            method: 'POST',
-            data: {
-                cmid: cmid,
-                attemptid: attemptid,
-                mainimage: mainimage,
-                screenevent: eventname,
-                screenimg: screenimg || ''
-            }
+        Service.call('store_image', {
+            cmid: cmid,
+            attemptid: attemptid,
+            mainimage: mainimage,
+            screenevent: eventname,
+            screenimg: screenimg || ''
+        }).catch(function() {
+            return null;
         });
     }
 
@@ -6954,17 +6946,12 @@ function($, str, ModalFactory, EyeTracking) {
             }
             markProctorImageCaptured();
             proctorCaptureInFlight = true;
-            $.ajax({
-                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-                method: 'POST',
-                dataType: 'json',
-                data: {
+            Service.call('store_image', {
                     imgBase64: payload,
                     cmid: camera.cmid,
                     attemptid: camera.attemptid,
                     mainimage: camera.mainimage
-                },
-                success: function(response) {
+                }).then(function(response) {
                     response = parseProctoringAjaxResponse(response);
                     if (shouldSuppressMediaAlerts()) {
                         return;
@@ -6987,11 +6974,10 @@ function($, str, ModalFactory, EyeTracking) {
                             response.url, response.msg, camera.attemptid, camera.quizid
                         );
                     }
-                },
-                complete: function() {
+                    return null;
+                }).always(function() {
                     proctorCaptureInFlight = false;
-                }
-            });
+                });
         };
         img.src = imageData;
     }
@@ -7318,32 +7304,26 @@ function($, str, ModalFactory, EyeTracking) {
             teacherSubmitStarted = true;
             window.clearTimeout(flushTimer);
             stopAttemptMediaTracks();
-            $.ajax({
-                url: M.cfg.wwwroot +
-                    '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
-                method: 'POST',
-                data: {
-                    quizid: state.quizid,
-                    userid: state.userid,
-                    attemptid: state.attemptid,
-                    quizsubmit: 1
-                },
-                success: function(response) {
-                    if (response && response.errorcode) {
-                        quizTerminationInProgress = false;
-                        $(document).trigger('popup', response.error);
-                    } else if (response && response.success) {
-                        $(document).trigger('popup', response.msg);
-                        setTimeout(function() {
-                            navigateTop(response.url);
-                        }, 3000);
-                    } else {
-                        quizTerminationInProgress = false;
-                    }
-                },
-                error: function() {
+            Service.call('send_alert', {
+                quizid: state.quizid,
+                userid: state.userid,
+                attemptid: state.attemptid,
+                quizsubmit: 1
+            }).then(function(response) {
+                if (response && response.errorcode) {
+                    quizTerminationInProgress = false;
+                    $(document).trigger('popup', response.error);
+                } else if (response && response.success) {
+                    $(document).trigger('popup', response.msg);
+                    setTimeout(function() {
+                        navigateTop(response.url);
+                    }, 3000);
+                } else {
                     quizTerminationInProgress = false;
                 }
+                return null;
+            }).catch(function() {
+                quizTerminationInProgress = false;
             });
         };
         var flushTimer = window.setTimeout(submitTeacherTerminatedQuiz, 8000);
@@ -7418,55 +7398,49 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
         if (data.type === 'proctoring-alert') {
-            $.ajax({
-                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
-                method: 'POST',
-                data: {
-                    quizid: state.quizid,
-                    userid: state.userid,
-                    attemptid: state.attemptid,
-                    alertmessage: data.text,
-                    teacherid: data.teacherid
-                },
-                success: function(response) {
-                    if (response && response.errorcode) {
-                        $(document).trigger('popup', response.error);
-                    } else if (response && response.success) {
-                        $(document).trigger('popup', data.text);
-                    }
-                },
+            Service.call('send_alert', {
+                quizid: state.quizid,
+                userid: state.userid,
+                attemptid: state.attemptid,
+                alertmessage: data.text,
+                teacherid: data.teacherid
+            }).then(function(response) {
+                if (response && response.errorcode) {
+                    $(document).trigger('popup', response.error);
+                } else if (response && response.success) {
+                    $(document).trigger('popup', data.text);
+                }
+                return null;
+            }).catch(function() {
+                return null;
             });
             return;
         }
         if (data.type === 'disable-eye-tracking') {
             EyeTracking.applyRemoteDisable(true);
-            $.ajax({
-                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
-                method: 'POST',
-                data: {
-                    cmid: state.camera.cmid,
-                    attemptid: state.attemptid,
-                    teachersub: 1,
-                    validate: 'eyecheckoff'
-                },
+            Service.call('realtime_detection', {
+                cmid: state.camera.cmid,
+                attemptid: state.attemptid,
+                teachersub: 1,
+                validate: 'eyecheckoff'
+            }).catch(function() {
+                return null;
             });
             return;
         }
         if (data.type === 'enable-eye-tracking') {
-            $.ajax({
-                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_eyetoggle.php',
-                method: 'POST',
-                data: {
-                    cmid: state.camera.cmid,
-                    attemptid: state.attemptid,
-                    userid: state.userid,
-                    action: 'enable',
-                },
-                success: function(response) {
-                    if (response && response.success && response.iseyecheck) {
-                        $(document).trigger('eye-tracking-enabled');
-                    }
-                },
+            Service.call('set_eye_tracking', {
+                cmid: state.camera.cmid,
+                attemptid: state.attemptid,
+                userid: state.userid,
+                action: 'enable',
+            }).then(function(response) {
+                if (response && response.success && response.iseyecheck) {
+                    $(document).trigger('eye-tracking-enabled');
+                }
+                return null;
+            }).catch(function() {
+                return null;
             });
             return;
         }
@@ -8529,15 +8503,13 @@ function($, str, ModalFactory, EyeTracking) {
             return;
         }
 
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_warningemail.php',
-            method: 'POST',
-            data: {
-                cmid: cmid,
-                quizid: quizid,
-                attemptid: attemptid,
-                warningemailcount: emailCount
-            }
+        Service.call('queue_warning_email', {
+            cmid: cmid,
+            quizid: quizid,
+            attemptid: attemptid,
+            warningemailcount: emailCount
+        }).catch(function() {
+            return null;
         });
     }
 
@@ -8604,27 +8576,21 @@ function($, str, ModalFactory, EyeTracking) {
         }
 
         suppressRealtimePopupUntil = 0;
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
-            method: 'POST',
-            dataType: 'json',
-            data: {
-                cmid: cmid,
-                attemptid: attemptid,
-                mainimage: mainimage,
-                validate: validatekey,
-            },
-            success: function(response) {
-                handleRealtimeWarningResponse(
-                    parseProctoringAjaxResponse(response),
-                    popupmessage,
-                    cmid,
-                    attemptid
-                );
-            },
-            error: function(xhr) {
-                handleRealtimeWarningXhrError(xhr, popupmessage, cmid, attemptid);
-            }
+        Service.call('realtime_detection', {
+            cmid: cmid,
+            attemptid: attemptid,
+            mainimage: mainimage,
+            validate: validatekey,
+        }).then(function(response) {
+            handleRealtimeWarningResponse(
+                parseProctoringAjaxResponse(response),
+                popupmessage,
+                cmid,
+                attemptid
+            );
+            return null;
+        }).catch(function(xhr) {
+            handleRealtimeWarningXhrError(xhr, popupmessage, cmid, attemptid);
         });
     }
 
@@ -8651,16 +8617,14 @@ function($, str, ModalFactory, EyeTracking) {
         if (!cmid || !attemptid) {
             return;
         }
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-            method: 'POST',
-            data: {
-                cmid: cmid,
-                attemptid: attemptid,
-                mainimage: false,
-                devicesync: 1,
-                deviceinfo: detectDeviceInfo()
-            }
+        Service.call('store_image', {
+            cmid: cmid,
+            attemptid: attemptid,
+            mainimage: false,
+            devicesync: 1,
+            deviceinfo: detectDeviceInfo()
+        }).catch(function() {
+            return null;
         });
     }
 
@@ -8823,21 +8787,19 @@ function($, str, ModalFactory, EyeTracking) {
             requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55}) :
             Promise.resolve('');
         still.then(function(screenimg) {
-            $.ajax({
-                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-                method: 'POST',
-                data: {
-                    cmid: cmid,
-                    attemptid: attemptid,
-                    mainimage: mainimage,
-                    splitscreen: true,
-                    screenimg: screenimg || ''
-                },
-                success: function(response) {
-                    if (response && response.redirect && response.url) {
-                        redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
-                    }
+            Service.call('store_image', {
+                cmid: cmid,
+                attemptid: attemptid,
+                mainimage: mainimage,
+                splitscreen: true,
+                screenimg: screenimg || ''
+            }).then(function(response) {
+                if (response && response.redirect && response.url) {
+                    redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
                 }
+                return null;
+            }).catch(function() {
+                return null;
             });
             return null;
         }, function() {
@@ -9059,27 +9021,21 @@ function($, str, ModalFactory, EyeTracking) {
         // came back to.
         var switchstill = pendingSwitchStill;
         pendingSwitchStill = null;
-        $.ajax({
-        url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax.php',
-        method: 'POST',
-        dataType: 'json',
-        data: {
+        Service.call('store_image', {
             cmid: cmid,
             attemptid: attemptid,
             mainimage: mainimage,
             tab: true,
             screenimg: switchstill || ''
-        },
-            success: function(response) {
-                if (!applyTabSwitchServerResponse(response, attemptid) && thresholdReached) {
-                    $(document).trigger('popup', message);
-                }
-            },
-            error: function(xhr) {
-                var payload = xhr && (xhr.responseJSON || parseProctoringAjaxResponse(xhr.responseText));
-                if (!applyTabSwitchServerResponse(payload, attemptid) && thresholdReached) {
-                    $(document).trigger('popup', message);
-                }
+        }).then(function(response) {
+            if (!applyTabSwitchServerResponse(response, attemptid) && thresholdReached) {
+                $(document).trigger('popup', message);
+            }
+            return null;
+        }).catch(function(xhr) {
+            var payload = xhr && (xhr.responseJSON || xhr);
+            if (!applyTabSwitchServerResponse(payload, attemptid) && thresholdReached) {
+                $(document).trigger('popup', message);
             }
         });
     }
@@ -9991,39 +9947,15 @@ function loadObjectDetectionLibrary() {
         return window.__quizproctoringObjectDetectionLoadPromise;
     }
 
-    const scriptpath = M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/libraries/js/object_detection.js';
-    window.__quizproctoringObjectDetectionLoadPromise = fetch(scriptpath, {mode: 'same-origin', credentials: 'same-origin'})
-        .then((response) => {
-            if (!response.ok) {
-                throw new Error(`Failed to fetch script: ${scriptpath}`);
-            }
-            return response.text();
-        })
-        .then((code) => {
-            const previousDefine = window.define;
-            window.define = undefined;
-            let evalError = null;
-            try {
-                // eslint-disable-next-line no-eval
-                (0, eval)(code);
-            } catch (error) {
-                evalError = error;
-            } finally {
-                window.define = previousDefine;
-            }
-            if (evalError) {
-                throw evalError;
-            }
-            if (!window.quizproctoringObjectDetection ||
-                typeof window.quizproctoringObjectDetection.create !== 'function') {
-                throw new Error('Object detection library did not initialize correctly');
-            }
-            return window.quizproctoringObjectDetection;
-        })
-        .catch((error) => {
-            window.__quizproctoringObjectDetectionLoadPromise = null;
-            throw error;
-        });
+    window.__quizproctoringObjectDetectionLoadPromise = new Promise(function(resolve, reject) {
+        require(['quizaccess_quizproctoring/object_detection'], function(library) {
+            window.quizproctoringObjectDetection = library;
+            resolve(library);
+        }, reject);
+    }).catch(function(error) {
+        window.__quizproctoringObjectDetectionLoadPromise = null;
+        throw error;
+    });
 
     return window.__quizproctoringObjectDetectionLoadPromise;
 }
@@ -10199,22 +10131,16 @@ function realtimeDetection(cmid, attemptid, mainimage, face, data) {
         validate: face,
         imgBase64: data,
     };
-    $.ajax({
-        url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
-        method: 'POST',
-        dataType: 'json',
-        data: requestData,
-        success: function(response) {
-            handleRealtimeDetectionResponse(
-                parseProctoringAjaxResponse(response),
-                cmid,
-                attemptid,
-                face
-            );
-        },
-        error: function(xhr) {
-            handleRealtimeWarningXhrError(xhr, '', cmid, attemptid);
-        }
+    Service.call('realtime_detection', requestData).then(function(response) {
+        handleRealtimeDetectionResponse(
+            parseProctoringAjaxResponse(response),
+            cmid,
+            attemptid,
+            face
+        );
+        return null;
+    }).catch(function(xhr) {
+        handleRealtimeWarningXhrError(xhr, '', cmid, attemptid);
     });
 }
 /**
@@ -10336,7 +10262,9 @@ function handleRealtimeWarningResponse(response, fallbackmessage, cmid, attempti
  */
 function handleRealtimeWarningXhrError(xhr, fallbackmessage, cmid, attemptid) {
     let payload = null;
-    if (xhr && xhr.responseJSON) {
+    if (xhr && xhr.errorcode && !xhr.responseJSON) {
+        payload = {errorcode: xhr.errorcode, error: xhr.message || xhr.error};
+    } else if (xhr && xhr.responseJSON) {
         payload = xhr.responseJSON;
     } else if (xhr && xhr.responseText) {
         try {

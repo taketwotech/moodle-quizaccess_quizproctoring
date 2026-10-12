@@ -15,47 +15,66 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * AJAX call to show proctor audios on review attempt page
+ * List audio recordings for one attempt.
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
  * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define('AJAX_SCRIPT', true);
-require_once(__DIR__ . '/../../../../config.php');
+
+if (!defined('AJAX_SCRIPT')) {
+    define('AJAX_SCRIPT', true);
+}
+if (!defined('MOODLE_INTERNAL')) {
+    require_once(__DIR__ . '/../../../../config.php');
+}
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
-require_login();
-$attemptid = required_param('attemptid', PARAM_INT);
-$attempt = $DB->get_record('quiz_attempts', ['id' => $attemptid], '*', MUST_EXIST);
-quizaccess_quizproctoring_require_report_access((int) $attempt->quiz);
-$page = optional_param('page', 1, PARAM_INT);
-$perpage = optional_param('perpage', 20, PARAM_INT);
-
-$sql = "SELECT * FROM {quizaccess_quizproctoring_au}
-        WHERE attemptid = :attemptid AND deleted = 0
-        ORDER BY id ASC";
-$params = ['attemptid' => $attemptid];
-$records = $DB->get_records_sql($sql, $params);
-
-$totalcount = count($records);
-$totalpages = ceil($totalcount / $perpage);
-$startindex = ($page - 1) * $perpage;
-$records = array_slice($records, $startindex, $perpage);
-$audios = [];
-
-foreach ($records as $record) {
-    $audios[] = [
-        'audiofile' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/audiofile.php', [
-            'file' => $record->audioname,
-        ]))->out(false),
-        'timecreated' => userdate($record->timecreated, '%H:%M'),
+/**
+ * @param int $attemptid Attempt id
+ * @param int $page Page number
+ * @param int $perpage Page size
+ * @return array
+ */
+function quizaccess_quizproctoring_service_attempt_audio($attemptid, $page, $perpage) {
+    global $DB;
+    $attempt = $DB->get_record('quiz_attempts', ['id' => $attemptid], '*', MUST_EXIST);
+    [, , $context] = quizaccess_quizproctoring_require_quiz_context((int) $attempt->quiz);
+    \external_api::validate_context($context);
+    quizaccess_quizproctoring_require_report_access((int) $attempt->quiz);
+    if ($perpage < 1) {
+        $perpage = 20;
+    }
+    $records = $DB->get_records_sql(
+        "SELECT * FROM {quizaccess_quizproctoring_au}
+          WHERE attemptid = :attemptid AND deleted = 0
+       ORDER BY id ASC",
+        ['attemptid' => $attemptid]
+    );
+    $totalcount = count($records);
+    $totalpages = (int) ceil($totalcount / $perpage);
+    $records = array_slice($records, ($page - 1) * $perpage, $perpage);
+    $audios = [];
+    foreach ($records as $record) {
+        $audios[] = [
+            'audiofile' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/audiofile.php', [
+                'file' => $record->audioname,
+            ]))->out(false),
+            'timecreated' => userdate($record->timecreated, '%H:%M'),
+        ];
+    }
+    return [
+        'audios' => $audios,
+        'currentPage' => $page,
+        'totalPages' => $totalpages,
     ];
 }
-echo json_encode([
-    'audios' => $audios,
-    'currentPage' => $page,
-    'totalPages' => $totalpages,
-]);
-exit;
+
+if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
+    require_login();
+    echo json_encode(quizaccess_quizproctoring_service_attempt_audio(
+        required_param('attemptid', PARAM_INT),
+        optional_param('page', 1, PARAM_INT),
+        optional_param('perpage', 20, PARAM_INT)
+    ));
+}

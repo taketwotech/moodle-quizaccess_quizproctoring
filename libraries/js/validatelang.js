@@ -21,15 +21,11 @@ document.addEventListener('DOMContentLoaded', function() {
             const data = event.data;
 
             if (data && data.type === 'proctoring-eye-status') {
-                $.ajax({
-                    url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_sendalert.php',
-                    method: 'POST',
-                    data: {
-                        sesskey: M.cfg.sesskey,
+                require(['quizaccess_quizproctoring/service'], function(Service) {
+                    Service.call('send_alert', {
                         eyeoff: true,
                         attemptid: data.attemptid
-                    },
-                    success: function(response) {
+                    }).then(function(response) {
                         if (response) {
                             iframe.contentWindow.postMessage({
                                 type: 'proctoring-eye-status-response',
@@ -37,7 +33,10 @@ document.addEventListener('DOMContentLoaded', function() {
                                 attemptid: data.attemptid
                             }, '*');
                         }
-                    },
+                        return null;
+                    }).catch(function() {
+                        return null;
+                    });
                 });
             }
         });

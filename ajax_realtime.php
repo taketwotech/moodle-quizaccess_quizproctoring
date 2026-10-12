@@ -22,19 +22,37 @@
  * @copyright  2024 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-define('AJAX_SCRIPT', true);
+if (!defined('AJAX_SCRIPT')) {
+    define('AJAX_SCRIPT', true);
+}
 
-require_once(__DIR__ . '/../../../../config.php');
+if (!defined('MOODLE_INTERNAL')) {
+    require_once(__DIR__ . '/../../../../config.php');
+}
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
-require_login();
-require_sesskey();
 
-$img = optional_param('imgBase64', '', PARAM_RAW);
-$cmid = required_param('cmid', PARAM_INT);
-$attemptid = required_param('attemptid', PARAM_INT);
-$mainimage = optional_param('mainimage', false, PARAM_BOOL);
-$validate = required_param('validate', PARAM_RAW);
-$teachersub = optional_param('teachersub', 0, PARAM_INT);
+/**
+ * Record a live detection and return the browser payload.
+ *
+ * @param string $img Image data URL
+ * @param int $cmid Course module id
+ * @param int $attemptid Attempt id
+ * @param bool $mainimage Identity photo when true
+ * @param string $validate Detection name
+ * @param int $teachersub Teacher disabled eye tracking
+ * @return array
+ */
+function quizaccess_quizproctoring_service_realtime(
+    $img,
+    $cmid,
+    $attemptid,
+    $mainimage,
+    $validate,
+    $teachersub
+) {
+    global $USER, $DB, $PAGE;
+
+    try {
 $context = context_module::instance($cmid);
 $PAGE->set_context($context);
 
@@ -59,8 +77,7 @@ if (
     in_array($validate, quizaccess_quizproctoring_webcam_statuses(), true) &&
     $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $realtimecm->instance])
 ) {
-    echo json_encode(['status' => 'ignored']);
-    die();
+    throw new \quizaccess_quizproctoring\ajax_result(['status' => 'ignored']);
 }
 
 // Face checks run live only in Verify live. Monitor records tab and focus.
@@ -70,8 +87,7 @@ if ($realtimecm && in_array($validate, ['noface', 'multiface', 'eyesnotopen', 'o
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => $realtimecm->instance])
     );
     if (quizaccess_quizproctoring_session_mode($realtimesettings) !== 'verify_live') {
-        echo json_encode(['status' => 'ignored']);
-        die();
+        throw new \quizaccess_quizproctoring\ajax_result(['status' => 'ignored']);
     }
 }
 
@@ -93,8 +109,7 @@ if ($validate === 'eyecheckoff') {
             [$attemptid, $USER->id]
         );
     }
-    echo json_encode(['status' => 'eyecheckoff']);
-    exit;
+    throw new \quizaccess_quizproctoring\ajax_result(['status' => 'eyecheckoff']);
 }
 
 if (!$mainimage) {
@@ -104,8 +119,7 @@ if (!$mainimage) {
         'quiz' => $cm->instance,
     ]);
     if ($attemptstate !== 'inprogress') {
-        echo json_encode(['success' => 1]);
-        exit;
+        throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
     }
 }
 
@@ -115,16 +129,14 @@ $PAGE->set_context($context);
 
 if ($validate === 'eyecheckstatus') {
     $iseyecheck = ($mainentry && $mainentry->iseyecheck) ? 1 : 0;
-    echo json_encode([
+    throw new \quizaccess_quizproctoring\ajax_result([
         'status' => $iseyecheck ? 'eyecheckon' : 'eyecheckoff',
         'iseyecheck' => $iseyecheck,
     ]);
-    exit;
 }
 
 if ($mainentry && !$mainentry->iseyecheck && ($validate === 'eyesnotopen')) {
-    echo json_encode(['status' => 'eyecheckoff']);
-    exit;
+    throw new \quizaccess_quizproctoring\ajax_result(['status' => 'eyecheckoff']);
 }
 
 $eyecheckon = false;
@@ -156,8 +168,7 @@ $emitrealtimeviolation = function (
         $useeyecheckon ? $eyecheckon : false
     );
     if ($json !== null) {
-        echo json_encode($json);
-        die();
+        throw new \quizaccess_quizproctoring\ajax_result($json);
     }
 };
 
@@ -191,12 +202,11 @@ if ($mainentry && !$mainentry->isautosubmit) {
             if (!$mainimage) {
                 $emitrealtimeviolation(QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED, true);
                 if ($eyecheckon) {
-                    echo json_encode([
+                    throw new \quizaccess_quizproctoring\ajax_result([
                         'status' => 'eyecheckon',
                         'errorcode' => 1,
                         'error' => get_string('eyesnotopened', 'quizaccess_quizproctoring', ''),
                     ]);
-                    die();
                 }
             } else {
                 throw new moodle_exception(
@@ -256,5 +266,25 @@ if ($mainentry && !$mainentry->isautosubmit) {
             }
             break;
     }
-    die();
+    }
+    } catch (\quizaccess_quizproctoring\ajax_result $result) {
+        return $result->payload;
+    }
+    return [];
+}
+
+if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
+    require_login();
+    require_sesskey();
+    $payload = quizaccess_quizproctoring_service_realtime(
+        optional_param('imgBase64', '', PARAM_RAW),
+        required_param('cmid', PARAM_INT),
+        required_param('attemptid', PARAM_INT),
+        optional_param('mainimage', false, PARAM_BOOL),
+        required_param('validate', PARAM_RAW),
+        optional_param('teachersub', 0, PARAM_INT)
+    );
+    if ($payload) {
+        echo json_encode($payload);
+    }
 }

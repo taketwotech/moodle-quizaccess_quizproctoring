@@ -1,5 +1,12 @@
-define(['jquery', 'quizaccess_quizproctoring/modal', 'core/templates', 'core/str', 'core/notification'],
-function($, ModalFactory, Templates, str, notification) {
+define([
+    'jquery',
+    'quizaccess_quizproctoring/modal',
+    'core/templates',
+    'core/str',
+    'core/notification',
+    'quizaccess_quizproctoring/service'
+],
+function($, ModalFactory, Templates, str, notification, Service) {
     var ModalEvents = ModalFactory.events;
     var reprocessInProgress = false;
     var batchDelayMs = 1000;
@@ -88,8 +95,7 @@ function($, ModalFactory, Templates, str, notification) {
         function buildBatchRequestData() {
             var requestdata = {
                 cmid: cmid,
-                quizid: quizid,
-                sesskey: M.cfg.sesskey
+                quizid: quizid
             };
             if (options.userid) {
                 requestdata.userid = options.userid;
@@ -148,16 +154,11 @@ function($, ModalFactory, Templates, str, notification) {
 
             var data;
             try {
-                data = await $.ajax({
-                    url: pluginUrl('ajax_reprocess.php'),
-                    method: 'POST',
-                    dataType: 'json',
-                    timeout: 90000,
-                    data: buildBatchRequestData()
-                });
+                data = await Service.call('reprocess_images', buildBatchRequestData(), 90);
             } catch (jqXHR) {
                 var status = jqXHR && jqXHR.status ? jqXHR.status : 0;
-                if (retrycount < 3 && (status === 0 || status === 502 || status === 503 || status === 504)) {
+                if (retrycount < 3 && (status === 0 || status === 502 || status === 503 || status === 504 ||
+                        !jqXHR.errorcode)) {
                     await delay(3000);
                     return runBatch(retrycount + 1);
                 }
@@ -652,18 +653,14 @@ function($, ModalFactory, Templates, str, notification) {
                      * @param {int} page page
                      */
                     function loadImages(page) {
-                        $.ajax({
-                            url: pluginUrl('ajax_report.php'),
-                            data: {
+                        Service.call('get_attempt_images', {
                                 attemptid: attemptid,
                                 userid: userid,
                                 quizid: quizid,
-                                all: all.toString(),
+                                all: !!all,
                                 page: page,
                                 perpage: perpage,
-                            },
-                            dataType: 'json',
-                            success: function(response) {
+                            }).then(function(response) {
                                 var haspending = !!response.haspending || response.images.some(function(image) {
                                     return image.imagestatus &&
                                         image.imagestatus.toLowerCase() === 'pending';
@@ -747,12 +744,9 @@ function($, ModalFactory, Templates, str, notification) {
                                             modal.getBody().find('.pagination-controls').html('');
                                         }
                                     });
-                            },
-                            error: function(jqXHR, textStatus) {
-                                modal.getBody().find('.image-content').html('<p>Error loading images: '
-                                    + textStatus + '</p>');
-                            }
-                        });
+                            }).catch(function() {
+                                modal.getBody().find('.image-content').html('<p>Error loading images.</p>');
+                            });
                     }
 
                     /**
@@ -921,15 +915,11 @@ function($, ModalFactory, Templates, str, notification) {
                      * @param {number} page - The page number to load.
                      */
                     function loadAudios(page) {
-                        $.ajax({
-                            url: pluginUrl('audio_report.php'),
-                            data: {
+                        Service.call('get_attempt_audio', {
                                 attemptid: attemptid,
                                 page: page,
                                 perpage: perpage,
-                            },
-                            dataType: 'json',
-                            success: function(response) {
+                            }).then(function(response) {
                                 if (!response || !Array.isArray(response.audios)) {
                                     modal.getBody().find('.audio-content').html('<p>Error: Invalid audio.</p>');
                                     modal.getBody().find('.pagination-controls').html('');
@@ -976,11 +966,9 @@ function($, ModalFactory, Templates, str, notification) {
                                             modal.getBody().find('.pagination-controls').html('');
                                         }
                                     });
-                            },
-                            error: function(jqXHR, textStatus) {
-                                modal.getBody().find('.audio-content').html('<p>Error loading audios: ' + textStatus + '</p>');
-                            }
-                        });
+                            }).catch(function() {
+                                modal.getBody().find('.audio-content').html('<p>Error loading audios.</p>');
+                            });
                     }
 
                     /**
@@ -1021,15 +1009,11 @@ function($, ModalFactory, Templates, str, notification) {
 
             $('#attemptsreporttable').on('click', '.proctoridentity', function(event) {
                 event.preventDefault();
-                $.ajax({
-                    url: pluginUrl('proctoridentity.php'),
-                    data: {
-                        attemptid: $(this).data('attemptid'),
-                        userid: $(this).data('userid'),
-                        quizid: $(this).data('quizid')
-                    },
-                    dataType: 'json',
-                    success: function(response) {
+                Service.call('get_identity', {
+                    attemptid: $(this).data('attemptid'),
+                    userid: $(this).data('userid'),
+                    quizid: $(this).data('quizid')
+                }).then(function(response) {
                         var residentity = JSON.parse(JSON.stringify(response));
                         if (residentity.success) {
                             window.open(residentity.url, "_blank");
@@ -1046,7 +1030,8 @@ function($, ModalFactory, Templates, str, notification) {
                             });
                         }
                         return true;
-                    }
+                }).catch(function() {
+                    return null;
                 });
             });
 
@@ -1326,18 +1311,13 @@ function($, ModalFactory, Templates, str, notification) {
                  * @param {string} setGlobalValue The value for setglobal parameter
                  */
                 function handleToggleAction(setGlobalValue) {
-                    $.ajax({
-                        url: pluginUrl('ajax_eyetoggle.php'),
-                        method: 'POST',
-                        data: {
-                            cmid: cmid,
-                            attemptid: attemptid,
-                            userid: userid,
-                            action: action,
-                            setglobal: setGlobalValue
-                        },
-                        dataType: 'json',
-                        success: function(response) {
+                    Service.call('set_eye_tracking', {
+                        cmid: cmid,
+                        attemptid: attemptid,
+                        userid: userid,
+                        action: action,
+                        setglobal: setGlobalValue
+                    }).then(function(response) {
                             if (response.success) {
                                 if (typeof window.attemptsReportTable !== 'undefined' &&
                                     window.attemptsReportTable &&
@@ -1348,9 +1328,8 @@ function($, ModalFactory, Templates, str, notification) {
                                     window.location.reload();
                                 }
                             }
-                        },
-                        error: showEyeToggleError
-                    });
+                            return null;
+                        }).catch(showEyeToggleError);
                 }
 
                 /**
@@ -1404,26 +1383,20 @@ function($, ModalFactory, Templates, str, notification) {
                 }
 
                 // Get global preference to determine if checkbox should be checked.
-                $.ajax({
-                    url: pluginUrl('ajax_eyetoggle.php'),
-                    method: 'POST',
-                    data: {
-                        cmid: cmid,
-                        attemptid: attemptid,
-                        userid: userid,
-                        action: 'getpreference'
-                    },
-                    dataType: 'json',
-                    success: function(prefResponse) {
+                Service.call('set_eye_tracking', {
+                    cmid: cmid,
+                    attemptid: attemptid,
+                    userid: userid,
+                    action: 'getpreference'
+                }).then(function(prefResponse) {
                         const hasGlobalPref = (prefResponse.globalpreference !== null &&
                                              prefResponse.globalpreference !== undefined);
                         const checkboxChecked = hasGlobalPref;
                         showConfirmationDialog(checkboxChecked);
-                    },
-                    error: function() {
+                        return null;
+                    }).catch(function() {
                         showConfirmationDialog(false);
-                    }
-                });
+                    });
             });
         }
     };

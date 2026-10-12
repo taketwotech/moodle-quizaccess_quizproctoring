@@ -6,7 +6,7 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define(['jquery'], function($) {
+define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
     // jQuery serialises object data before prefilters run, so append the key
     // to that query string. Write endpoints reject a request without it.
     $.ajaxPrefilter(function(options) {
@@ -95,17 +95,12 @@ define(['jquery'], function($) {
             if (!runtime || !enabled) {
                 return;
             }
-            $.ajax({
-                url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
-                method: 'POST',
-                dataType: 'json',
-                data: {
+            Service.call('realtime_detection', {
                     cmid: runtime.cmid,
                     attemptid: runtime.attemptid,
                     mainimage: false,
                     validate: 'eyecheckstatus',
-                },
-                success: function(response) {
+                }).then(function(response) {
                     if (!response) {
                         return;
                     }
@@ -116,8 +111,10 @@ define(['jquery'], function($) {
                         active = true;
                         $(document).trigger('eye-tracking-enabled');
                     }
-                },
-            });
+                    return null;
+                }).catch(function() {
+                    return null;
+                });
         }, TEACHER_STATE_POLL_MS);
     }
 
@@ -176,26 +173,21 @@ define(['jquery'], function($) {
         }
         resetTiltState();
 
-        $.ajax({
-            url: M.cfg.wwwroot + '/mod/quiz/accessrule/quizproctoring/ajax_realtime.php',
-            method: 'POST',
-            data: {
-                cmid: cmid,
-                attemptid: attemptid,
-                mainimage: false,
-                validate: 'eyecheckoff',
-            },
-            success: function(response) {
+        Service.call('realtime_detection', {
+            cmid: cmid,
+            attemptid: attemptid,
+            mainimage: false,
+            validate: 'eyecheckoff',
+        }).then(function(response) {
                 if (response && response.status === 'eyecheckoff') {
                     $(document).trigger('eye-tracking-disabled');
                 } else {
                     autoDisableRequested = false;
                 }
-            },
-            error: function() {
+                return null;
+            }).catch(function() {
                 $(document).trigger('eye-tracking-disabled');
-            },
-        });
+            });
     }
 
     /**
