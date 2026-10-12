@@ -35,7 +35,15 @@ require_once($CFG->dirroot . '/mod/quiz/backup/moodle2/backup_mod_quiz_access_su
  */
 class backup_quizaccess_quizproctoring_subplugin extends backup_mod_quiz_access_subplugin {
     /**
-     * Stores the data related to the quiz proctoring settings for a particular quiz.
+     * Stores the quiz proctoring settings for a particular quiz.
+     *
+     * Attempt evidence stays on the site. The capture, identity, audio, alert,
+     * finding and score tables, and the cameraimages, mainimages and identity
+     * file areas, are not part of this structure and are not annotated. A course
+     * backup therefore keeps the quiz configuration and leaves the evidence
+     * behind, which is what keeps File API images out of the backup archive.
+     * Those files are also outside any later retention delete once they have
+     * been copied into an archive.
      *
      * @return backup_subplugin_element
      */
@@ -63,6 +71,10 @@ class backup_quizaccess_quizproctoring_subplugin extends backup_mod_quiz_access_
             'enableeyecheckreal',
             'enablerecordaudio',
             'enableobjectdetect',
+            'enablescreenshare',
+            'screenshareonly',
+            'warn_on_tabswitch',
+            'warn_on_facetrack',
         ]);
 
         $subplugin->add_child($subpluginwrapper);
