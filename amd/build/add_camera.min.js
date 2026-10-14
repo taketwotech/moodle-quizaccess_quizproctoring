@@ -7543,7 +7543,6 @@ function($, str, ModalFactory, EyeTracking, Service) {
             Service.call('realtime_detection', {
                 cmid: state.camera.cmid,
                 attemptid: state.attemptid,
-                teachersub: 1,
                 validate: 'eyecheckoff'
             }).catch(function() {
                 return null;

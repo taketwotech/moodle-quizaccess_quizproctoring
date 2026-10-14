@@ -34,7 +34,6 @@ require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
  * @param int $attemptid Attempt id
  * @param bool $mainimage Identity photo when true
  * @param string $validate Detection name
- * @param int $teachersub Teacher disabled eye tracking
  * @return array
  */
 function quizaccess_quizproctoring_service_realtime(
@@ -42,8 +41,7 @@ function quizaccess_quizproctoring_service_realtime(
     $cmid,
     $attemptid,
     $mainimage,
-    $validate,
-    $teachersub
+    $validate
 ) {
     global $USER, $DB, $PAGE;
 
@@ -88,7 +86,9 @@ if ($realtimecm && in_array($validate, ['noface', 'multiface', 'eyesnotopen', 'o
 
 if ($validate === 'eyecheckoff') {
     set_user_preference('eye_detection', 0, $USER->id);
-    if ($teachersub) {
+    // This call belongs to the attempt owner. Record a teacher disable only
+    // when that caller can view the proctoring report.
+    if (has_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context)) {
         $DB->execute(
             "UPDATE {quizaccess_quizproctoring_ma}
                       SET iseyecheck = 0,

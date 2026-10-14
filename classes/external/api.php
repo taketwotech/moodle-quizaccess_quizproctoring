@@ -171,7 +171,12 @@ class api extends \external_api {
             'validate' => new \external_value(PARAM_ALPHANUMEXT, 'Detection name'),
             'imgBase64' => new \external_value(PARAM_RAW, 'Image data URL', VALUE_DEFAULT, ''),
             'mainimage' => new \external_value(PARAM_BOOL, 'Identity photo', VALUE_DEFAULT, false),
-            'teachersub' => new \external_value(PARAM_INT, 'Teacher disabled eye tracking', VALUE_DEFAULT, 0),
+            'teachersub' => new \external_value(
+                PARAM_INT,
+                'Unused. A teacher disable is taken from the caller',
+                VALUE_DEFAULT,
+                0
+            ),
         ]);
     }
 
@@ -183,7 +188,7 @@ class api extends \external_api {
      * @param string $validate Detection name
      * @param string $imgbase64 Image data URL
      * @param bool $mainimage Identity photo
-     * @param int $teachersub Teacher disabled eye tracking
+     * @param int $teachersub Unused. Kept so existing clients still validate
      * @return array
      */
     public static function realtime_detection(
@@ -210,8 +215,7 @@ class api extends \external_api {
             $params['cmid'],
             $params['attemptid'],
             $params['mainimage'],
-            $params['validate'],
-            $params['teachersub']
+            $params['validate']
         );
     }
 
@@ -624,7 +628,7 @@ class api extends \external_api {
             'quizid' => $quizid,
         ]);
         self::load_service('proctoridentity.php');
-        [, , $context] = quizaccess_quizproctoring_require_quiz_context($params['quizid']);
+        [, , $context] = quizaccess_quizproctoring_require_report_access($params['quizid']);
         self::validate_context($context);
         return quizaccess_quizproctoring_service_identity(
             $params['userid'],

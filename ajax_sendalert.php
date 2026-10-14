@@ -66,7 +66,10 @@ function quizaccess_quizproctoring_service_send_alert(
     [$cm, $course, $context] = quizaccess_quizproctoring_require_quiz_context($quizid);
     $PAGE->set_context($context);
     \external_api::validate_context($context);
-    quizaccess_quizproctoring_require_attempt_actor($attemptid, $quizid, $context, $userid);
+    $attempt = quizaccess_quizproctoring_require_attempt_actor($attemptid, $quizid, $context, $userid);
+    // The posted user id is optional and is 0 when the client omits it. The
+    // attempt row is the student this request is allowed to act for.
+    $userid = (int) $attempt->userid;
 
     if ($quizsubmit) {
         $attemptobj = \quizaccess_quizproctoring\quiz_attempt::create($attemptid);
@@ -78,8 +81,12 @@ function quizaccess_quizproctoring_service_send_alert(
             'attemptid' => $attemptid,
             'image_status' => 'M',
         ]);
-        $autosubmitdata->issubmitbyteacher = 1;
-        $DB->update_record('quizaccess_quizproctoring_ma', $autosubmitdata);
+        // Screen-share-only attempts have no identity row. The finish above
+        // has already closed the exam, so a missing row must not fail the response.
+        if ($autosubmitdata) {
+            $autosubmitdata->issubmitbyteacher = 1;
+            $DB->update_record('quizaccess_quizproctoring_ma', $autosubmitdata);
+        }
         return [
             'success' => true,
             'redirect' => true,

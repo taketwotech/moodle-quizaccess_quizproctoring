@@ -205,7 +205,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         } catch (moodle_exception $e) {
             throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         }
-        die();
     }
 
     // A split-screen report also arrives without an image and without the tab
@@ -229,7 +228,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 'error' => $e->getMessage(),
             ]);
         }
-        die();
     }
 
     if (!$img && $splitscreen) {
@@ -256,7 +254,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         } catch (moodle_exception $e) {
             throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         }
-        die();
     }
 
     if (!$img && $tab) {
@@ -282,7 +279,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         } catch (moodle_exception $e) {
             throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         }
-        die();
     }
 
     $proctoringdata = quizaccess_quizproctoring_effective_settings(
@@ -357,7 +353,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         }
         if ($response == 'Unauthorized') {
             throw new moodle_exception('tokenerror', 'quizaccess_quizproctoring');
-            die();
         } else {
             if ($proctoringdata->enableeyecheck == 1) {
                 $validate = \quizaccess_quizproctoring\api::validate($response, $data, $tdata, true);
@@ -379,7 +374,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         }
         if ($response == 'Unauthorized') {
             throw new moodle_exception('tokenerror', 'quizaccess_quizproctoring');
-            die();
         } else {
             $validate = \quizaccess_quizproctoring\api::validate($response, $data1, '', true);
             if ($validate == '' && $proctoringdata->enableprofilematch == 1) {
@@ -406,7 +400,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                         $profileresp == QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED
                     ) {
                         throw new moodle_exception('notmatchedprofile', 'quizaccess_quizproctoring');
-                        die();
                     }
                 } else {
                     if (!$mainimage && !empty($attemptid)) {
@@ -416,7 +409,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                         }
                     }
                     throw new moodle_exception('profilemandatory', 'quizaccess_quizproctoring');
-                    die();
                 }
             }
         }
