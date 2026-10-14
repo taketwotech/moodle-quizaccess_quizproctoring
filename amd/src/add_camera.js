@@ -881,25 +881,27 @@ function($, str, ModalFactory, EyeTracking, Service) {
 
     // --- Uploading frames to ProctorLink ------------------------------------
     //
-    // Verify later analyses frames on ProctorLink's side after the attempt, so
-    // the browser sends each one as it is taken: presign, PUT straight to
-    // storage, then commit. Three small calls a minute, none of them carrying
-    // image bytes through Moodle.
+    // Monitor and Verify later send each frame as it is taken: presign, the
+    // bytes straight to storage, then commit. None of those bytes is posted
+    // back to Moodle. Verify live never sets this up and keeps its own path.
     //
-    // A drip rather than one batch at submit. The bytes are the same, but a
-    // candidate who closes the laptop at the end cannot take the whole attempt
-    // with them, the submit button never waits on an upload, and five hundred
-    // students finishing at eleven o'clock do not put their evidence on the
-    // wire in the same minute.
+    // A drip rather than one batch at submit. A candidate who closes the
+    // laptop at the end cannot take the whole attempt with them, the submit
+    // button never waits on an upload, and a room finishing together does not
+    // put every frame on the wire in the same minute.
     //
-    // Uploading is additive for now: frames are still stored on the Moodle
-    // server exactly as before. Running both is how we find out whether the
-    // pipeline holds before anything is switched off.
+    // No ticket is not a failed attempt. The frame is dropped and the exam
+    // continues.
 
     /** Where to upload, and the ticket to upload with. Empty when not issued. */
     var uploadBase = '';
     var uploadSessionId = '';
     var uploadToken = '';
+    /** Monitor or Verify later. Frames stay off this server even with no ticket. */
+    var directFrameUpload = false;
+    /** Attempt the count is reported against. */
+    var uploadCmid = 0;
+    var uploadAttemptId = 0;
 
     /** Frames waiting to go, oldest first. */
     var uploadQueue = [];
@@ -995,7 +997,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
     }
 
     /**
-     * One frame: ask for a URL, put the bytes there, say it landed.
+     * One frame: ask for a URL, post the bytes there, say it landed.
      *
      * @param {Object} item Queued frame
      * @return {Promise} Resolves when committed, rejects to be retried
@@ -1027,12 +1029,15 @@ function($, str, ModalFactory, EyeTracking, Service) {
             return response.json();
         }).then(function(ticket) {
             return window.fetch(ticket.uploadUrl, {
-                method: 'PUT',
-                headers: {'Content-Type': blob.type},
+                method: 'POST',
+                headers: {
+                    'Content-Type': blob.type,
+                    'Authorization': 'Bearer ' + uploadToken
+                },
                 body: blob
             }).then(function(put) {
                 if (!put.ok) {
-                    throw new Error('put ' + put.status);
+                    throw new Error('post ' + put.status);
                 }
                 return ticket.key;
             });
@@ -1050,6 +1055,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
                     throw new Error('commit ' + response.status);
                 }
                 uploadSent++;
+                reportUploadedFrames(false);
             });
         });
     }
@@ -1108,6 +1114,126 @@ function($, str, ModalFactory, EyeTracking, Service) {
         };
     }
 
+    /**
+     * Tell Moodle how many frames this browser has committed.
+     *
+     * The body is a count. The image stays on the storage request. Synchronous
+     * on submit so /end-session, which runs in that same page load, reads the
+     * number the browser believes it uploaded.
+     *
+     * @param {boolean|string} sync True waits. 'keepalive' does not hold the page.
+     * @return {void}
+     */
+    function reportUploadedFrames(sync) {
+        if (!directFrameUpload || !uploadAttemptId) {
+            return;
+        }
+        var args = {
+            cmid: uploadCmid,
+            attemptid: uploadAttemptId,
+            framesync: 1
+        };
+        if (frameUploadEnabled()) {
+            args.uploadedframes = uploadSent;
+        }
+        if (sync === 'keepalive') {
+            postFrameCountKeepalive(args);
+            return;
+        }
+        if (sync) {
+            postFrameCountNow(args);
+            return;
+        }
+        Service.call('store_image', args).then(function(response) {
+            response = parseProctoringAjaxResponse(response);
+            if (response && response.redirect && response.url) {
+                redirectAfterProctorAutoSubmit(response.url, response.msg, uploadAttemptId);
+            }
+            return null;
+        }).catch(function() {
+            return null;
+        });
+    }
+
+    /**
+     * Write the frame count before the attempt form is allowed to finish.
+     *
+     * @param {Object} args store_image arguments
+     * @return {void}
+     */
+    function postFrameCountNow(args) {
+        try {
+            if (typeof M === 'undefined' || !M.cfg || !M.cfg.wwwroot || !M.cfg.sesskey) {
+                return;
+            }
+            var url = M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' +
+                encodeURIComponent(M.cfg.sesskey);
+            var body = JSON.stringify([{
+                index: 0,
+                methodname: 'quizaccess_quizproctoring_store_image',
+                args: args
+            }]);
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', url, false);
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.send(body);
+        } catch (e) {
+            // The attempt still submits. A missing count is left unset.
+        }
+    }
+
+    /**
+     * Same write, without holding the page. Used when the tab is closing.
+     *
+     * @param {Object} args store_image arguments
+     * @return {void}
+     */
+    function postFrameCountKeepalive(args) {
+        try {
+            if (typeof M === 'undefined' || !M.cfg || !M.cfg.wwwroot || !M.cfg.sesskey || !window.fetch) {
+                return;
+            }
+            window.fetch(
+                M.cfg.wwwroot + '/lib/ajax/service.php?sesskey=' + encodeURIComponent(M.cfg.sesskey),
+                {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify([{
+                        index: 0,
+                        methodname: 'quizaccess_quizproctoring_store_image',
+                        args: args
+                    }]),
+                    credentials: 'same-origin',
+                    keepalive: true
+                }
+            );
+        } catch (e) {
+            // Closing the page is not a reason to block it.
+        }
+    }
+
+    /**
+     * Save the count when the summary page actually finishes the attempt.
+     *
+     * @return {void}
+     */
+    function bindUploadedFrameSeal() {
+        if (window.__proctorlinkFrameCountSeal) {
+            return;
+        }
+        window.__proctorlinkFrameCountSeal = true;
+        document.addEventListener('submit', function(event) {
+            var form = event.target;
+            if (!form || !isSummaryFinishAttemptForm(form)) {
+                return;
+            }
+            reportUploadedFrames(true);
+        }, true);
+        window.addEventListener('pagehide', function() {
+            reportUploadedFrames('keepalive');
+        });
+    }
+
     Camera.prototype.proctoringimage = function() {
         if (quizTerminationInProgress || shouldSuppressMediaAlerts() || mediaAcquireInProgress) {
             return;
@@ -1128,12 +1254,6 @@ function($, str, ModalFactory, EyeTracking, Service) {
             attemptid: this.attemptid,
             mainimage: this.mainimage
         };
-        if (frameUploadEnabled()) {
-            // Reported on every capture rather than once at submit. A browser
-            // that never reaches submit still leaves a count behind, which is
-            // the case where knowing how much we missed matters most.
-            requestData.uploadedframes = frameUploadStats().sent;
-        }
         if (this.canvas) {
             requestData.imgBase64 = cropVideoFrameToDataUrl(this);
         }
@@ -1141,9 +1261,11 @@ function($, str, ModalFactory, EyeTracking, Service) {
             return;
         }
         markProctorImageCaptured();
-        // Uploaded as well as stored, not instead of: running both is how we
-        // learn whether the pipeline holds before the local write is dropped.
-        queueFrameForUpload(requestData.imgBase64);
+        if (directFrameUpload) {
+            queueFrameForUpload(requestData.imgBase64);
+            reportUploadedFrames(false);
+            return;
+        }
         postProctoringImageRequest(requestData);
     };
 
@@ -7687,11 +7809,17 @@ function($, str, ModalFactory, EyeTracking, Service) {
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
         storeallimages = 0, enablescreenshare = 0, screenshareonly = 0,
         warnontabswitch = 1, warnonfacetrack = 1, screenokinterval = 0,
-        uploadbase = '', uploadsessionid = '', uploadtoken = '') {
+        uploadbase = '', uploadsessionid = '', uploadtoken = '', directframes = 0) {
         screenShareOnly = Boolean(Number(screenshareonly));
-        // Empty unless this attempt is Verify later and ProctorLink issued a
-        // ticket for it. Everything else leaves the uploader switched off.
+        directFrameUpload = Boolean(Number(directframes));
+        uploadCmid = cmid || 0;
+        uploadAttemptId = attemptid || 0;
+        // Empty unless Monitor or Verify later was issued a ticket. Verify
+        // live leaves the uploader switched off.
         configureFrameUpload(uploadbase, uploadsessionid, uploadtoken);
+        if (directFrameUpload) {
+            bindUploadedFrameSeal();
+        }
         // Seconds from the site setting, held in ms because every other timer
         // here is in ms. Zero means the site does not keep these stills.
         SCREEN_OK_INTERVAL = Math.max(0, Number(screenokinterval) || 0) * 1000;

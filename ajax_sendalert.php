@@ -22,12 +22,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-if (!defined('AJAX_SCRIPT')) {
-    define('AJAX_SCRIPT', true);
-}
-if (!defined('MOODLE_INTERNAL')) {
-    require_once(__DIR__ . '/../../../../config.php');
-}
+defined('MOODLE_INTERNAL') || die();
+
 require_once($CFG->libdir . '/completionlib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once(__DIR__ . '/lib.php');
@@ -104,18 +100,4 @@ function quizaccess_quizproctoring_service_send_alert(
         'success' => true,
         'msg' => 'Alert sent successfully!',
     ];
-}
-
-if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
-    require_login();
-    require_sesskey();
-    echo json_encode(quizaccess_quizproctoring_service_send_alert(
-        required_param('attemptid', PARAM_INT),
-        optional_param('eyeoff', false, PARAM_BOOL),
-        optional_param('quizid', 0, PARAM_INT),
-        optional_param('userid', 0, PARAM_INT),
-        optional_param('alertmessage', '', PARAM_TEXT),
-        optional_param('quizsubmit', false, PARAM_BOOL),
-        optional_param('teacherid', 0, PARAM_INT)
-    ));
 }

@@ -25,6 +25,7 @@
 
 require_once(__DIR__ . '/../../../../config.php');
 require_login();
+require_sesskey();
 require_once($CFG->libdir . '/filelib.php');
 
 $quizid = required_param('quizid', PARAM_INT);
@@ -145,7 +146,10 @@ foreach ($records as $r) {
 
 fclose($handle);
 
-$fileurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/tempcsvdownload.php', ['filename' => $filename]);
+$fileurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/tempcsvdownload.php', [
+    'filename' => $filename,
+    'sesskey' => sesskey(),
+]);
 
 header('Content-Type: application/json');
 echo json_encode(['url' => $fileurl->out(false)]);

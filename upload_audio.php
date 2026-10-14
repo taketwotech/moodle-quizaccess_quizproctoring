@@ -30,10 +30,14 @@ require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 require_login();
 require_sesskey();
-global $USER, $DB;
+global $USER, $DB, $PAGE;
 
 $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
+$cm = get_coursemodule_from_instance('quiz', $quizid, 0, false, MUST_EXIST);
+$context = context_module::instance($cm->id);
+$PAGE->set_context($context);
+require_capability('mod/quiz:attempt', $context);
 
 $proctorsettings = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
 // Screen sharing only never asks for the microphone, so a stored "record audio"

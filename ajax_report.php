@@ -22,12 +22,8 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-if (!defined('AJAX_SCRIPT')) {
-    define('AJAX_SCRIPT', true);
-}
-if (!defined('MOODLE_INTERNAL')) {
-    require_once(__DIR__ . '/../../../../config.php');
-}
+defined('MOODLE_INTERNAL') || die();
+
 require_once($CFG->libdir . '/completionlib.php');
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
@@ -179,16 +175,4 @@ $response = [
     'currentPage' => $page,
 ];
     return $response;
-}
-
-if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
-    require_login();
-    echo json_encode(quizaccess_quizproctoring_service_attempt_images(
-        required_param('userid', PARAM_INT),
-        required_param('attemptid', PARAM_INT),
-        required_param('quizid', PARAM_INT),
-        required_param('all', PARAM_BOOL),
-        required_param('page', PARAM_INT),
-        required_param('perpage', PARAM_INT)
-    ));
 }

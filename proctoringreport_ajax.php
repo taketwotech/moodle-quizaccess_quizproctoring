@@ -35,6 +35,7 @@ $enableaudio = optional_param('enableaudio', 0, PARAM_INT);
 $groupid = optional_param('groupid', 0, PARAM_INT);
 
 require_login();
+require_sesskey();
 $context = context_module::instance($cmid);
 $PAGE->set_context($context);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);

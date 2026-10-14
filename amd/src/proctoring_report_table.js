@@ -59,6 +59,7 @@ define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
                 url: config.ajaxUrl,
                 type: 'POST',
                 data: function(d) {
+                    d.sesskey = M.cfg.sesskey;
                     d.cmid = config.cmid;
                     d.quizid = config.quizid;
                     d.courseid = config.courseid;
@@ -97,7 +98,7 @@ define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
         $.ajax({
             url: url,
             method: 'GET',
-            data: data,
+            data: Object.assign({sesskey: M.cfg.sesskey}, data),
             success: function(response) {
                 try {
                     var parsed = typeof response === 'string' ? JSON.parse(response) : response;

@@ -22,13 +22,8 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-if (!defined('AJAX_SCRIPT')) {
-    define('AJAX_SCRIPT', true);
-}
+defined('MOODLE_INTERNAL') || die();
 
-if (!defined('MOODLE_INTERNAL')) {
-    require_once(__DIR__ . '/../../../../config.php');
-}
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
@@ -45,6 +40,7 @@ require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
  * @param int $uploadedframes Frames the browser has uploaded
  * @param bool $splitscreen Split-screen capture
  * @param bool $devicesync Device description only
+ * @param bool $framesync Uploaded-frame count only, with no image
  * @return array
  */
 function quizaccess_quizproctoring_service_store_image(
@@ -58,7 +54,8 @@ function quizaccess_quizproctoring_service_store_image(
     $deviceinfo,
     $uploadedframes,
     $splitscreen,
-    $devicesync
+    $devicesync,
+    $framesync = false
 ) {
     global $SESSION, $USER, $DB, $PAGE;
 
@@ -164,6 +161,7 @@ if ($devicesync) {
 // away captures are recorded. Anything else can only come from a browser still
 // running a cached copy of the old script, and would store a no-camera warning.
 if (
+    !$framesync &&
     !$tab && !$splitscreen && $screenevent === '' &&
     $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $cm->instance])
 ) {
@@ -176,6 +174,12 @@ if ($uploadedframes >= 0 && $mainentry && (int) ($mainentry->uploadedframes ?? -
 }
 if ($mainentry && !empty($mainentry->isautosubmit)) {
     throw new \quizaccess_quizproctoring\ajax_result(quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid));
+}
+// A count, or a heartbeat, with no image. The seal at submit reads the number
+// the browser uploaded. An image on this request would put the frame on the
+// Moodle server, which Monitor and Verify later no longer do.
+if ($framesync) {
+    throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
 }
 if (!$mainentry || empty($mainentry->isautosubmit)) {
     if (!$img && !$tab && $screenevent !== '') {
@@ -306,11 +310,15 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
 
     // Validate image. A paused session is stored, not analysed, and never
     // shown to the student as a warning or as a clean result.
-    // Monitor never checks the face: only tab and focus events, which left
-    // this function before here, are recorded. Verify later stores the frame
-    // and leaves the face check to the scheduled task after the exam ends.
+    // Monitor and Verify later do not keep the webcam frame here. The browser
+    // uploads it straight to storage when it has a ticket, and a missing
+    // ticket costs that frame. The identity photo is still stored. Verify
+    // live falls through and keeps the live check.
     $analyse = quizaccess_quizproctoring_should_analyse_attempt($attemptid);
     $mode = quizaccess_quizproctoring_session_mode($proctoringdata);
+    if (!$mainimage && in_array($mode, ['monitor', 'verify_later'], true)) {
+        throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);
+    }
     if ($analyse && ($mode === 'monitor' || $mode === 'verify_later')) {
         if ($mainimage) {
             quizproctoring_storemainimage(
@@ -328,27 +336,6 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 $SESSION->proctoringcheckedquizzes = [];
             }
             $SESSION->proctoringcheckedquizzes[$cm->instance] = true;
-        } else if ($mode === 'verify_later') {
-            quizproctoring_ajax_storeimage(
-                $img,
-                $cmid,
-                $attemptid,
-                $cm->instance,
-                $mainimage,
-                QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
-                ''
-            );
-        } else if (!empty($proctoringdata->storeallimages)) {
-            quizproctoring_ajax_storeimage(
-                $img,
-                $cmid,
-                $attemptid,
-                $cm->instance,
-                $mainimage,
-                '',
-                '',
-                true
-            );
         }
         throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);
     }
@@ -633,22 +620,4 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         return $result->payload;
     }
     return ['success' => 1];
-}
-
-if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
-    require_login();
-    require_sesskey();
-    echo json_encode(quizaccess_quizproctoring_service_store_image(
-        optional_param('imgBase64', '', PARAM_RAW),
-        required_param('cmid', PARAM_INT),
-        required_param('attemptid', PARAM_INT),
-        optional_param('mainimage', false, PARAM_BOOL),
-        optional_param('tab', false, PARAM_BOOL),
-        optional_param('screenimg', '', PARAM_RAW),
-        optional_param('screenevent', '', PARAM_ALPHA),
-        optional_param('deviceinfo', '', PARAM_TEXT),
-        optional_param('uploadedframes', -1, PARAM_INT),
-        optional_param('splitscreen', false, PARAM_BOOL),
-        optional_param('devicesync', 0, PARAM_BOOL)
-    ));
 }

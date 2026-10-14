@@ -1183,5 +1183,22 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026101206, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026101400) {
+        // Verify later frames are analysed on ProctorLink. Drop the local
+        // face-check tasks so cron does not load classes that are gone.
+        $removed = [
+            '\\quizaccess_quizproctoring\\task\\verify_later_images',
+            'quizaccess_quizproctoring\\task\\verify_later_images',
+            '\\quizaccess_quizproctoring\\task\\verify_later_attempt',
+            'quizaccess_quizproctoring\\task\\verify_later_attempt',
+        ];
+        foreach ($removed as $classname) {
+            $DB->delete_records('task_scheduled', ['classname' => $classname]);
+            $DB->delete_records('task_adhoc', ['classname' => $classname]);
+        }
+
+        upgrade_plugin_savepoint(true, 2026101400, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

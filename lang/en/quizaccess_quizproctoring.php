@@ -46,7 +46,6 @@ $string['autosubmitbyteacher'] = 'Your quiz has been submitted.';
 $string['awayscreenshot'] = 'Screen captured while away from the quiz';
 $string['buycredit'] = 'Buy credits';
 $string['checkgetuserinfo'] = 'Check Get User Info';
-$string['verifylaterimages'] = 'Verify saved exam images';
 $string['clickpicture'] = 'Please capture your picture before starting the exam';
 $string['confirmation'] = 'Confirmation';
 $string['confirmationconcent'] = 'I consent to webcam monitoring and recording for proctoring during this quiz.';

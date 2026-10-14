@@ -40,9 +40,6 @@ class api extends \external_api {
      */
     protected static function load_service(string $file): void {
         global $CFG;
-        if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
-            define('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY', true);
-        }
         require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/' . $file);
     }
 
@@ -85,6 +82,7 @@ class api extends \external_api {
             'uploadedframes' => new \external_value(PARAM_INT, 'Uploaded frame count', VALUE_DEFAULT, -1),
             'splitscreen' => new \external_value(PARAM_BOOL, 'Split-screen capture', VALUE_DEFAULT, false),
             'devicesync' => new \external_value(PARAM_BOOL, 'Device description only', VALUE_DEFAULT, false),
+            'framesync' => new \external_value(PARAM_BOOL, 'Uploaded-frame count only', VALUE_DEFAULT, false),
         ]);
     }
 
@@ -102,6 +100,7 @@ class api extends \external_api {
      * @param int $uploadedframes Uploaded frame count
      * @param bool $splitscreen Split-screen capture
      * @param bool $devicesync Device description only
+     * @param bool $framesync Uploaded-frame count only, with no image
      * @return array
      */
     public static function store_image(
@@ -115,7 +114,8 @@ class api extends \external_api {
         $deviceinfo = '',
         $uploadedframes = -1,
         $splitscreen = false,
-        $devicesync = false
+        $devicesync = false,
+        $framesync = false
     ): array {
         $params = self::validate_parameters(self::store_image_parameters(), [
             'cmid' => $cmid,
@@ -129,6 +129,7 @@ class api extends \external_api {
             'uploadedframes' => $uploadedframes,
             'splitscreen' => $splitscreen,
             'devicesync' => $devicesync,
+            'framesync' => $framesync,
         ]);
         self::load_service('ajax.php');
         $cm = get_coursemodule_from_id('quiz', $params['cmid'], 0, false, MUST_EXIST);
@@ -144,7 +145,8 @@ class api extends \external_api {
             $params['deviceinfo'],
             $params['uploadedframes'],
             $params['splitscreen'],
-            $params['devicesync']
+            $params['devicesync'],
+            $params['framesync']
         );
     }
 

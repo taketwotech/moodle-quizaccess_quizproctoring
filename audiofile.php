@@ -28,6 +28,7 @@ require_once($CFG->libdir . '/filelib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 require_login();
+require_sesskey();
 $filename = required_param('file', PARAM_FILE);
 $audiorecord = $DB->get_record('quizaccess_quizproctoring_au', [
     'audioname' => $filename,

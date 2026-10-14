@@ -22,12 +22,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-if (!defined('AJAX_SCRIPT')) {
-    define('AJAX_SCRIPT', true);
-}
-if (!defined('MOODLE_INTERNAL')) {
-    require_once(__DIR__ . '/../../../../config.php');
-}
+defined('MOODLE_INTERNAL') || die();
+
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
@@ -78,15 +74,4 @@ function quizaccess_quizproctoring_service_warning_email($cmid, $quizid, $attemp
         return ['status' => 'queued'];
     }
     return ['status' => 'noaction'];
-}
-
-if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
-    require_login();
-    require_sesskey();
-    echo json_encode(quizaccess_quizproctoring_service_warning_email(
-        required_param('cmid', PARAM_INT),
-        required_param('quizid', PARAM_INT),
-        required_param('attemptid', PARAM_INT),
-        required_param('warningemailcount', PARAM_INT)
-    ));
 }

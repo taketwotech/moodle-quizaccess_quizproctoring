@@ -25,6 +25,7 @@
 
 require_once(__DIR__ . '/../../../../config.php');
 require_login();
+require_sesskey();
 require_once($CFG->libdir . '/pdflib.php');
 
 $cmid = required_param('cmid', PARAM_INT);
@@ -267,5 +268,8 @@ $tempdir = make_temp_directory('quizaccess_quizproctoring/reports');
 $filepath = $tempdir . '/' . $filename;
 $pdf->Output($filepath, 'F');
 
-$fileurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/tempdownload.php', ['filename' => $filename]);
+$fileurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/tempdownload.php', [
+    'filename' => $filename,
+    'sesskey' => sesskey(),
+]);
 echo json_encode(['url' => $fileurl->out(false)]);

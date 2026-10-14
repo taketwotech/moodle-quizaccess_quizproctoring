@@ -46,7 +46,6 @@ $string['autosubmit'] = 'Se ha alcanzado el umbral de advertencias. Su cuestiona
 $string['autosubmitbyteacher'] = 'Su cuestionario ha sido enviado.';
 $string['buycredit'] = 'Comprar créditos';
 $string['checkgetuserinfo'] = 'Comprobar información del usuario';
-$string['verifylaterimages'] = 'Verificar las imágenes guardadas del examen';
 $string['clickpicture'] = 'Capture su foto antes de comenzar el examen';
 $string['confirmation'] = 'Confirmación';
 $string['confirmationconcent'] = 'Doy mi consentimiento para la supervisión y grabación con cámara web durante este cuestionario.';

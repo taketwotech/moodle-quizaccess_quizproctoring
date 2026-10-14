@@ -305,13 +305,15 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         if (!empty($proctoringdata->enablerecordaudio)) {
             $PAGE->requires->js_call_amd('quizaccess_quizproctoring/audiorecord', 'init');
         }
-        // The upload ticket, when this attempt was issued one. Verify later
-        // uploads its frames to ProctorLink; every other mode gets nothing
-        // here and keeps storing them on this server as it always has.
+        // The upload ticket, when this attempt was issued one. Monitor and
+        // Verify later send frames straight to storage. Verify live gets
+        // nothing here and keeps its current path. No ticket still starts.
         $uploadbase = '';
         $uploadsessionid = '';
         $uploadtoken = '';
-        if (quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_later' && $attemptid) {
+        $sessionmode = quizaccess_quizproctoring_session_mode($proctoringdata);
+        $directframes = in_array($sessionmode, ['monitor', 'verify_later'], true) ? 1 : 0;
+        if ($directframes && $attemptid) {
             $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $this->quiz->id, $attemptid);
             if (
                 $mainrow && !empty($mainrow->uploadtoken) && !empty($mainrow->uploadsessionid) &&
@@ -357,6 +359,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 $uploadbase,
                 $uploadsessionid,
                 $uploadtoken,
+                $directframes,
             ]
         );
         $PAGE->requires->strings_for_js(

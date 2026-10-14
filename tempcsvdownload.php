@@ -26,6 +26,8 @@
 require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->libdir . '/filelib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+require_login();
+require_sesskey();
 
 $filename = required_param('filename', PARAM_FILE);
 $filepath = quizaccess_quizproctoring_require_temp_report($filename);

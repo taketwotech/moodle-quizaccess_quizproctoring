@@ -58,13 +58,4 @@ $tasks = [
         'month' => '*',
         'dayofweek' => '*',
     ],
-    [
-        'classname' => 'quizaccess_quizproctoring\task\verify_later_images',
-        'blocking' => 0,
-        'minute' => '*',
-        'hour' => '*',
-        'day' => '*',
-        'month' => '*',
-        'dayofweek' => '*',
-    ],
 ];

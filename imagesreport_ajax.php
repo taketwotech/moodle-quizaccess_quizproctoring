@@ -31,6 +31,7 @@ $cmid = required_param('cmid', PARAM_INT);
 $courseid = required_param('courseid', PARAM_INT);
 
 require_login();
+require_sesskey();
 $context = context_module::instance($cmid);
 $PAGE->set_context($context);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);

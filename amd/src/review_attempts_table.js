@@ -33,6 +33,7 @@ define(['jquery'], function($) {
                 url: config.ajaxUrl,
                 type: 'POST',
                 data: {
+                    sesskey: M.cfg.sesskey,
                     userid: config.userid,
                     quizid: config.quizid,
                     cmid: config.cmid,

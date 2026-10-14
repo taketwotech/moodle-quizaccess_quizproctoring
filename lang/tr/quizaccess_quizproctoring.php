@@ -46,7 +46,6 @@ $string['autosubmitbyteacher'] = 'Sınavınız gönderildi.';
 $string['awayscreenshot'] = 'Testten uzaklaşırken ekran yakalandı';
 $string['buycredit'] = 'Krediler satın al';
 $string['checkgetuserinfo'] = 'Kullanıcı Bilgilerini Kontrol Et';
-$string['verifylaterimages'] = 'Kaydedilen sınav görsellerini doğrula';
 $string['clickpicture'] = 'Sınava başlamadan önce lütfen kendi resminizi çekin';
 $string['confirmation'] = 'Onay';
 $string['confirmationconcent'] = 'Bu test sırasında gözetim amacıyla web kamerası ile izlenmeyi ve kaydedilmeyi kabul ediyorum.';

@@ -22,12 +22,8 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-if (!defined('AJAX_SCRIPT')) {
-    define('AJAX_SCRIPT', true);
-}
-if (!defined('MOODLE_INTERNAL')) {
-    require_once(__DIR__ . '/../../../../config.php');
-}
+defined('MOODLE_INTERNAL') || die();
+
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
@@ -96,15 +92,4 @@ function quizaccess_quizproctoring_service_reprocess($cmid, $quizid, $userid, $a
     } finally {
         $lock->release();
     }
-}
-
-if (!defined('QUIZACCESS_QUIZPROCTORING_AS_LIBRARY')) {
-    require_login();
-    require_sesskey();
-    echo json_encode(quizaccess_quizproctoring_service_reprocess(
-        required_param('cmid', PARAM_INT),
-        required_param('quizid', PARAM_INT),
-        optional_param('userid', 0, PARAM_INT),
-        optional_param('attemptid', 0, PARAM_INT)
-    ));
 }
