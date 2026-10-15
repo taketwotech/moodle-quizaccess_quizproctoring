@@ -47,7 +47,7 @@ define(['jquery'], function($) {
             columns: config.columns.map(function(orderable) {
                 return {orderable: orderable};
             }),
-            order: [[1, 'asc']],
+            order: [[0, 'desc']],
             language: config.language,
         });
     };

@@ -8007,6 +8007,9 @@ function($, str, ModalFactory, EyeTracking, Service) {
             localStorage.setItem('quizid', JSON.stringify(quizid));
             if (attemptid) {
                 syncProctorlinkAttemptAudioOwner(attemptid);
+                // The identity photo is taken once. Later attempts skip that
+                // step, so the device has to be written onto each attempt.
+                reportAttemptDevice(cmid, attemptid);
             }
             syncWarningThresholdFromServer(warnings, attemptid);
             localStorage.setItem('warningEmailThreshold', JSON.stringify(warningEmailThreshold));
@@ -8083,7 +8086,6 @@ function($, str, ModalFactory, EyeTracking, Service) {
                     attemptMediaResume = null;
                     new Camera(cmid, mainimage, attemptid, quizid);
                     bindTabSwitchListener(cmid, attemptid, mainimage);
-                    reportScreenShareOnlyDevice(cmid, attemptid);
                     return;
                 }
                 attemptMediaResume = {
@@ -8844,16 +8846,16 @@ function($, str, ModalFactory, EyeTracking, Service) {
     }
 
     /**
-     * Send the device description for a screen-sharing-only attempt.
+     * Store this browser on the attempt the student is taking now.
      *
-     * Device information normally travels with the identity photo upload, which
-     * never happens without a webcam, so the reports had nothing to show.
+     * The identity photo carries it the first time. A later attempt does not
+     * take that photo again, so the report would keep showing one device.
      *
      * @param {number} cmid
      * @param {number} attemptid
      * @return {void}
      */
-    function reportScreenShareOnlyDevice(cmid, attemptid) {
+    function reportAttemptDevice(cmid, attemptid) {
         if (!cmid || !attemptid) {
             return;
         }

@@ -2203,10 +2203,14 @@ function quizproctoring_storemainimage(
 
     // We are all good, store the image.
     $preservedsession = null;
+    $preserveddevice = '';
     if ($mainimage) {
         // Replacing the identity row must keep the session decision. The row is
         // deleted and inserted again, and an empty status would read as approved.
-        $keepsession = function ($row) use (&$preservedsession) {
+        $keepsession = function ($row) use (&$preservedsession, &$preserveddevice) {
+            if (!empty($row->deviceinfo) && $preserveddevice === '') {
+                $preserveddevice = $row->deviceinfo;
+            }
             if ($preservedsession || !$row || empty($row->proctoringstate)) {
                 return;
             }
@@ -2247,9 +2251,12 @@ function quizproctoring_storemainimage(
             $record->iseyedisabledbyteacher = 1;
         }
     }
-    // Store device information if provided.
+    // Store device information if provided. A replacement of this same attempt
+    // keeps the device already recorded when the new photo did not send one.
     if (!empty($deviceinfo)) {
         $record->deviceinfo = $deviceinfo;
+    } else if ($preserveddevice !== '') {
+        $record->deviceinfo = $preserveddevice;
     }
     if (!empty($preservedsession)) {
         $record->proctoringstate = $preservedsession->proctoringstate;

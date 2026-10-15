@@ -142,12 +142,19 @@ if (!$mainimage) {
     }
 }
 
-// Device information normally travels with the identity photo, which is never
-// taken without a webcam, so the report had nothing to show for these attempts.
-// Written straight onto the attempt's identity row instead.
+// The identity photo carries the device once. Each later attempt still needs
+// its own copy, because that photo is not taken again.
 if ($devicesync) {
     if ($deviceinfo !== '' && !empty($attemptid)) {
         $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
+        if (!$mainrow) {
+            $mainrow = $DB->get_record('quizaccess_quizproctoring_ma', [
+                'userid' => $USER->id,
+                'quizid' => $cm->instance,
+                'attemptid' => $attemptid,
+                'deleted' => 0,
+            ], '*', IGNORE_MULTIPLE);
+        }
         if ($mainrow && (string) $mainrow->deviceinfo !== $deviceinfo) {
             $mainrow->deviceinfo = $deviceinfo;
             $mainrow->timemodified = time();

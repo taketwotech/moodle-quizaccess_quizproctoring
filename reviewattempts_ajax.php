@@ -157,6 +157,18 @@ $sql = "SELECT qmp.id, qmp.attemptid, qmp.user_identity, qmp.deviceinfo,
 
 $records = $DB->get_records_sql($sql, $params, $start, $length);
 
+// Attempts that skipped the identity photo have no device of their own.
+// Show the device this student already recorded on the quiz.
+$knowndevice = $DB->get_field_sql(
+    "SELECT deviceinfo
+       FROM {quizaccess_quizproctoring_ma}
+      WHERE userid = :userid AND quizid = :quizid AND deleted = 0
+        AND deviceinfo IS NOT NULL AND deviceinfo <> ''
+   ORDER BY timemodified DESC",
+    ['userid' => $userid, 'quizid' => $quizid],
+    IGNORE_MULTIPLE
+);
+
 $data = [];
 $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
 $quiz = $DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST);
@@ -225,6 +237,9 @@ foreach ($records as $record) {
 
     // Build attempt link with device info icon if available.
     $deviceinfo = !empty($record->deviceinfo) ? trim($record->deviceinfo) : '';
+    if ($deviceinfo === '' && !empty($knowndevice)) {
+        $deviceinfo = trim($knowndevice);
+    }
     $attempttext = s($attempt->attempt);
 
     if (!empty($deviceinfo)) {
