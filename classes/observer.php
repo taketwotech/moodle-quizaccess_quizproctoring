@@ -44,16 +44,17 @@ class observer {
      * @return void
      */
     public static function quizproctoring_start_camera($event) {
-        global $DB, $CFG;
+        global $DB;
+        // The attempt page embeds the upload ticket. Store /create-session
+        // before that page is built, or the first view has no ticket and
+        // presign waits for a reload.
+        self::open_session_from_event($event, true);
         $eventdata = $event->get_data();
         if ($quizid = $eventdata['other']['quizid']) {
             if ($DB->record_exists('quizaccess_quizproctoring', ['quizid' => $quizid, 'enableproctoring' => 1])) {
                 quizproctoring_camera_task($eventdata['contextinstanceid'], $eventdata['objectid'], $quizid);
             }
         }
-        // Starting is safe to repeat. If attempt_started did not store a decision
-        // (the request failed, or this attempt began on an older plugin), try now.
-        self::open_session_from_event($event, true);
     }
 
     /**

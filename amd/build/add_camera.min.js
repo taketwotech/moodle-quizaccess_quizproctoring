@@ -939,6 +939,38 @@ function($, str, ModalFactory, EyeTracking, Service) {
     }
 
     /**
+     * Take the ticket the quiz iframe published, once it exists.
+     *
+     * The attempt shell starts on the quiz view page, before /create-session
+     * has run. The iframe renders with the ticket and copies it up. That copy
+     * can land after the shell has already opened the camera.
+     *
+     * @return {boolean} True when a ticket is now in use
+     */
+    function adoptHeldFrameUploadTicket() {
+        var held = window.__proctorlinkFrameUpload;
+        if (!held || !held.token) {
+            return false;
+        }
+        if (!directFrameUpload && !held.direct) {
+            return false;
+        }
+        if (frameUploadEnabled() && uploadToken === held.token) {
+            return true;
+        }
+        directFrameUpload = true;
+        if (held.cmid) {
+            uploadCmid = held.cmid;
+        }
+        if (held.attemptid) {
+            uploadAttemptId = held.attemptid;
+        }
+        configureFrameUpload(held.base, held.sessionid, held.token);
+        bindUploadedFrameSeal();
+        return frameUploadEnabled();
+    }
+
+    /**
      * Whether this attempt uploads at all.
      *
      * @return {boolean}
@@ -1069,6 +1101,9 @@ function($, str, ModalFactory, EyeTracking, Service) {
      * @return {void}
      */
     function drainUploadQueue() {
+        if (!frameUploadEnabled()) {
+            adoptHeldFrameUploadTicket();
+        }
         if (uploadDraining || !uploadQueue.length || !frameUploadEnabled()) {
             return;
         }
@@ -4318,17 +4353,29 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 init.apply(null, args);
             };
             var tries = 0;
+            var launched = false;
             var waitForTicket = function() {
-                if (liveProctoringParentActive) {
+                if (liveProctoringParentActive && !launched) {
                     return;
                 }
                 var held = window.__proctorlinkFrameUpload;
-                if ((held && held.token) || !directFrameUpload || tries >= 25) {
+                if (!launched && ((held && held.token) || !directFrameUpload || tries >= 25)) {
+                    // Start the camera either way. A missing ticket must not
+                    // hold the attempt. The watch below still picks it up.
                     launch();
+                    launched = true;
+                    if (!directFrameUpload || frameUploadEnabled()) {
+                        return;
+                    }
+                } else if (launched && adoptHeldFrameUploadTicket()) {
+                    drainUploadQueue();
+                    return;
+                }
+                if (!directFrameUpload || tries > 150) {
                     return;
                 }
                 tries += 1;
-                window.setTimeout(waitForTicket, 200);
+                window.setTimeout(waitForTicket, tries < 25 ? 200 : 500);
             };
             waitForTicket();
         };
