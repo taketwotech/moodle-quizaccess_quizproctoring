@@ -308,22 +308,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // The upload ticket, when this attempt was issued one. Monitor and
         // Verify later send frames straight to storage. Verify live gets
         // nothing here and keeps its current path. No ticket still starts.
-        $uploadbase = '';
-        $uploadsessionid = '';
-        $uploadtoken = '';
-        $sessionmode = quizaccess_quizproctoring_session_mode($proctoringdata);
-        $directframes = in_array($sessionmode, ['monitor', 'verify_later'], true) ? 1 : 0;
-        if ($directframes && $attemptid) {
-            $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $this->quiz->id, $attemptid);
-            if (
-                $mainrow && !empty($mainrow->uploadtoken) && !empty($mainrow->uploadsessionid) &&
-                (empty($mainrow->uploadexpires) || $mainrow->uploadexpires > time())
-            ) {
-                $uploadbase = \quizaccess_quizproctoring\api::ingest_base();
-                $uploadsessionid = $mainrow->uploadsessionid;
-                $uploadtoken = $mainrow->uploadtoken;
-            }
-        }
+        [
+            $screenokinterval,
+            $uploadbase,
+            $uploadsessionid,
+            $uploadtoken,
+            $directframes,
+        ] = quizaccess_quizproctoring_frame_upload_params($this->quiz->id, (int) $attemptid);
 
         $PAGE->requires->js_call_amd(
             'quizaccess_quizproctoring/add_camera',
@@ -355,7 +346,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 (int) ($proctoringdata->warn_on_tabswitch ?? 1),
                 quizaccess_quizproctoring_session_mode($proctoringdata) === 'verify_live'
                     ? (int) ($proctoringdata->warn_on_facetrack ?? 1) : 0,
-                (int) get_config('quizaccess_quizproctoring', 'screenok_interval'),
+                (int) $screenokinterval,
                 $uploadbase,
                 $uploadsessionid,
                 $uploadtoken,

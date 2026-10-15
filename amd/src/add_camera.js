@@ -1028,16 +1028,15 @@ function($, str, ModalFactory, EyeTracking, Service) {
             }
             return response.json();
         }).then(function(ticket) {
+            // The URL is a presigned PutObject. It is signed for the host
+            // header only, so an Authorization header or a POST makes the
+            // browser preflight fail and the frame never commits.
             return window.fetch(ticket.uploadUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': blob.type,
-                    'Authorization': 'Bearer ' + uploadToken
-                },
+                method: 'PUT',
                 body: blob
             }).then(function(put) {
                 if (!put.ok) {
-                    throw new Error('post ' + put.status);
+                    throw new Error('put ' + put.status);
                 }
                 return ticket.key;
             });
@@ -4295,11 +4294,43 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 }
             });
             $('#proctorlink-preflight-video, #proctorlink-preflight-canvas').hide();
-            var args = liveStartArgs.slice();
-            args[1] = false;
-            args[2] = true;
-            args[3] = resolvedAttemptId;
-            init.apply(null, args);
+            var launch = function() {
+                if (liveProctoringParentActive) {
+                    return;
+                }
+                var args = liveStartArgs.slice();
+                args[1] = false;
+                args[2] = true;
+                args[3] = resolvedAttemptId;
+                // The quiz iframe publishes the ticket after /create-session.
+                // The preflight page did not have it yet.
+                var held = window.__proctorlinkFrameUpload;
+                if (held && held.token) {
+                    while (args.length < 25) {
+                        args.push(0);
+                    }
+                    args[25] = held.screenok || args[25] || 0;
+                    args[26] = held.base || '';
+                    args[27] = held.sessionid || '';
+                    args[28] = held.token || '';
+                    args[29] = held.direct ? 1 : 0;
+                }
+                init.apply(null, args);
+            };
+            var tries = 0;
+            var waitForTicket = function() {
+                if (liveProctoringParentActive) {
+                    return;
+                }
+                var held = window.__proctorlinkFrameUpload;
+                if ((held && held.token) || !directFrameUpload || tries >= 25) {
+                    launch();
+                    return;
+                }
+                tries += 1;
+                window.setTimeout(waitForTicket, 200);
+            };
+            waitForTicket();
         };
 
         var retargetPreflightForm = function(form) {
@@ -7333,7 +7364,14 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 // counting every alert and the countdown would disagree with
                 // what the server actually counts.
                 proctorlinkWarningCounts.tabswitch ? 1 : 0,
-                proctorlinkWarningCounts.facetrack ? 1 : 0
+                proctorlinkWarningCounts.facetrack ? 1 : 0,
+                // The attempt shell calls init() again. Without these it would
+                // forget the upload ticket and post frames to Moodle instead.
+                SCREEN_OK_INTERVAL / 1000,
+                uploadBase,
+                uploadSessionId,
+                uploadToken,
+                directFrameUpload ? 1 : 0
             ]);
         }
         // Screen sharing gates Start until the student has shared. Only mark it
@@ -7816,12 +7854,40 @@ function($, str, ModalFactory, EyeTracking, Service) {
         // Empty unless Monitor or Verify later was issued a ticket. Verify
         // live leaves the uploader switched off.
         configureFrameUpload(uploadbase, uploadsessionid, uploadtoken);
+        if (!frameUploadEnabled() && window.__proctorlinkFrameUpload &&
+                window.__proctorlinkFrameUpload.token) {
+            var heldTicket = window.__proctorlinkFrameUpload;
+            if (heldTicket.direct) {
+                directFrameUpload = true;
+            }
+            if (!uploadAttemptId && heldTicket.attemptid) {
+                uploadAttemptId = heldTicket.attemptid;
+            }
+            configureFrameUpload(heldTicket.base, heldTicket.sessionid, heldTicket.token);
+        }
         if (directFrameUpload) {
             bindUploadedFrameSeal();
         }
         // Seconds from the site setting, held in ms because every other timer
         // here is in ms. Zero means the site does not keep these stills.
         SCREEN_OK_INTERVAL = Math.max(0, Number(screenokinterval) || 0) * 1000;
+        // The attempt shell captures in the parent window. The quiz iframe is
+        // the page that was rendered with the ticket, so it hands that ticket up.
+        if (uploadToken && window.parent && window.parent !== window) {
+            try {
+                window.parent.__proctorlinkFrameUpload = {
+                    base: uploadBase,
+                    sessionid: uploadSessionId,
+                    token: uploadToken,
+                    direct: directFrameUpload ? 1 : 0,
+                    cmid: uploadCmid,
+                    attemptid: uploadAttemptId,
+                    screenok: SCREEN_OK_INTERVAL / 1000
+                };
+            } catch (e) {
+                // A cross-origin parent cannot take the ticket.
+            }
+        }
         // The server decides the auto-submit; these only keep the countdown the
         // student sees honest about which alerts are actually being counted.
         proctorlinkWarningCounts.tabswitch = Boolean(Number(warnontabswitch));

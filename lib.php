@@ -1483,6 +1483,50 @@ function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizi
 }
 
 /**
+ * Ticket the attempt page needs to upload frames as they are captured.
+ *
+ * Monitor and Verify later get one from /create-session. Verify live does not.
+ * An empty token still starts the attempt; those frames are not uploaded.
+ *
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id, or 0 before one exists
+ * @return array Screen-ok interval, ingest base, session id, token, direct-frame flag
+ */
+function quizaccess_quizproctoring_frame_upload_params(int $quizid, int $attemptid): array {
+    global $DB, $USER;
+
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
+    $directframes = in_array(
+        quizaccess_quizproctoring_session_mode($settings),
+        ['monitor', 'verify_later'],
+        true
+    ) ? 1 : 0;
+    $uploadbase = '';
+    $uploadsessionid = '';
+    $uploadtoken = '';
+    if ($directframes && $attemptid) {
+        $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
+        if (
+            $mainrow && !empty($mainrow->uploadtoken) && !empty($mainrow->uploadsessionid) &&
+            (empty($mainrow->uploadexpires) || (int) $mainrow->uploadexpires > time())
+        ) {
+            $uploadbase = \quizaccess_quizproctoring\api::ingest_base();
+            $uploadsessionid = $mainrow->uploadsessionid;
+            $uploadtoken = $mainrow->uploadtoken;
+        }
+    }
+    return [
+        (int) get_config('quizaccess_quizproctoring', 'screenok_interval'),
+        $uploadbase,
+        $uploadsessionid,
+        $uploadtoken,
+        $directframes,
+    ];
+}
+
+/**
  * Camera start on page
  *
  * @param int $cmid course module id
@@ -1510,7 +1554,10 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         if (!empty($attemptid)) {
             quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
         }
-        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', [
+        // The quiz iframe does not capture. It does hold the upload ticket,
+        // which the parent shell reads before it starts the capture loop.
+        $frameupload = quizaccess_quizproctoring_frame_upload_params((int) $quizid, (int) $attemptid);
+        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', array_merge([
             (int) $cmid,
             false,
             true,
@@ -1531,7 +1578,12 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
             '',
             null,
             0,
-        ]);
+            0,
+            0,
+            (int) $screenshareonly,
+            1,
+            0,
+        ], $frameupload));
         return;
     }
 
@@ -1615,7 +1667,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $PAGE->requires->js_call_amd('quizaccess_quizproctoring/audiorecord', 'init');
     }
     $warningemailthreshold = isset($quizaproctoring->warning_email_threshold) ? (int)$quizaproctoring->warning_email_threshold : 0;
-    $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', [
+    $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', array_merge([
         (int) $cmid,
         false,
         true,
@@ -1642,7 +1694,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         (int) ($quizaproctoring->warn_on_tabswitch ?? 1),
         quizaccess_quizproctoring_session_mode($quizaproctoring) === 'verify_live'
             ? (int) ($quizaproctoring->warn_on_facetrack ?? 1) : 0,
-    ]);
+    ], quizaccess_quizproctoring_frame_upload_params((int) $quizid, (int) $attemptid)));
     $PAGE->requires->strings_for_js([
         'tabwarning',
         'tabwarningoneleft',
