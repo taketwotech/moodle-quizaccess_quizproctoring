@@ -881,9 +881,9 @@ function($, str, ModalFactory, EyeTracking, Service) {
 
     // --- Uploading frames to ProctorLink ------------------------------------
     //
-    // Monitor and Verify later send each frame as it is taken: presign, the
-    // bytes straight to storage, then commit. None of those bytes is posted
-    // back to Moodle. Verify live never sets this up and keeps its own path.
+    // Verify later sends each frame as it is taken: presign, the bytes
+    // straight to storage, then commit. None of those bytes is posted back
+    // to Moodle. Monitor stores its frames here. Verify live keeps its own path.
     //
     // A drip rather than one batch at submit. A candidate who closes the
     // laptop at the end cannot take the whole attempt with them, the submit

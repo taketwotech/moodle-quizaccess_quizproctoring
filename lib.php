@@ -1485,7 +1485,8 @@ function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizi
 /**
  * Ticket the attempt page needs to upload frames as they are captured.
  *
- * Monitor and Verify later get one from /create-session. Verify live does not.
+ * Verify later gets one from /create-session and sends each frame to S3.
+ * Monitor keeps frames in Moodle. Verify live does not upload this way.
  * An empty token still starts the attempt; those frames are not uploaded.
  *
  * @param int $quizid Quiz id
@@ -1498,11 +1499,7 @@ function quizaccess_quizproctoring_frame_upload_params(int $quizid, int $attempt
     $settings = quizaccess_quizproctoring_effective_settings(
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
     );
-    $directframes = in_array(
-        quizaccess_quizproctoring_session_mode($settings),
-        ['monitor', 'verify_later'],
-        true
-    ) ? 1 : 0;
+    $directframes = quizaccess_quizproctoring_session_mode($settings) === 'verify_later' ? 1 : 0;
     $uploadbase = '';
     $uploadsessionid = '';
     $uploadtoken = '';
@@ -2837,8 +2834,9 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $fields->proctoringreason = clean_param($decision['reason'] ?? '', PARAM_ALPHANUMEXT);
     $fields->sessionmode = quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null);
     $fields->sessioncredits = array_key_exists('credits', $decision) ? (int) $decision['credits'] : null;
-    // The upload ticket, when ProctorLink issued one. Monitor and Verify later
-    // get one. Verify live does not. Missing fields leave the attempt running.
+    // The upload ticket, when ProctorLink issued one. Verify later uses it to
+    // send frames to S3. Monitor and Verify live do not. Missing fields leave
+    // the attempt running.
     $fields->uploadsessionid = clean_param($decision['uploadSessionId'] ?? '', PARAM_ALPHANUMEXT);
     $fields->uploadtoken = isset($decision['uploadToken']) && is_string($decision['uploadToken'])
         ? $decision['uploadToken'] : null;

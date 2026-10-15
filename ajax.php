@@ -177,7 +177,7 @@ if ($mainentry && !empty($mainentry->isautosubmit)) {
 }
 // A count, or a heartbeat, with no image. The seal at submit reads the number
 // the browser uploaded. An image on this request would put the frame on the
-// Moodle server, which Monitor and Verify later no longer do.
+// Moodle server, which Verify later no longer does.
 if ($framesync) {
     throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
 }
@@ -306,13 +306,27 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
 
     // Validate image. A paused session is stored, not analysed, and never
     // shown to the student as a warning or as a clean result.
-    // Monitor and Verify later do not keep the webcam frame here. The browser
-    // uploads it straight to storage when it has a ticket, and a missing
-    // ticket costs that frame. The identity photo is still stored. Verify
+    // Verify later sends the webcam frame to S3. A copy that still arrives
+    // here is not stored. Monitor keeps every frame on this site and does
+    // not send it for analysis. The identity photo is still stored. Verify
     // live falls through and keeps the live check.
     $analyse = quizaccess_quizproctoring_should_analyse_attempt($attemptid);
     $mode = quizaccess_quizproctoring_session_mode($proctoringdata);
-    if (!$mainimage && in_array($mode, ['monitor', 'verify_later'], true)) {
+    if (!$mainimage && $mode === 'verify_later') {
+        throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);
+    }
+    if (!$mainimage && $mode === 'monitor') {
+        if ($img !== '') {
+            quizproctoring_ajax_storeimage(
+                $img,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                false,
+                '',
+                ''
+            );
+        }
         throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);
     }
     if ($analyse && ($mode === 'monitor' || $mode === 'verify_later')) {
