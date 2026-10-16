@@ -83,6 +83,7 @@ class api extends \external_api {
             'splitscreen' => new \external_value(PARAM_BOOL, 'Split-screen capture', VALUE_DEFAULT, false),
             'devicesync' => new \external_value(PARAM_BOOL, 'Device description only', VALUE_DEFAULT, false),
             'framesync' => new \external_value(PARAM_BOOL, 'Uploaded-frame count only', VALUE_DEFAULT, false),
+            'frameseq' => new \external_value(PARAM_INT, 'Verify later frame number', VALUE_DEFAULT, 0),
         ]);
     }
 
@@ -101,6 +102,7 @@ class api extends \external_api {
      * @param bool $splitscreen Split-screen capture
      * @param bool $devicesync Device description only
      * @param bool $framesync Uploaded-frame count only, with no image
+     * @param int $frameseq Verify later frame number, matching the upload
      * @return array
      */
     public static function store_image(
@@ -115,7 +117,8 @@ class api extends \external_api {
         $uploadedframes = -1,
         $splitscreen = false,
         $devicesync = false,
-        $framesync = false
+        $framesync = false,
+        $frameseq = 0
     ): array {
         $params = self::validate_parameters(self::store_image_parameters(), [
             'cmid' => $cmid,
@@ -130,6 +133,7 @@ class api extends \external_api {
             'splitscreen' => $splitscreen,
             'devicesync' => $devicesync,
             'framesync' => $framesync,
+            'frameseq' => $frameseq,
         ]);
         self::load_service('ajax.php');
         $cm = get_coursemodule_from_id('quiz', $params['cmid'], 0, false, MUST_EXIST);
@@ -146,7 +150,8 @@ class api extends \external_api {
             $params['uploadedframes'],
             $params['splitscreen'],
             $params['devicesync'],
-            $params['framesync']
+            $params['framesync'],
+            $params['frameseq']
         );
     }
 

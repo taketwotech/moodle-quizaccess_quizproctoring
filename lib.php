@@ -1977,8 +1977,19 @@ function quizproctoring_storeimage(
             }
         }
     }
-    // We are all good, store the image.
-    if ($data) {
+    // We are all good, store the image. A Verify later frame keeps its upload
+    // sequence in the name, so a later verdict can find this exact picture.
+    if (
+        $data &&
+        $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING &&
+        ctype_digit((string) $response) &&
+        (int) $response > 0
+    ) {
+        $imagename = 'p' . (int) $attemptid . '_' . (int) $response . '.jpg';
+        if (strlen($imagename) >= QUIZACCESS_QUIZPROCTORING_IMAGE_NAME_MAX) {
+            $imagename = $USER->id . "_" . $attemptid . "_" . $quizid . "_" . time() . '_image.jpg';
+        }
+    } else if ($data) {
         $imagename = $USER->id . "_" . $attemptid . "_" . $quizid . "_" . time() . '_image.jpg';
     } else {
         $imagename = '';
@@ -4175,8 +4186,7 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
             continue;
         }
         $written += quizaccess_quizproctoring_store_remote_findings($row, $attempt);
-        $frames = $attempt['flaggedFrames'] ?? [];
-        $images += quizaccess_quizproctoring_store_remote_images($row, is_array($frames) ? $frames : []);
+        $images += quizaccess_quizproctoring_store_remote_images($row, $attempt);
     }
 
     $moved = false;
@@ -4361,68 +4371,155 @@ function quizaccess_quizproctoring_fetch_remote_image($url) {
 }
 
 /**
- * Copy an attempt's flagged frames into Moodle image storage.
+ * Sequence number stored on a Verify later frame captured on this site.
  *
- * The feed only attaches a URL to a frame worth looking at, and that URL
- * expires, so the bytes are taken during the pull. A later pull replaces
- * that generation. A frame whose download fails keeps the copy already
- * stored for it, rather than leaving a hole until the link has died.
+ * The upload and the local copy share it, which is how a verdict finds the
+ * picture it belongs to. Frames stored before that number was kept return 0.
+ *
+ * @param stdClass $row Image row
+ * @param int $attemptid Attempt id
+ * @return int
+ */
+function quizaccess_quizproctoring_local_frame_seq($row, $attemptid) {
+    $name = (string) ($row->userimg ?? '');
+    $prefix = 'p' . (int) $attemptid . '_';
+    if (strpos($name, $prefix) === 0 && substr($name, -4) === '.jpg') {
+        $seq = (int) substr($name, strlen($prefix), -4);
+        if ($seq > 0) {
+            return $seq;
+        }
+    }
+    if (ctype_digit((string) ($row->response ?? ''))) {
+        return (int) $row->response;
+    }
+    return 0;
+}
+
+/**
+ * Apply one validated attempt to the frames already stored here.
+ *
+ * A checked frame that was not flagged becomes a clean image. A flagged
+ * frame keeps the picture taken at capture and wears the warning. A frame
+ * with no local copy is downloaded, because the signed link is the only
+ * copy we have. Nothing is changed when the attempt was not actually checked.
  *
  * @param stdClass $attempt Row from quiz_attempts
- * @param array $frames flaggedFrames from one feed row
- * @return int Images newly stored
+ * @param array $payload One entry from the feed
+ * @return int Flagged pictures newly stored
  */
-function quizaccess_quizproctoring_store_remote_images($attempt, array $frames) {
+function quizaccess_quizproctoring_store_remote_images($attempt, array $payload) {
     global $DB;
 
-    $existing = $DB->get_records_select(
-        'quizaccess_quizproctoring_da',
-        'attemptid = :attemptid AND deleted = 0 AND ' . $DB->sql_compare_text('response') . ' = :remote',
-        [
-            'attemptid' => (int) $attempt->id,
-            'remote' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
-        ]
-    );
-    $byname = [];
-    foreach ($existing as $row) {
-        $byname[$row->userimg] = $row;
+    $checked = (int) ($payload['framesChecked'] ?? 0);
+    if ($checked <= 0 && isset($payload['verdict']['framesChecked'])) {
+        $checked = (int) $payload['verdict']['framesChecked'];
+    }
+    $frames = $payload['flaggedFrames'] ?? [];
+    if (!is_array($frames)) {
+        $frames = [];
     }
 
-    $kept = [];
-    $saved = 0;
+    $rows = $DB->get_records('quizaccess_quizproctoring_da', [
+        'attemptid' => (int) $attempt->id,
+        'deleted' => 0,
+    ]);
+    $bylocal = [];
+    $byremote = [];
+    foreach ($rows as $row) {
+        $seq = quizaccess_quizproctoring_local_frame_seq($row, (int) $attempt->id);
+        if ($seq > 0 && strpos((string) $row->userimg, 'p') === 0) {
+            $bylocal[$seq] = $row;
+        } else if ((string) $row->response === QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE) {
+            $byremote[$row->userimg] = $row;
+        }
+    }
+
+    $flagged = [];
     foreach ($frames as $index => $frame) {
         if (!is_array($frame)) {
             continue;
         }
-        $url = $frame['url'] ?? '';
         $result = is_array($frame['result'] ?? null) ? $frame['result'] : [];
         $status = quizaccess_quizproctoring_remote_image_status($result);
-        if ($status === '' || !is_string($url) || $url === '') {
+        if ($status === '') {
             continue;
         }
-
         $seq = isset($frame['seq']) ? (int) $frame['seq'] : (int) $index;
+        if ($seq <= 0) {
+            continue;
+        }
+        $flagged[$seq] = $frame;
+        $flagged[$seq]['status'] = $status;
+    }
+
+    $saved = 0;
+    $keptremote = [];
+    if ($checked > 0) {
+        foreach ($bylocal as $seq => $row) {
+            if (isset($flagged[$seq])) {
+                $DB->update_record('quizaccess_quizproctoring_da', (object) [
+                    'id' => $row->id,
+                    'status' => $flagged[$seq]['status'],
+                    'response' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
+                    'timemodified' => time(),
+                ]);
+                unset($flagged[$seq]);
+                $saved++;
+                continue;
+            }
+            if ($row->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING ||
+                (string) $row->response === QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE) {
+                $DB->set_field('quizaccess_quizproctoring_da', 'status', '', ['id' => $row->id]);
+                $DB->set_field(
+                    'quizaccess_quizproctoring_da',
+                    'response',
+                    (string) $seq,
+                    ['id' => $row->id]
+                );
+                $DB->set_field('quizaccess_quizproctoring_da', 'timemodified', time(), ['id' => $row->id]);
+            }
+        }
+        if (!$flagged) {
+            foreach ($rows as $row) {
+                if ($row->status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
+                    continue;
+                }
+                if (isset($bylocal[quizaccess_quizproctoring_local_frame_seq($row, (int) $attempt->id)])) {
+                    continue;
+                }
+                $DB->set_field('quizaccess_quizproctoring_da', 'status', '', ['id' => $row->id]);
+                $DB->set_field('quizaccess_quizproctoring_da', 'timemodified', time(), ['id' => $row->id]);
+            }
+        }
+    }
+
+    foreach ($flagged as $seq => $frame) {
+        $url = $frame['url'] ?? '';
         $name = 'r' . (int) $attempt->id . '_' . $seq . '.jpg';
         if (strlen($name) >= QUIZACCESS_QUIZPROCTORING_IMAGE_NAME_MAX) {
             $name = 'r' . $seq . '.jpg';
         }
-
-        $bytes = quizaccess_quizproctoring_fetch_remote_image($url);
-        if ($bytes === null) {
-            if (isset($byname[$name])) {
-                $kept[$name] = true;
+        if (!is_string($url) || $url === '') {
+            if (isset($byremote[$name])) {
+                $keptremote[$name] = true;
             }
             continue;
         }
 
+        $bytes = quizaccess_quizproctoring_fetch_remote_image($url);
+        if ($bytes === null) {
+            if (isset($byremote[$name])) {
+                $keptremote[$name] = true;
+            }
+            continue;
+        }
         $stored = quizproctoring_compress_image($bytes, 17500);
         if ($stored === false) {
             $stored = $bytes;
         }
-
-        if (isset($byname[$name])) {
-            quizaccess_quizproctoring_delete_record_files($byname[$name]);
-            $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['id' => $byname[$name]->id]);
+        if (isset($byremote[$name])) {
+            quizaccess_quizproctoring_delete_record_files($byremote[$name]);
+            $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['id' => $byremote[$name]->id]);
         }
 
         $time = (int) ($frame['ts'] ?? 0);
@@ -4439,18 +4536,18 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $frames) 
             'timemodified' => time(),
             'attemptid' => (int) $attempt->id,
             'deleted' => 0,
-            'status' => $status,
+            'status' => $frame['status'],
             'isautosubmit' => 0,
             'response' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
         ];
         $record->id = $DB->insert_record('quizaccess_quizproctoring_da', $record);
         quizaccess_quizproctoring_store_image_file($record, 'quizaccess_quizproctoring_da', $stored);
-        $kept[$name] = true;
+        $keptremote[$name] = true;
         $saved++;
     }
 
-    foreach ($byname as $name => $row) {
-        if (isset($kept[$name])) {
+    foreach ($byremote as $name => $row) {
+        if (isset($keptremote[$name]) || strpos((string) $name, 'p') === 0) {
             continue;
         }
         quizaccess_quizproctoring_delete_record_files($row);

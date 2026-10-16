@@ -41,6 +41,7 @@ require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
  * @param bool $splitscreen Split-screen capture
  * @param bool $devicesync Device description only
  * @param bool $framesync Uploaded-frame count only, with no image
+ * @param int $frameseq Verify later frame number, matching the upload
  * @return array
  */
 function quizaccess_quizproctoring_service_store_image(
@@ -55,7 +56,8 @@ function quizaccess_quizproctoring_service_store_image(
     $uploadedframes,
     $splitscreen,
     $devicesync,
-    $framesync = false
+    $framesync = false,
+    $frameseq = 0
 ) {
     global $SESSION, $USER, $DB, $PAGE;
 
@@ -328,7 +330,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                 $cm->instance,
                 false,
                 QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
-                ''
+                (int) $frameseq > 0 ? (string) (int) $frameseq : ''
             );
         }
         throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);

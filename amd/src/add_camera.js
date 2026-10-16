@@ -1010,11 +1010,11 @@ function($, str, ModalFactory, EyeTracking, Service) {
      * that cannot be queued is one frame, and the attempt carries on.
      *
      * @param {string} dataurl The frame, as captured
-     * @return {void}
+     * @return {number} Sequence number sent to ProctorLink, or 0 when not queued
      */
     function queueFrameForUpload(dataurl) {
         if (!frameUploadEnabled() || !dataurl) {
-            return;
+            return 0;
         }
         if (uploadQueue.length >= UPLOAD_MAX_QUEUE) {
             uploadQueue.shift();
@@ -1027,6 +1027,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
             dataurl: dataurl
         });
         drainUploadQueue();
+        return uploadSeq;
     }
 
     /**
@@ -1297,7 +1298,10 @@ function($, str, ModalFactory, EyeTracking, Service) {
         }
         markProctorImageCaptured();
         if (directFrameUpload) {
-            queueFrameForUpload(requestData.imgBase64);
+            var frameseq = queueFrameForUpload(requestData.imgBase64);
+            if (frameseq) {
+                requestData.frameseq = frameseq;
+            }
             reportUploadedFrames(false);
         }
         postProctoringImageRequest(requestData);
