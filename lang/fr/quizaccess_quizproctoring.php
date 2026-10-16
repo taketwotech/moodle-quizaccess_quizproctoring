@@ -380,6 +380,7 @@ $string['scoreline_tabswitch'] = 'A quitté le quiz {$a->times} fois';
 $string['scoreline_tabswitch_duration'] = 'A quitté le quiz {$a->times} fois, {$a->duration} au total';
 $string['scorenofindings'] = 'Rien trouvé';
 $string['scorenotyet'] = 'Pas encore noté';
+$string['screenok'] = 'Sur la page de la tentative';
 $string['screenok_label'] = 'Sur la page de la tentative';
 $string['screenokinterval'] = 'Conserver une capture d\'écran toutes les';
 $string['screenokinterval_help'] = 'Tant que le candidat est sur la page de la tentative, une image de l\'écran partagé est conservée à cet intervalle. Elles apparaissent dans le rapport comme des captures normales et montrent à la personne qui révise que le quiz est resté à l\'écran. S\'applique seulement lorsque le partage d\'écran est activé.';

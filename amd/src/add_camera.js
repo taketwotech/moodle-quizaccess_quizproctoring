@@ -1791,6 +1791,12 @@ function($, str, ModalFactory, EyeTracking, Service) {
     var leavingAttemptShell = false;
     var quizIframeLoadingHideTimer = null;
     var quizIframeLoadingShowTimer = null;
+    // How many times the start overlay has been extended. /create-session can
+    // hold the attempt page for longer than the first wait. Deleting the frame
+    // at that point aborts the response, so the student is put back on the
+    // photo dialog and the quiz never appears.
+    var quizStartLoadWaits = 0;
+    var preflightShellWatch = null;
     /** @type {object|null} */
     var attemptMediaResume = null;
     /** @type {Function|null} */
@@ -3307,6 +3313,12 @@ function($, str, ModalFactory, EyeTracking, Service) {
         if (iframe) {
             return iframe;
         }
+        // The previous frame is gone, so a watcher bound to it cannot see this one.
+        quizIframeWatchStarted = false;
+        if (quizIframeWatchTimer) {
+            clearInterval(quizIframeWatchTimer);
+            quizIframeWatchTimer = null;
+        }
         iframe = document.createElement('iframe');
         iframe.name = QUIZ_ATTEMPT_IFRAME_NAME;
         iframe.id = QUIZ_ATTEMPT_IFRAME_NAME;
@@ -3566,24 +3578,82 @@ function($, str, ModalFactory, EyeTracking, Service) {
      *
      * @return {void}
      */
-    function recoverFromStuckQuizLoading() {
-        hideQuizIframeLoading();
-        var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+    /**
+     * Path of the quiz frame, or empty when it cannot be read.
+     *
+     * @param {HTMLIFrameElement} iframe
+     * @return {string}
+     */
+    function quizIframePath(iframe) {
+        try {
+            return (iframe && iframe.contentWindow && iframe.contentWindow.location.pathname) || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    /**
+     * True while Start attempt's response has not arrived yet.
+     *
+     * about:blank is the frame before the POST is answered. startattempt.php
+     * is the POST itself. A finished copy of that form means the server showed
+     * the dialog again, which is not still loading.
+     *
+     * @param {HTMLIFrameElement} iframe
+     * @return {boolean}
+     */
+    function quizIframeStartPending(iframe) {
         if (!iframe) {
-            stopLiveProctoringMedia();
-            leavingAttemptShell = false;
-            return;
+            return false;
+        }
+        var href = '';
+        try {
+            href = iframe.contentWindow.location.href || '';
+        } catch (e) {
+            return true;
+        }
+        if (!href || href === 'about:blank') {
+            return true;
+        }
+        var path = quizIframePath(iframe);
+        if (!isTransientQuizPath(path)) {
+            return false;
         }
         try {
-            var path = iframe.contentWindow.location.pathname || '';
-            if (!/\/mod\/quiz\/attempt\.php$/i.test(path)) {
-                stopLiveProctoringMedia();
-                leavingAttemptShell = false;
+            var doc = iframe.contentDocument;
+            if (doc && doc.readyState === 'complete' && doc.getElementById('id_submitbutton')) {
+                return false;
             }
         } catch (e) {
-            stopLiveProctoringMedia();
-            leavingAttemptShell = false;
+            return true;
         }
+        return true;
+    }
+
+    /**
+     * Loading overlay stayed up but the quiz frame is not an attempt page yet.
+     *
+     * Do not remove the frame here. The attempt page is one slow response, and
+     * removing the frame cancels it. The student then sees the photo dialog
+     * again, and a second click has nothing left watching for the quiz.
+     *
+     * @return {void}
+     */
+    function recoverFromStuckQuizLoading() {
+        var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        if (iframe && (isQuizIframeAttemptReady(iframe) ||
+                /\/mod\/quiz\/attempt\.php$/i.test(quizIframePath(iframe)))) {
+            quizStartLoadWaits = 0;
+            activateAttemptShell();
+            return;
+        }
+        if (quizIframeStartPending(iframe) && quizStartLoadWaits < 2) {
+            quizStartLoadWaits += 1;
+            showQuizIframeLoading(true);
+            return;
+        }
+        quizStartLoadWaits = 0;
+        hideQuizIframeLoading();
     }
 
     /**
@@ -4103,9 +4173,19 @@ function($, str, ModalFactory, EyeTracking, Service) {
                     return;
                 }
                 if (href === lastHref) {
-                    if (document.body.classList.contains('proctorlink-shell-preparing') &&
-                            isQuizIframeAttemptReady(iframe)) {
+                    var overlay = document.getElementById('proctorlink-quiz-loading');
+                    var waiting = overlay && overlay.classList.contains('is-visible');
+                    var preparing = document.body.classList.contains('proctorlink-shell-preparing');
+                    var shellUp = document.body.classList.contains('proctorlink-attempt-shell');
+                    if ((waiting || preparing || !shellUp) && isQuizIframeAttemptReady(iframe)) {
+                        quizStartLoadWaits = 0;
                         activateAttemptShell();
+                        hideQuizIframeLoading();
+                        return;
+                    }
+                    if (waiting && isTransientQuizPath(loc.pathname || '') &&
+                            !quizIframeStartPending(iframe)) {
+                        quizStartLoadWaits = 0;
                         hideQuizIframeLoading();
                     }
                     return;
@@ -4113,6 +4193,13 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 lastHref = href;
                 var path = loc.pathname || '';
                 if (isTransientQuizPath(path)) {
+                    // The server sent the photo dialog again. Waiting out the
+                    // overlay only hides that, because this frame is off-screen.
+                    if (!quizIframeStartPending(iframe)) {
+                        quizStartLoadWaits = 0;
+                        hideQuizIframeLoading();
+                        return;
+                    }
                     showQuizIframeLoading(true);
                     return;
                 }
@@ -4395,7 +4482,17 @@ function($, str, ModalFactory, EyeTracking, Service) {
         };
 
         $(document).off('click.proctorlinkShell submit.proctorlinkShell');
-        $(document).on('click.proctorlinkShell', '#id_submitbutton', function() {
+        $(document).on('click.proctorlinkShell', '#id_submitbutton', function(e) {
+            // Sharing is required and has not happened. Posting now loads the
+            // quiz behind a prompt the student has not answered, or the prompt
+            // appears only after the load is given up.
+            if (screenShareRequired && !screenShareGranted) {
+                e.preventDefault();
+                e.stopPropagation();
+                showScreenShareGate();
+                syncStartButtonForScreenShare();
+                return;
+            }
             retargetPreflightForm(this.form || $(this).closest('form')[0]);
             if (ASK_AUDIO && localMediaStream && !mediaStreamHasLiveAudio(localMediaStream) &&
                     !mediaStreamHasAudioTrack(localMediaStream) && !isIosPhone()) {
@@ -4406,6 +4503,11 @@ function($, str, ModalFactory, EyeTracking, Service) {
                     return null;
                 });
             }
+            var frame = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+            if (frame && !quizIframeWatchStarted && preflightShellWatch) {
+                watchQuizAttemptIframe(frame, preflightShellWatch);
+            }
+            quizStartLoadWaits = 0;
             showQuizIframeLoading();
         });
 
@@ -4416,13 +4518,21 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 return;
             }
             if ($(this).find('#id_submitbutton').length) {
+                if (screenShareRequired && !screenShareGranted) {
+                    e.preventDefault();
+                    showScreenShareGate();
+                    syncStartButtonForScreenShare();
+                    return;
+                }
                 retargetPreflightForm(this);
+                quizStartLoadWaits = 0;
                 showQuizIframeLoading();
             }
         });
 
-        watchQuizAttemptIframe(iframe, {
+        preflightShellWatch = {
             onAttempt: function(loc) {
+                quizStartLoadWaits = 0;
                 activateAttemptShell();
                 iframe.dataset.proctorlinkSrcSet = '1';
                 syncParentUrlFromIframeLocation(loc);
@@ -4436,7 +4546,8 @@ function($, str, ModalFactory, EyeTracking, Service) {
             onLeave: function(href) {
                 leaveAttemptShellTo(href);
             }
-        });
+        };
+        watchQuizAttemptIframe(iframe, preflightShellWatch);
     }
 
     /**

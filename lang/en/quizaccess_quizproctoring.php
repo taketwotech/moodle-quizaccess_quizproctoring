@@ -389,6 +389,7 @@ $string['scoreline_tabswitch'] = 'Left the quiz {$a->times} time(s)';
 $string['scoreline_tabswitch_duration'] = 'Left the quiz {$a->times} time(s), {$a->duration} in total';
 $string['scorenofindings'] = 'Nothing found';
 $string['scorenotyet'] = 'Not scored yet';
+$string['screenok'] = 'On the attempt page';
 $string['screenok_label'] = 'On the attempt page';
 $string['screenokinterval'] = 'Keep a screen capture every';
 $string['screenokinterval_help'] = 'While the candidate is on the attempt page, keep a still of

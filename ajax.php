@@ -112,6 +112,16 @@ $domainblockedresponse = function () use ($mainimage, $attemptid, $img, $cmid) {
     ]);
 };
 
+// v5.3.3 ran as AJAX_SCRIPT, so a face warning came back as JSON and the
+// picture button showed that text. Throwing here makes the webservice reject
+// the call, and the button then shows the network message for every failure.
+$identityalert = function (string $stringid): void {
+    throw new \quizaccess_quizproctoring\ajax_result([
+        'errorcode' => $stringid,
+        'error' => get_string($stringid, 'quizaccess_quizproctoring', ''),
+    ]);
+};
+
 if (!$cm = get_coursemodule_from_id('quiz', $cmid)) {
     throw new moodle_exception('invalidcoursemodule');
 }
@@ -386,7 +396,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             $domainblockedresponse();
         }
         if ($response == 'Unauthorized') {
-            throw new moodle_exception('tokenerror', 'quizaccess_quizproctoring');
+            $identityalert('tokenerror');
         } else {
             if ($proctoringdata->enableeyecheck == 1) {
                 $validate = \quizaccess_quizproctoring\api::validate($response, $data, $tdata, true);
@@ -407,7 +417,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             $domainblockedresponse();
         }
         if ($response == 'Unauthorized') {
-            throw new moodle_exception('tokenerror', 'quizaccess_quizproctoring');
+            $identityalert('tokenerror');
         } else {
             $validate = \quizaccess_quizproctoring\api::validate($response, $data1, '', true);
             if ($validate == '' && $proctoringdata->enableprofilematch == 1) {
@@ -433,7 +443,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                         $profileresp == QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED ||
                         $profileresp == QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED
                     ) {
-                        throw new moodle_exception('notmatchedprofile', 'quizaccess_quizproctoring');
+                        $identityalert('notmatchedprofile');
                     }
                 } else {
                     if (!$mainimage && !empty($attemptid)) {
@@ -442,7 +452,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                             throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
                         }
                     }
-                    throw new moodle_exception('profilemandatory', 'quizaccess_quizproctoring');
+                    $identityalert('profilemandatory');
                 }
             }
         }
@@ -477,12 +487,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     $response
                 );
             } else {
-                throw new moodle_exception(
-                    QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                    'quizaccess_quizproctoring',
-                    '',
-                    ''
-                );
+                $identityalert(QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED);
             }
             break;
         case QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED:
@@ -497,12 +502,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     $response
                 );
             } else {
-                throw new moodle_exception(
-                    QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                    'quizaccess_quizproctoring',
-                    '',
-                    ''
-                );
+                $identityalert(QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED);
             }
             break;
         case QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED:
@@ -517,12 +517,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     $response
                 );
             } else {
-                throw new moodle_exception(
-                    QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                    'quizaccess_quizproctoring',
-                    '',
-                    ''
-                );
+                $identityalert(QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED);
             }
             break;
         case QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED:
@@ -537,12 +532,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     $response
                 );
             } else {
-                throw new moodle_exception(
-                    QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED,
-                    'quizaccess_quizproctoring',
-                    '',
-                    ''
-                );
+                $identityalert(QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED);
             }
             break;
         case QUIZACCESS_QUIZPROCTORING_NOTPROCTORED:
@@ -582,12 +572,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
                     $response
                 );
             } else {
-                throw new moodle_exception(
-                    QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-                    'quizaccess_quizproctoring',
-                    '',
-                    ''
-                );
+                $identityalert(QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED);
             }
             break;
         default:

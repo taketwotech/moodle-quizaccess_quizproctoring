@@ -380,6 +380,7 @@ $string['scoreline_tabswitch'] = 'Testten {$a->times} kez ayrıldı';
 $string['scoreline_tabswitch_duration'] = 'Testten {$a->times} kez ayrıldı, toplam {$a->duration}';
 $string['scorenofindings'] = 'Bir şey bulunamadı';
 $string['scorenotyet'] = 'Henüz puanlanmadı';
+$string['screenok'] = 'Deneme sayfasında';
 $string['screenok_label'] = 'Deneme sayfasında';
 $string['screenokinterval'] = 'Ekran yakalamasını şu sıklıkta tut';
 $string['screenokinterval_help'] = 'Aday deneme sayfasındayken paylaşılan ekranın bir karesi bu aralıkla saklanır. Bunlar raporda normal yakalama olarak görünür ve inceleyene testin ekranda kaldığını gösterir. Yalnızca ekran paylaşımı açıkken geçerlidir.';

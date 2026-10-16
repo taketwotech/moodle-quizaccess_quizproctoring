@@ -380,6 +380,7 @@ $string['scoreline_tabswitch'] = 'Abandonó el cuestionario {$a->times} vez/vece
 $string['scoreline_tabswitch_duration'] = 'Abandonó el cuestionario {$a->times} vez/veces, {$a->duration} en total';
 $string['scorenofindings'] = 'No se encontró nada';
 $string['scorenotyet'] = 'Aún sin puntuar';
+$string['screenok'] = 'En la página del intento';
 $string['screenok_label'] = 'En la página del intento';
 $string['screenokinterval'] = 'Conservar una captura de pantalla cada';
 $string['screenokinterval_help'] = 'Mientras el candidato está en la página del intento, se conserva una imagen de la pantalla compartida con este intervalo. Aparecen en el informe como capturas normales y muestran a quien revisa que el cuestionario permaneció en pantalla. Solo se aplica cuando el uso compartido de pantalla está activado.';
