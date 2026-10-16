@@ -1485,8 +1485,9 @@ function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizi
 /**
  * Ticket the attempt page needs to upload frames as they are captured.
  *
- * Verify later gets one from /create-session and sends each frame to S3.
- * Monitor keeps frames in Moodle. Verify live does not upload this way.
+ * Verify later gets one from /create-session, sends each frame to S3, and
+ * keeps a copy in Moodle. Monitor keeps frames in Moodle only. Verify live
+ * does not upload this way.
  * An empty token still starts the attempt; those frames are not uploaded.
  *
  * @param int $quizid Quiz id
@@ -2842,8 +2843,8 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $fields->sessionmode = quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null);
     $fields->sessioncredits = array_key_exists('credits', $decision) ? (int) $decision['credits'] : null;
     // The upload ticket, when ProctorLink issued one. Verify later uses it to
-    // send frames to S3. Monitor and Verify live do not. Missing fields leave
-    // the attempt running.
+    // send frames to S3 and also stores a copy here. Monitor and Verify live
+    // do not upload. Missing fields leave the attempt running.
     $fields->uploadsessionid = clean_param($decision['uploadSessionId'] ?? '', PARAM_ALPHANUMEXT);
     $fields->uploadtoken = isset($decision['uploadToken']) && is_string($decision['uploadToken'])
         ? $decision['uploadToken'] : null;
@@ -3496,6 +3497,14 @@ define('QUIZACCESS_QUIZPROCTORING_SCORE_KIND_CAP', 3);
 define('QUIZACCESS_QUIZPROCTORING_FINDING_GAP', 90);
 
 /**
+ * Marks an interval row copied from a validated ProctorLink frame.
+ *
+ * The score already has a remote finding for that frame. Building a second
+ * finding from the stored picture would count it twice.
+ */
+define('QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE', 'proctorlink');
+
+/**
  * Turn an attempt's stored image rows into findings.
  *
  * Runs of the same status collapse into one finding carrying its start, its
@@ -3515,8 +3524,13 @@ function quizaccess_quizproctoring_build_findings($attempt) {
     $kinds = quizaccess_quizproctoring_finding_kinds();
     $rows = $DB->get_records_select(
         'quizaccess_quizproctoring_da',
-        'attemptid = :attemptid AND deleted = 0 AND status IS NOT NULL AND status <> :empty',
-        ['attemptid' => $attempt->id, 'empty' => ''],
+        'attemptid = :attemptid AND deleted = 0 AND status IS NOT NULL AND status <> :empty' .
+            ' AND (response IS NULL OR ' . $DB->sql_compare_text('response') . ' <> :remote)',
+        [
+            'attemptid' => $attempt->id,
+            'empty' => '',
+            'remote' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
+        ],
         'timecreated ASC',
         'id, userid, quizid, attemptid, status, timecreated, userimg'
     );
@@ -4144,10 +4158,11 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
         // Unreachable, unauthorised or nothing useful. The cursor stays where
         // it was, so the next run asks for the same window rather than
         // skipping attempts we never saw.
-        return ['pulled' => 0, 'findings' => 0, 'moved' => false];
+        return ['pulled' => 0, 'findings' => 0, 'images' => 0, 'moved' => false];
     }
 
     $written = 0;
+    $images = 0;
     foreach ($feed['attempts'] as $attempt) {
         $attemptid = (int) ($attempt['attemptid'] ?? 0);
         if ($attemptid <= 0) {
@@ -4160,6 +4175,8 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
             continue;
         }
         $written += quizaccess_quizproctoring_store_remote_findings($row, $attempt);
+        $frames = $attempt['flaggedFrames'] ?? [];
+        $images += quizaccess_quizproctoring_store_remote_images($row, is_array($frames) ? $frames : []);
     }
 
     $moved = false;
@@ -4168,7 +4185,12 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
         $moved = true;
     }
 
-    return ['pulled' => count($feed['attempts']), 'findings' => $written, 'moved' => $moved];
+    return [
+        'pulled' => count($feed['attempts']),
+        'findings' => $written,
+        'images' => $images,
+        'moved' => $moved,
+    ];
 }
 
 /**
@@ -4236,9 +4258,9 @@ function quizaccess_quizproctoring_store_remote_findings($attempt, array $payloa
                 'occurrences' => 1,
                 'timestart' => $time,
                 'timeend' => $time,
-                // The link is short lived by design. Stored so a reviewer
-                // opening the report in the next few minutes sees the
-                // evidence, and refetched from the feed when it has expired.
+                // The signed link dies quickly. The picture itself is copied
+                // into Moodle by store_remote_images(); this only remembers
+                // which frame the finding came from.
                 'detail' => json_encode([
                     'seq' => (int) ($frame['seq'] ?? 0),
                     'url' => $frame['url'] ?? null,
@@ -4270,4 +4292,170 @@ function quizaccess_quizproctoring_store_remote_findings($attempt, array $payloa
     );
 
     return count($findings);
+}
+
+/**
+ * Status a flagged frame should wear in the images report.
+ *
+ * One picture, so the most serious result wins when a frame carries more
+ * than one. The keys are the same three the findings use.
+ *
+ * @param array $result Frame result object
+ * @return string Stored status, or empty when nothing on the frame maps
+ */
+function quizaccess_quizproctoring_remote_image_status(array $result) {
+    if (!empty($result['impersonation'])) {
+        return QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED;
+    }
+    if (!empty($result['multiFace'])) {
+        return QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED;
+    }
+    if (!empty($result['noFace'])) {
+        return QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED;
+    }
+    return '';
+}
+
+/**
+ * Download one flagged frame while its signed link is still valid.
+ *
+ * Clean frames never arrive with a link, and a link that is not https is
+ * ignored. The body has to be an image; anything else is dropped.
+ *
+ * @param string $url Signed URL from the feed
+ * @return string|null Image bytes, or null when the download did not land
+ */
+function quizaccess_quizproctoring_fetch_remote_image($url) {
+    if (!is_string($url) || stripos($url, 'https://') !== 0) {
+        return null;
+    }
+
+    try {
+        $curl = new \curl();
+        $curl->setopt([
+            'CURLOPT_TIMEOUT' => 10,
+            'CURLOPT_CONNECTTIMEOUT' => 5,
+            'CURLOPT_FOLLOWLOCATION' => false,
+        ]);
+        $body = $curl->get($url);
+    } catch (Throwable $e) {
+        return null;
+    }
+
+    if ($body === false || $body === null || $body === '') {
+        return null;
+    }
+    $info = $curl->get_info();
+    if ((int) ($info['http_code'] ?? 0) !== 200) {
+        return null;
+    }
+    if (strlen($body) > 5 * 1024 * 1024) {
+        return null;
+    }
+    $jpeg = strncmp($body, "\xFF\xD8\xFF", 3) === 0;
+    $png = strncmp($body, "\x89PNG", 4) === 0;
+    if (!$jpeg && !$png) {
+        return null;
+    }
+    return $body;
+}
+
+/**
+ * Copy an attempt's flagged frames into Moodle image storage.
+ *
+ * The feed only attaches a URL to a frame worth looking at, and that URL
+ * expires, so the bytes are taken during the pull. A later pull replaces
+ * that generation. A frame whose download fails keeps the copy already
+ * stored for it, rather than leaving a hole until the link has died.
+ *
+ * @param stdClass $attempt Row from quiz_attempts
+ * @param array $frames flaggedFrames from one feed row
+ * @return int Images newly stored
+ */
+function quizaccess_quizproctoring_store_remote_images($attempt, array $frames) {
+    global $DB;
+
+    $existing = $DB->get_records_select(
+        'quizaccess_quizproctoring_da',
+        'attemptid = :attemptid AND deleted = 0 AND ' . $DB->sql_compare_text('response') . ' = :remote',
+        [
+            'attemptid' => (int) $attempt->id,
+            'remote' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
+        ]
+    );
+    $byname = [];
+    foreach ($existing as $row) {
+        $byname[$row->userimg] = $row;
+    }
+
+    $kept = [];
+    $saved = 0;
+    foreach ($frames as $index => $frame) {
+        if (!is_array($frame)) {
+            continue;
+        }
+        $url = $frame['url'] ?? '';
+        $result = is_array($frame['result'] ?? null) ? $frame['result'] : [];
+        $status = quizaccess_quizproctoring_remote_image_status($result);
+        if ($status === '' || !is_string($url) || $url === '') {
+            continue;
+        }
+
+        $seq = isset($frame['seq']) ? (int) $frame['seq'] : (int) $index;
+        $name = 'r' . (int) $attempt->id . '_' . $seq . '.jpg';
+        if (strlen($name) >= QUIZACCESS_QUIZPROCTORING_IMAGE_NAME_MAX) {
+            $name = 'r' . $seq . '.jpg';
+        }
+
+        $bytes = quizaccess_quizproctoring_fetch_remote_image($url);
+        if ($bytes === null) {
+            if (isset($byname[$name])) {
+                $kept[$name] = true;
+            }
+            continue;
+        }
+
+        $stored = quizproctoring_compress_image($bytes, 17500);
+        if ($stored === false) {
+            $stored = $bytes;
+        }
+
+        if (isset($byname[$name])) {
+            quizaccess_quizproctoring_delete_record_files($byname[$name]);
+            $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['id' => $byname[$name]->id]);
+        }
+
+        $time = (int) ($frame['ts'] ?? 0);
+        if ($time <= 0) {
+            $time = time();
+        }
+        $record = (object) [
+            'userid' => (int) $attempt->userid,
+            'quizid' => (int) $attempt->quiz,
+            'user_identity' => 0,
+            'userimg' => $name,
+            'image_status' => 'A',
+            'timecreated' => $time,
+            'timemodified' => time(),
+            'attemptid' => (int) $attempt->id,
+            'deleted' => 0,
+            'status' => $status,
+            'isautosubmit' => 0,
+            'response' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
+        ];
+        $record->id = $DB->insert_record('quizaccess_quizproctoring_da', $record);
+        quizaccess_quizproctoring_store_image_file($record, 'quizaccess_quizproctoring_da', $stored);
+        $kept[$name] = true;
+        $saved++;
+    }
+
+    foreach ($byname as $name => $row) {
+        if (isset($kept[$name])) {
+            continue;
+        }
+        quizaccess_quizproctoring_delete_record_files($row);
+        $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['id' => $row->id]);
+    }
+
+    return $saved;
 }

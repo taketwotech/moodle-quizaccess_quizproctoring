@@ -183,8 +183,7 @@ if ($mainentry && !empty($mainentry->isautosubmit)) {
     throw new \quizaccess_quizproctoring\ajax_result(quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid));
 }
 // A count, or a heartbeat, with no image. The seal at submit reads the number
-// the browser uploaded. An image on this request would put the frame on the
-// Moodle server, which Verify later no longer does.
+// the browser uploaded. The picture itself arrives on its own store_image call.
 if ($framesync) {
     throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
 }
@@ -313,13 +312,25 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
 
     // Validate image. A paused session is stored, not analysed, and never
     // shown to the student as a warning or as a clean result.
-    // Verify later sends the webcam frame to S3. A copy that still arrives
-    // here is not stored. Monitor keeps every frame on this site and does
-    // not send it for analysis. The identity photo is still stored. Verify
-    // live falls through and keeps the live check.
+    // Verify later sends the webcam frame to S3 and keeps a copy here marked
+    // pending, so the report can tell it is still waiting to be checked.
+    // Monitor keeps every frame on this site with no status. Neither sends
+    // it for analysis. The identity photo is still stored. Verify live
+    // falls through and keeps the live check.
     $analyse = quizaccess_quizproctoring_should_analyse_attempt($attemptid);
     $mode = quizaccess_quizproctoring_session_mode($proctoringdata);
     if (!$mainimage && $mode === 'verify_later') {
+        if ($img !== '') {
+            quizproctoring_ajax_storeimage(
+                $img,
+                $cmid,
+                $attemptid,
+                $cm->instance,
+                false,
+                QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+                ''
+            );
+        }
         throw new \quizaccess_quizproctoring\ajax_result(['status' => 'true']);
     }
     if (!$mainimage && $mode === 'monitor') {

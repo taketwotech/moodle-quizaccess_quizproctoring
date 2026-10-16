@@ -882,22 +882,23 @@ function($, str, ModalFactory, EyeTracking, Service) {
     // --- Uploading frames to ProctorLink ------------------------------------
     //
     // Verify later sends each frame as it is taken: presign, the bytes
-    // straight to storage, then commit. None of those bytes is posted back
-    // to Moodle. Monitor stores its frames here. Verify live keeps its own path.
+    // straight to storage, then commit. The same frame is stored here too.
+    // Monitor stores its frames here and does not upload. Verify live keeps
+    // its own path.
     //
     // A drip rather than one batch at submit. A candidate who closes the
     // laptop at the end cannot take the whole attempt with them, the submit
     // button never waits on an upload, and a room finishing together does not
     // put every frame on the wire in the same minute.
     //
-    // No ticket is not a failed attempt. The frame is dropped and the exam
-    // continues.
+    // No ticket is not a failed attempt. The upload is skipped and the exam
+    // continues. The Moodle copy is still stored.
 
     /** Where to upload, and the ticket to upload with. Empty when not issued. */
     var uploadBase = '';
     var uploadSessionId = '';
     var uploadToken = '';
-    /** Monitor or Verify later. Frames stay off this server even with no ticket. */
+    /** Verify later. The frame is also stored on this server. */
     var directFrameUpload = false;
     /** Attempt the count is reported against. */
     var uploadCmid = 0;
@@ -1298,7 +1299,6 @@ function($, str, ModalFactory, EyeTracking, Service) {
         if (directFrameUpload) {
             queueFrameForUpload(requestData.imgBase64);
             reportUploadedFrames(false);
-            return;
         }
         postProctoringImageRequest(requestData);
     };

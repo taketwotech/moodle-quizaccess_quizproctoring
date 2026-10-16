@@ -53,7 +53,8 @@ class pull_verdicts extends \core\task\scheduled_task {
         $result = quizaccess_quizproctoring_pull_verdicts();
         mtrace(
             'ProctorLink verdicts: ' . $result['pulled'] . ' attempt(s), ' .
-            $result['findings'] . ' finding(s)' .
+            $result['findings'] . ' finding(s), ' .
+            ($result['images'] ?? 0) . ' image(s)' .
             ($result['moved'] ? '' : ', cursor unchanged')
         );
 
