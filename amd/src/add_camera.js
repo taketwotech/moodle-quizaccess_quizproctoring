@@ -9089,6 +9089,30 @@ function($, str, ModalFactory, EyeTracking, Service) {
     }
 
     /**
+     * Whether the student is still in the quiz.
+     *
+     * The attempt is drawn in an iframe. Focus lives in that frame, so the
+     * parent document reports itself as unfocused the whole time the student
+     * is answering. A real absence is both documents losing focus together.
+     *
+     * @return {boolean}
+     */
+    function quizSurfaceHasFocus() {
+        if (document.hasFocus()) {
+            return true;
+        }
+        try {
+            var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+            if (iframe && iframe.contentDocument && iframe.contentDocument.hasFocus()) {
+                return true;
+            }
+        } catch (e) {
+            return false;
+        }
+        return false;
+    }
+
+    /**
      * @return {boolean} Whether alerts apply to the page currently on screen.
      */
     function splitScreenWatchApplies() {
@@ -9194,7 +9218,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
         }
         var taken = 0;
         splitScreenEvidenceTimer = window.setInterval(function() {
-            var stillAway = !document.hasFocus() && document.visibilityState === 'visible';
+            var stillAway = !quizSurfaceHasFocus() && document.visibilityState === 'visible';
             if (!stillAway || taken >= SPLITSCREEN_EVIDENCE_MAX ||
                     !screenShareGranted || !screenCaptureTrack || !screenShotDuringAttempt()) {
                 stopSplitScreenEvidence();
@@ -9232,6 +9256,10 @@ function($, str, ModalFactory, EyeTracking, Service) {
      * fill the screen, is the signature of reading in one window and answering
      * in the other.
      *
+     * The quiz itself is an iframe, and that frame holds focus. A blur on the
+     * outer page never arrives for a click in the other window, so the same
+     * listener has to sit on the iframe too.
+     *
      * A window that is merely not maximised is only nudged, never recorded:
      * plenty of students work in a windowed browser without cheating. What is
      * recorded is focus leaving a still-visible quiz.
@@ -9255,32 +9283,55 @@ function($, str, ModalFactory, EyeTracking, Service) {
             }
         };
 
-        window.addEventListener('blur', function() {
-            // Visibility is what separates the two cases, not window size.
-            // Hidden means the quiz was covered or the tab was left, which the
-            // visibility listener already records; counting it here as well
-            // would charge the student twice for one action. Still visible but
-            // no longer focused means they are working in a window that sits
-            // beside, or on a second screen next to, the quiz. That holds
-            // whether or not this window happens to be maximised, which is why
-            // coverage is not consulted here.
+        // Visibility is what separates the two cases, not window size.
+        // Hidden means the quiz was covered or the tab was left, which the
+        // visibility listener already records; counting it here as well
+        // would charge the student twice for one action. Still visible but
+        // no longer focused means they are working in a window that sits
+        // beside, or on a second screen next to, the quiz. That holds
+        // whether or not this window happens to be maximised, which is why
+        // coverage is not consulted here.
+        var onBlur = function() {
             if (document.visibilityState !== 'visible' || !splitScreenWatchApplies()) {
                 return;
             }
             clearPending();
             splitScreenTimer = window.setTimeout(function() {
                 splitScreenTimer = null;
-                if (document.hasFocus() || document.visibilityState !== 'visible') {
+                if (quizSurfaceHasFocus() || document.visibilityState !== 'visible') {
                     return;
                 }
                 reportSplitScreen(cmid, attemptid, mainimage);
                 startSplitScreenEvidence(cmid, attemptid, mainimage);
             }, SPLITSCREEN_GRACE_MS);
-        });
-        window.addEventListener('focus', function() {
+        };
+        var onFocus = function() {
             clearPending();
             stopSplitScreenEvidence();
-        });
+        };
+
+        window.addEventListener('blur', onBlur);
+        window.addEventListener('focus', onFocus);
+
+        var attachQuizFrame = function() {
+            var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+            if (!iframe) {
+                return;
+            }
+            try {
+                if (iframe.contentWindow) {
+                    iframe.contentWindow.addEventListener('blur', onBlur);
+                    iframe.contentWindow.addEventListener('focus', onFocus);
+                }
+            } catch (e) {
+                // A cross-origin frame cannot be watched. The outer window still is.
+            }
+        };
+        var quizFrame = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        if (quizFrame) {
+            quizFrame.addEventListener('load', attachQuizFrame);
+        }
+        attachQuizFrame();
 
         if (splitScreenNudgeTimer) {
             window.clearInterval(splitScreenNudgeTimer);
