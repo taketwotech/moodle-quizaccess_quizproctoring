@@ -742,28 +742,36 @@ function($, str, ModalFactory, EyeTracking, Service) {
 
         const data = canvas.toDataURL('image/png');
 
-        $('#' + this.videoid).hide();
-        $('#' + this.takepictureid).hide();
-        $('#' + this.canvasid).show();
-        $('#' + this.retakeid).show();
+        // Stay on the live camera until the server answers. Start stays disabled
+        // for that whole wait, which is what the old ajax.php success path did.
         $("#id_submitbutton").prop("disabled", true);
+        $('#' + this.takepictureid).prop('disabled', true);
 
         let requestData = {
             imgBase64: data,
             cmid: this.cmid,
-            attemptid: this.attemptid,
+            attemptid: this.attemptid ? this.attemptid : 0,
             mainimage: this.mainimage
         };
         if (this.mainimage) {
             requestData.deviceinfo = detectDeviceInfo();
         }
 
+        const showAcceptedStill = () => {
+            $('#' + cameraInstance.videoid).hide();
+            $('#' + cameraInstance.takepictureid).hide();
+            $('#' + cameraInstance.canvasid).show();
+            $('#' + cameraInstance.retakeid).show();
+        };
+
         Service.call('store_image', requestData).then(function(response) {
+                $('#' + cameraInstance.takepictureid).prop('disabled', false);
                 if (response && response.errorcode) {
                     $('#userimageset').val(0);
                     showPluginErrorPopup(response);
                     revertPreflightCapture(cameraInstance);
                 } else if (response && (response.status === true || response.status === 'true')) {
+                    showAcceptedStill();
                     $('#userimageset').val(1);
                     if ($('#id_consentcheckbox').is(':checked')) {
                         if (!screenShareRequired || screenShareGranted) {
@@ -775,9 +783,12 @@ function($, str, ModalFactory, EyeTracking, Service) {
                         M.util.get_string('verificationunavailable', 'quizaccess_quizproctoring');
                     $(document).trigger('popup', unavailablemsg);
                     revertPreflightCapture(cameraInstance);
+                } else {
+                    showAcceptedStill();
                 }
                 return null;
             }).catch(function() {
+                $('#' + cameraInstance.takepictureid).prop('disabled', false);
                 if (requestData.mainimage) {
                     $(document).trigger('popup',
                         M.util.get_string('verificationunavailable', 'quizaccess_quizproctoring'));

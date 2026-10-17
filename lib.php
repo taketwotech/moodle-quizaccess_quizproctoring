@@ -192,6 +192,33 @@ function quizaccess_quizproctoring_set_reporting_pagination($length) {
 }
 
 /**
+ * Identity photo taken before the attempt exists.
+ *
+ * Stored with attempt id 0. A capture that sent no id was stored as null, which
+ * the attempt-id 0 lookup never found.
+ *
+ * @param int $userid User id
+ * @param int $quizid Quiz id
+ * @return stdClass|false
+ */
+function quizaccess_quizproctoring_unbound_identity($userid, $quizid) {
+    global $DB;
+
+    $userimgsql = $DB->sql_compare_text('userimg');
+    return $DB->get_record_sql(
+        "SELECT *
+           FROM {quizaccess_quizproctoring_ma}
+          WHERE userid = :userid AND quizid = :quizid AND deleted = 0
+            AND image_status IN ('M', 'I')
+            AND (attemptid = 0 OR attemptid IS NULL)
+            AND userimg IS NOT NULL AND $userimgsql <> ''
+       ORDER BY id DESC",
+        ['userid' => (int) $userid, 'quizid' => (int) $quizid],
+        IGNORE_MULTIPLE
+    );
+}
+
+/**
  * Get the main identity proctor row for a user/quiz/attempt.
  * If the identity row is still unbound (attemptid=0), link it to this attempt.
  *
@@ -212,39 +239,31 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
         'quizid' => $quizid,
         'attemptid' => $attemptid,
         'image_status' => 'M',
+        'deleted' => 0,
     ]);
-    if ($main) {
+    if ($main && !empty($main->userimg)) {
         return $main;
     }
 
     if ($attemptid <= 0) {
-        return false;
+        return $main ?: false;
     }
 
-    // Identity photo is stored with attemptid=0 until the attempt page binds it.
-    // Capture AJAX writes image_status=I; validate_preflight_check promotes it to M.
-    $main = $DB->get_record('quizaccess_quizproctoring_ma', [
-        'userid' => $userid,
-        'quizid' => $quizid,
-        'attemptid' => 0,
-        'image_status' => 'M',
-        'deleted' => 0,
-    ]);
-    if (!$main) {
-        $main = $DB->get_record('quizaccess_quizproctoring_ma', [
-            'userid' => $userid,
-            'quizid' => $quizid,
-            'attemptid' => 0,
-            'image_status' => 'I',
-            'deleted' => 0,
-        ]);
-        if ($main) {
-            $main->image_status = 'M';
+    // The photo taken on the start dialog. Prefer it over an empty main row
+    // created when the attempt opened before this picture was attached.
+    $photo = quizaccess_quizproctoring_unbound_identity($userid, $quizid);
+    if ($photo) {
+        if ($main && (int) $main->id !== (int) $photo->id && empty($main->userimg)) {
+            $DB->delete_records('quizaccess_quizproctoring_ma', ['id' => $main->id]);
         }
+        $photo->image_status = 'M';
+        $photo->attemptid = $attemptid;
+        $photo->timemodified = time();
+        $DB->update_record('quizaccess_quizproctoring_ma', $photo);
+        return $photo;
     }
+
     if ($main) {
-        $main->attemptid = $attemptid;
-        $DB->update_record('quizaccess_quizproctoring_ma', $main);
         return $main;
     }
 
@@ -1608,27 +1627,9 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $usergroup = $DB->get_field_sql($sql, ['groupingid' => $proctoringgrouping->id, 'userid' => $USER->id]);
     }
 
-    $proctoreddata = $DB->get_record('quizaccess_quizproctoring_ma', [
-        'userid' => $user->id,
-        'quizid' => $quizid,
-        'image_status' => 'M',
-        'attemptid' => 0,
-    ]);
-    if (!$proctoreddata) {
-        $proctoreddata = $DB->get_record('quizaccess_quizproctoring_ma', [
-            'userid' => $user->id,
-            'quizid' => $quizid,
-            'image_status' => 'I',
-            'attemptid' => 0,
-        ]);
-        if ($proctoreddata) {
-            $proctoreddata->image_status = 'M';
-        }
-    }
+    $proctoreddata = quizaccess_quizproctoring_get_main_proctor($user->id, $quizid, $attemptid);
     if ($proctoreddata) {
-        $proctoreddata->attemptid = $attemptid;
         $warningsleft = $quizaproctoring->warning_threshold;
-        $DB->update_record('quizaccess_quizproctoring_ma', $proctoreddata);
     } else {
         if (isset($quizaproctoring->warning_threshold) && $quizaproctoring->warning_threshold != 0) {
             $warningsleft = $quizaproctoring->warning_threshold -
@@ -2873,16 +2874,31 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     ];
     $main = false;
     foreach ($lookups as $lookup) {
-        $main = $DB->get_record('quizaccess_quizproctoring_ma', [
+        $candidate = $DB->get_record('quizaccess_quizproctoring_ma', [
             'userid' => $userid,
             'quizid' => $quizid,
             'attemptid' => $lookup['attemptid'],
             'image_status' => $lookup['image_status'],
             'deleted' => 0,
         ]);
-        if ($main) {
+        if (!$candidate) {
+            continue;
+        }
+        // An empty row is only a placeholder. Keep looking for the photo.
+        if ($main && empty($candidate->userimg)) {
+            continue;
+        }
+        $main = $candidate;
+        if (!empty($main->userimg)) {
             break;
         }
+    }
+    $photo = quizaccess_quizproctoring_unbound_identity($userid, $quizid);
+    if ($photo && (!$main || empty($main->userimg))) {
+        if ($main && (int) $main->id !== (int) $photo->id && empty($main->userimg)) {
+            $DB->delete_records('quizaccess_quizproctoring_ma', ['id' => $main->id]);
+        }
+        $main = $photo;
     }
     $charged = quizaccess_quizproctoring_subscription_session_charge($quizid, $main, $decision);
     if (is_array($charged)) {

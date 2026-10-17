@@ -546,10 +546,24 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 $DB->update_record('quizaccess_quizproctoring_ma', $rc);
             }
         } else {
-            $id = $DB->insert_record('quizaccess_quizproctoring_ma', $record);
-            if ($file['filecount'] > 0) {
-                $context = context_module::instance($cmid);
-                file_save_draft_area_files($useridentity, $context->id, 'quizaccess_quizproctoring', 'identity', $id);
+            $photo = quizaccess_quizproctoring_unbound_identity($USER->id, $this->quiz->id);
+            if ($photo) {
+                $photo->image_status = 'M';
+                $photo->attemptid = $attemptid;
+                $photo->timemodified = time();
+                $DB->update_record('quizaccess_quizproctoring_ma', $photo);
+            } else {
+                $id = $DB->insert_record('quizaccess_quizproctoring_ma', $record);
+                if ($file['filecount'] > 0) {
+                    $context = context_module::instance($cmid);
+                    file_save_draft_area_files(
+                        $useridentity,
+                        $context->id,
+                        'quizaccess_quizproctoring',
+                        'identity',
+                        $id
+                    );
+                }
             }
         }
         return $errors;

@@ -62,6 +62,10 @@ function quizaccess_quizproctoring_service_store_image(
     global $SESSION, $USER, $DB, $PAGE;
 
     try {
+    // A new attempt has no id yet. The previous ajax.php cast this with PARAM_INT,
+    // which stores 0. Null leaves the photo unbound, and the report then shows
+    // an empty main row.
+    $attemptid = (int) $attemptid;
     // A still of the shared screen, attached to a tab switch or an away capture.
     // A screen-sharing lifecycle event with no image of its own.
     // What the browser believes it has uploaded to ProctorLink so far. Stored as
