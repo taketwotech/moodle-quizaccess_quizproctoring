@@ -88,8 +88,8 @@ $string['deleteallimages'] = 'I understand that these images will be permanently
 $string['deleteallimagescourse'] = 'Do you want to delete all images associated with "{$a}" course? Please be aware that this action is permanent and cannot be undone.<br/><br/>';
 $string['deleteallimagesquiz'] = 'Do you want to delete all images associated with "{$a}" quiz? Please be aware that this action is permanent and cannot be undone.<br/><br/>';
 $string['deleteallimagesuser'] = 'Do you want to delete all images associated with "{$a}"? Please be aware that this action is permanent and cannot be undone.<br/><br/>';
-$string['delinformation'] = '<b>"{$a}" Quiz Report:</b> You can remove all images from this quiz. This will delete images for all users.';
-$string['delinformationu'] = '<b>User Images Report:</b> View full proctoring information for each user in this quiz, including attempts, captured images, warnings and identity.';
+$string['delinformation'] = '"{$a}" Quiz Report: You can remove all images from this quiz. This will delete images for all users.';
+$string['delinformationu'] = 'User Images Report: View full proctoring information for each user in this quiz, including attempts, captured images, warnings and identity.';
 $string['demovideo'] = 'To watch full process, please click here';
 $string['deviceinfo'] = 'Device info';
 $string['disabled'] = 'Disabled';
@@ -396,6 +396,7 @@ $string['screenokinterval_help'] = 'While the candidate is on the attempt page, 
  the shared screen at this interval. These appear in the report as normal captures and are what
  shows a reviewer that the quiz stayed on screen. Only applies when screen sharing is on.';
 $string['screenokoff'] = 'Do not keep them';
+$string['screensame'] = 'Left the quiz, screen unchanged';
 $string['screensame_label'] = 'Left the quiz, screen unchanged';
 $string['screensharebutton'] = 'Share my screen';
 $string['screensharefailed'] = 'Screen sharing could not be started. Please try again.';
