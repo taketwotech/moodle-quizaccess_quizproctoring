@@ -727,8 +727,10 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                                 } else if ($(this).hasClass('lb-prev')) {
                                                     index = (index - 1 + totalImages) % totalImages;
                                                 }
-                                                var newImageSrc = imagesInThisModal.eq(index).attr('href');
-                                                $('.lb-image').attr('src', newImageSrc);
+                                                var link = imagesInThisModal.eq(index);
+                                                var title = link.attr('data-title') || '';
+                                                $('.lb-image').attr('src', link.attr('href')).attr('alt', title);
+                                                $('.lb-caption').text(title);
                                                 $('.lb-num').text('Image ' + (index + 1) + ' of ' + totalImages);
                                             });
                                         });
