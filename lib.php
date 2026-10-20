@@ -3798,20 +3798,52 @@ function quizaccess_quizproctoring_get_quiz_settings($quizid) {
 }
 
 /**
+ * Whether a Verify later attempt still has frames waiting on their analysis.
+ *
+ * Those frames are stored here as soon as they are captured, with no result.
+ * Scoring before the response arrives counts an attempt the camera has not
+ * been checked for yet.
+ *
+ * @param int $attemptid Attempt id
+ * @param stdClass|false|null $settings Quiz proctoring settings
+ * @return bool
+ */
+function quizaccess_quizproctoring_attempt_awaiting_image_response($attemptid, $settings) {
+    global $DB;
+
+    if (quizaccess_quizproctoring_session_mode($settings) !== 'verify_later') {
+        return false;
+    }
+
+    return $DB->record_exists('quizaccess_quizproctoring_da', [
+        'attemptid' => (int) $attemptid,
+        'deleted' => 0,
+        'status' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+    ]);
+}
+
+/**
  * Build the findings for one finished attempt and store its score.
  *
  * Called from the scheduled task after the attempt ends, and safe to call
  * again: findings and score are both rewritten, so a re-score after a weight
  * change or a reprocessed image lands cleanly.
  *
+ * Verify later waits until the stored frames have a response. A score written
+ * while they are still pending would be the attempt without its face check.
+ *
  * @param stdClass $attempt Row from quiz_attempts
  * @return stdClass|null The stored score row, or null when the quiz is not proctored
+ *         or its Verify later frames are still pending
  */
 function quizaccess_quizproctoring_score_attempt($attempt) {
     global $DB;
 
     $settings = quizaccess_quizproctoring_get_quiz_settings($attempt->quiz);
     if (empty($settings) || empty($settings->enableproctoring)) {
+        return null;
+    }
+    if (quizaccess_quizproctoring_attempt_awaiting_image_response($attempt->id, $settings)) {
         return null;
     }
 
@@ -3883,7 +3915,8 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
  *
  * An attempt is re-scored when its images have changed since the score was
  * written, which is what picks up a Verify later analysis landing after the
- * attempt finished.
+ * attempt finished. Verify later is left out of this pass while any stored
+ * frame is still pending: the score is written once that response is in.
  *
  * @param int $limit Attempts per run
  * @return array scored and skipped counts
@@ -3902,6 +3935,17 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
              WHERE qa.state IN ('finished', 'abandoned')
                AND qa.preview = 0
                AND qp.enableproctoring = 1
+               AND NOT (
+                    qp.proctoringmode = :verifylater
+                    AND (qp.screenshareonly = 0 OR qp.screenshareonly IS NULL)
+                    AND EXISTS (
+                        SELECT 1
+                          FROM {quizaccess_quizproctoring_da} pend
+                         WHERE pend.attemptid = qa.id
+                           AND pend.deleted = 0
+                           AND pend.status = :pendingstatus
+                    )
+               )
                AND (
                     sc.id IS NULL
                     OR sc.timecalculated = 0
@@ -3913,7 +3957,10 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
                )
           ORDER BY qa.timefinish ASC";
 
-    $attempts = $DB->get_records_sql($sql, [], 0, $limit);
+    $attempts = $DB->get_records_sql($sql, [
+        'verifylater' => 'verify_later',
+        'pendingstatus' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+    ], 0, $limit);
     $scored = 0;
     foreach ($attempts as $attempt) {
         if (quizaccess_quizproctoring_score_attempt($attempt)) {
@@ -4195,7 +4242,14 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
         if ($attemptid <= 0) {
             continue;
         }
-        $row = $DB->get_record('quiz_attempts', ['id' => $attemptid], 'id, quiz, userid');
+        $row = $DB->get_record_sql(
+            "SELECT qa.id, qa.quiz, qa.userid, qa.timestart, qa.timefinish, qa.state,
+                    qa.uniqueid, q.course AS courseid
+               FROM {quiz_attempts} qa
+               JOIN {quiz} q ON q.id = qa.quiz
+              WHERE qa.id = :attemptid",
+            ['attemptid' => $attemptid]
+        );
         if (!$row) {
             // The attempt was deleted here after we analysed it. Nothing to
             // attach a finding to, and the cursor still moves past it.
@@ -4203,6 +4257,19 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
         }
         $written += quizaccess_quizproctoring_store_remote_findings($row, $attempt);
         $images += quizaccess_quizproctoring_store_remote_images($row, $attempt);
+
+        // Verify later is scored from the frames that were waiting. The score
+        // is written here, once those frames have a response, rather than on
+        // the earlier pass that only saw them as pending.
+        $settings = quizaccess_quizproctoring_get_quiz_settings($row->quiz);
+        if (
+            $settings &&
+            quizaccess_quizproctoring_session_mode($settings) === 'verify_later' &&
+            in_array($row->state, ['finished', 'abandoned'], true) &&
+            !quizaccess_quizproctoring_attempt_awaiting_image_response($row->id, $settings)
+        ) {
+            quizaccess_quizproctoring_score_attempt($row);
+        }
     }
 
     $moved = false;

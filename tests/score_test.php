@@ -331,6 +331,64 @@ final class score_test extends \advanced_testcase {
     }
 
     /**
+     * Verify later is scored only after its stored frames have a response.
+     *
+     * @covers ::quizaccess_quizproctoring_score_attempt
+     * @covers ::quizaccess_quizproctoring_score_pending
+     */
+    public function test_verify_later_waits_for_pending_images(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$attempt, $quiz] = $this->start_attempt();
+        set_config('score_basis', 'evidence', 'quizaccess_quizproctoring');
+        $DB->insert_record('quizaccess_quizproctoring', (object) [
+            'quizid' => $quiz->id,
+            'enableproctoring' => 1,
+            'proctoringmode' => 'verify_later',
+            'time_interval' => 30,
+            'enableteacherproctor' => 0,
+            'storeallimages' => 1,
+            'enableprofilematch' => 0,
+            'enablestudentvideo' => 0,
+            'enableeyecheck' => 0,
+            'enableuploadidentity' => 0,
+            'enableeyecheckreal' => 0,
+            'enablerecordaudio' => 0,
+            'enableobjectdetect' => 0,
+            'enablescreenshare' => 0,
+            'screenshareonly' => 0,
+            'warn_on_tabswitch' => 1,
+            'warn_on_facetrack' => 1,
+        ]);
+        $attempt->state = 'finished';
+        $attempt->timefinish = (int) $attempt->timestart + 60;
+        $DB->update_record('quiz_attempts', $attempt);
+        $this->store_capture(
+            $attempt,
+            QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+            (int) $attempt->timestart + 30,
+            'p' . $attempt->id . '_1.jpg'
+        );
+
+        $this->assertNull(quizaccess_quizproctoring_score_attempt($attempt));
+        $waiting = quizaccess_quizproctoring_score_pending();
+        $this->assertSame(0, $waiting['scored']);
+        $this->assertFalse($DB->record_exists('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id]));
+
+        $DB->set_field_select(
+            'quizaccess_quizproctoring_da',
+            'status',
+            '',
+            'attemptid = :attemptid AND status = :pending',
+            ['attemptid' => $attempt->id, 'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING]
+        );
+
+        $row = quizaccess_quizproctoring_score_attempt($attempt);
+        $this->assertNotNull($row);
+        $this->assertSame(100, (int) $row->score);
+    }
+
+    /**
      * Start one attempt with a question in it.
      *
      * @return array attempt row and quiz record
