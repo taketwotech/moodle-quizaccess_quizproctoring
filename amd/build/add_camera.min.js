@@ -4336,20 +4336,19 @@ function($, str, ModalFactory, EyeTracking, Service) {
             serverLeft = 0;
         }
         var prevAttempt = null;
-        var prevLeft = null;
         try {
             prevAttempt = JSON.parse(localStorage.getItem('proctorlinkWarningAttemptId'));
-            prevLeft = JSON.parse(localStorage.getItem('warningThreshold'));
         } catch (e) {
             // Ignore.
         }
         var sameAttempt = attemptid && prevAttempt && Number(prevAttempt) === Number(attemptid);
-        if (sameAttempt && prevLeft !== null && !Number.isNaN(Number(prevLeft))) {
-            serverLeft = Math.min(serverLeft, Number(prevLeft));
-        } else {
+        if (!sameAttempt) {
             localStorage.setItem('warningOriginalThreshold', JSON.stringify(serverLeft));
             localStorage.setItem('warningEmailCount', JSON.stringify(0));
         }
+        // The server value is warnings still remaining, after alerts already
+        // stored. Keeping a lower local number hid "2 warnings left" once that
+        // copy had been cleared.
         localStorage.setItem('warningThreshold', JSON.stringify(serverLeft));
         if (attemptid) {
             localStorage.setItem('proctorlinkWarningAttemptId', JSON.stringify(Number(attemptid)));
@@ -9182,10 +9181,9 @@ function($, str, ModalFactory, EyeTracking, Service) {
     /**
      * Record that another window was used beside the quiz.
      *
-     * Counted with tab switches rather than separately: both mean the student
-     * was working somewhere other than the quiz. The still, when screen sharing
-     * is on, is what turns the inference into evidence, because it shows what
-     * was open next to it.
+     * Shown and stored, and left out of the warning threshold. A focus alert
+     * must not bring the attempt closer to being submitted. The still, when
+     * screen sharing is on, is what shows what was open next to the quiz.
      *
      * @param {number} cmid Course module id
      * @param {number} attemptid Attempt id
@@ -9200,18 +9198,6 @@ function($, str, ModalFactory, EyeTracking, Service) {
         splitScreenLastReport = now;
 
         var message = M.util.get_string('splitscreenwarning', 'quizaccess_quizproctoring');
-        if (proctorlinkWarningCounts.tabswitch) {
-            var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
-            var leftwarnings = Math.max(warningsl - 1, 0);
-            localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
-            if (leftwarnings === 1) {
-                message = M.util.get_string('splitscreenwarningoneleft', 'quizaccess_quizproctoring');
-            } else if (leftwarnings > 1) {
-                message = M.util.get_string(
-                    'splitscreenwarningmultiple', 'quizaccess_quizproctoring', leftwarnings
-                );
-            }
-        }
         $(document).trigger('popup', message);
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
 
@@ -9471,23 +9457,14 @@ function($, str, ModalFactory, EyeTracking, Service) {
         // recorded; they just leave the remaining-warnings count alone, because
         // they can no longer bring the attempt any closer to being submitted.
         let message = M.util.get_string('tabwarning', 'quizaccess_quizproctoring');
-        var thresholdReached = false;
         if (proctorlinkWarningCounts.tabswitch) {
             var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
             var leftwarnings = Math.max(warningsl - 1, 0);
-            localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
-            thresholdReached = leftwarnings === 0 && warningsl > 0;
             if (leftwarnings === 1) {
                 message = M.util.get_string('tabwarningoneleft', 'quizaccess_quizproctoring');
             } else if (leftwarnings > 1) {
                 message = M.util.get_string('tabwarningmultiple', 'quizaccess_quizproctoring', leftwarnings);
             }
-        }
-        // The last counted warning is decided by the server. Showing "do not
-        // leave" here would let the student dismiss it and keep answering
-        // after the attempt should already have been submitted.
-        if (!thresholdReached) {
-            $(document).trigger('popup', message);
         }
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
         // Only the still taken while the student was away from the attempt is
@@ -9502,15 +9479,31 @@ function($, str, ModalFactory, EyeTracking, Service) {
             tab: true,
             screenimg: switchstill || ''
         }).then(function(response) {
-            if (!applyTabSwitchServerResponse(response, attemptid) && thresholdReached) {
-                $(document).trigger('popup', message);
+            response = parseProctoringAjaxResponse(response);
+            if (applyTabSwitchServerResponse(response, attemptid)) {
+                return null;
+            }
+            // The saved alert's own sentence carries the remaining count.
+            // The local copy is only a stand-in when that sentence is absent.
+            if (response && response.left !== undefined && response.left !== null && response.left !== '') {
+                localStorage.setItem('warningThreshold', JSON.stringify(Number(response.left)));
+            }
+            var text = response && response.error ? response.error : message;
+            if (text) {
+                $(document).trigger('popup', text);
             }
             return null;
         }).catch(function(xhr) {
             var payload = xhr && (xhr.responseJSON || xhr);
-            if (!applyTabSwitchServerResponse(payload, attemptid) && thresholdReached) {
-                $(document).trigger('popup', message);
+            payload = parseProctoringAjaxResponse(payload);
+            if (applyTabSwitchServerResponse(payload, attemptid)) {
+                return;
             }
+            if (payload && payload.error) {
+                $(document).trigger('popup', payload.error);
+                return;
+            }
+            $(document).trigger('popup', message);
         });
     }
 

@@ -59,6 +59,7 @@ class api extends \external_api {
             'redirect' => new \external_value(PARAM_RAW, 'Redirect flag', VALUE_OPTIONAL),
             'url' => new \external_value(PARAM_RAW, 'Redirect URL', VALUE_OPTIONAL),
             'counted' => new \external_value(PARAM_BOOL, 'Counts toward the warning threshold', VALUE_OPTIONAL),
+            'left' => new \external_value(PARAM_INT, 'Warnings still remaining', VALUE_OPTIONAL),
             'iseyecheck' => new \external_value(PARAM_INT, 'Eye-check state', VALUE_OPTIONAL),
             'eyeoffdisable' => new \external_value(PARAM_INT, 'Stored eye-check flag', VALUE_OPTIONAL),
         ]);

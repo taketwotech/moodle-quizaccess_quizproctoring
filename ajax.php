@@ -299,7 +299,25 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
         } catch (quizproctoring_autosubmit_exception $e) {
             throw new \quizaccess_quizproctoring\ajax_result($e->redirectpayload);
         } catch (moodle_exception $e) {
-            throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
+            // The sentence already includes how many warnings are left. The
+            // page was showing only "do not leave the tab" because this
+            // response used to drop that sentence.
+            $settings = quizaccess_quizproctoring_effective_settings(
+                $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance])
+            );
+            $payload = [
+                'success' => 1,
+                'error' => $e->getMessage(),
+            ];
+            if (!empty($settings->warning_threshold)) {
+                $payload['left'] = max(0, (int) $settings->warning_threshold - quizaccess_quizproctoring_count_alerts(
+                    $settings,
+                    $USER->id,
+                    $cm->instance,
+                    $attemptid
+                ));
+            }
+            throw new \quizaccess_quizproctoring\ajax_result($payload);
         }
     }
 

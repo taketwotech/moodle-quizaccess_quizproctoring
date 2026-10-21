@@ -1348,11 +1348,9 @@ function quizaccess_quizproctoring_counted_statuses($settings) {
 
     $statuses = [];
     if ($counttab) {
-        // Split screen belongs with tab switches: both are the student working
-        // somewhere other than the quiz, and a teacher who does not count one
-        // would not expect the other to end the attempt.
+        // Focus (split screen) is stored and shown, and it does not spend a
+        // warning. Only leaving the quiz tab moves the threshold.
         $statuses[] = QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED;
-        $statuses[] = QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED;
     }
     if ($countface) {
         // Head-turn alerts are read from the webcam as well, so they belong with
@@ -1627,14 +1625,12 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         $usergroup = $DB->get_field_sql($sql, ['groupingid' => $proctoringgrouping->id, 'userid' => $USER->id]);
     }
 
-    $proctoreddata = quizaccess_quizproctoring_get_main_proctor($user->id, $quizid, $attemptid);
-    if ($proctoreddata) {
-        $warningsleft = $quizaproctoring->warning_threshold;
-    } else {
-        if (isset($quizaproctoring->warning_threshold) && $quizaproctoring->warning_threshold != 0) {
-            $warningsleft = $quizaproctoring->warning_threshold -
-                quizaccess_quizproctoring_count_alerts($quizaproctoring, $user->id, $quizid, $attemptid);
-        }
+    if (isset($quizaproctoring->warning_threshold) && $quizaproctoring->warning_threshold != 0) {
+        // Remaining, not the original setting. A main image used to force the
+        // full threshold back into the page, and the countdown then stayed at
+        // zero after any earlier alert had cleared the local copy.
+        $warningsleft = max(0, (int) $quizaproctoring->warning_threshold -
+            quizaccess_quizproctoring_count_alerts($quizaproctoring, $user->id, $quizid, $attemptid));
     }
     $fullname = $user->id . '-' . $user->firstname . ' ' . $user->lastname;
     $securewindow = $DB->get_record('quiz', ['id' => $quizid]);
@@ -2048,10 +2044,15 @@ function quizproctoring_storeimage(
                 );
             } else {
                 // An uncounted face alert still pops up. It is not tied to the
-                // remaining-warning number, because it did not use one.
+                // remaining-warning number, because it did not use one. Focus
+                // alerts are the same: stored and shown, and they do not spend
+                // a warning.
                 $showremaining = $thiscounts || !in_array(
                     $status,
-                    quizaccess_quizproctoring_face_alert_statuses(),
+                    array_merge(
+                        quizaccess_quizproctoring_face_alert_statuses(),
+                        [QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED]
+                    ),
                     true
                 );
                 if ($status && $showremaining) {
