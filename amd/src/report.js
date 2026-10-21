@@ -720,90 +720,17 @@ function($, ModalFactory, Templates, str, notification, Service) {
 
                                             // eslint-disable-next-line no-undef
                                             lightbox.start($(this));
-                                            // The lightbox writes the caption again when a picture
-                                            // finishes loading. A fast Previous or Next leaves that
-                                            // write in flight, and it puts the picture just left
-                                            // back under the one now showing. Only the latest
-                                            // picture is allowed to set the caption.
-                                            // eslint-disable-next-line no-undef
-                                            if (!lightbox.__proctorlinkCaptionGuard) {
-                                                // eslint-disable-next-line no-undef
-                                                lightbox.__proctorlinkCaptionGuard = true;
-                                                // eslint-disable-next-line no-undef
-                                                var rawShowImage = lightbox.showImage.bind(lightbox);
-                                                // eslint-disable-next-line no-undef
-                                                lightbox.showImage = function() {
-                                                    // eslint-disable-next-line no-undef
-                                                    var frame = lightbox.__proctorlinkFrame;
-                                                    rawShowImage();
-                                                    // eslint-disable-next-line no-undef
-                                                    if (frame !== lightbox.__proctorlinkFrame) {
-                                                        return;
-                                                    }
-                                                    // eslint-disable-next-line no-undef
-                                                    if (typeof lightbox.__proctorlinkTitle === 'string') {
-                                                        // eslint-disable-next-line no-undef
-                                                        $('.lb-caption').text(lightbox.__proctorlinkTitle);
-                                                    }
-                                                };
-                                            }
-                                            /**
-                                             * Show one gallery picture and its own warning.
-                                             *
-                                             * @param {number} frameIndex Position in this modal
-                                             * @return {void}
-                                             */
-                                            var showFrame = function(frameIndex) {
-                                                var link = imagesInThisModal.eq(frameIndex);
-                                                var title = link.attr('data-title') || '';
-                                                var src = link.attr('href');
-                                                // eslint-disable-next-line no-undef
-                                                lightbox.__proctorlinkFrame = (lightbox.__proctorlinkFrame || 0) + 1;
-                                                // eslint-disable-next-line no-undef
-                                                var frame = lightbox.__proctorlinkFrame;
-                                                // eslint-disable-next-line no-undef
-                                                lightbox.__proctorlinkTitle = title;
-                                                // eslint-disable-next-line no-undef
-                                                if (lightbox.album && lightbox.album[frameIndex]) {
-                                                    // eslint-disable-next-line no-undef
-                                                    lightbox.album[frameIndex].title = title;
-                                                    // eslint-disable-next-line no-undef
-                                                    lightbox.currentImageIndex = frameIndex;
-                                                }
-                                                $('.lb-outerContainer').stop(true, false);
-                                                $('.lb-caption').stop(true, true).text(title);
-                                                $('.lb-num').text('Image ' + (frameIndex + 1) + ' of ' + totalImages);
-
-                                                // The load already running still holds the old
-                                                // picture element. Swap it out so that load cannot
-                                                // change the picture on screen.
-                                                var staleImage = $('.lb-image');
-                                                var liveImage = staleImage.clone(false);
-                                                liveImage.attr({alt: title, src: src});
-                                                staleImage.replaceWith(liveImage);
-
-                                                var preloader = new Image();
-                                                preloader.onload = function() {
-                                                    // eslint-disable-next-line no-undef
-                                                    if (frame !== lightbox.__proctorlinkFrame) {
-                                                        return;
-                                                    }
-                                                    $('.lb-image').attr({src: src, alt: title});
-                                                    $('.lb-caption').text(title);
-                                                    $('.lb-num').text('Image ' + (frameIndex + 1) +
-                                                        ' of ' + totalImages);
-                                                };
-                                                preloader.src = src;
-                                            };
                                             $('.lb-next, .lb-prev').off('click').on('click', function(event) {
                                                 event.preventDefault();
-                                                event.stopImmediatePropagation();
                                                 if ($(this).hasClass('lb-next')) {
                                                     index = (index + 1) % totalImages;
                                                 } else if ($(this).hasClass('lb-prev')) {
                                                     index = (index - 1 + totalImages) % totalImages;
                                                 }
-                                                showFrame(index);
+                                                var link = imagesInThisModal.eq(index);
+                                                $('.lb-image').attr('src', link.attr('href'));
+                                                $('.lb-caption').text(link.attr('data-title') || '');
+                                                $('.lb-num').text('Image ' + (index + 1) + ' of ' + totalImages);
                                             });
                                         });
                                         $('.image-link').on('lightbox:open', function() {

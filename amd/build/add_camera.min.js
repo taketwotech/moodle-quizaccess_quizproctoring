@@ -3652,8 +3652,18 @@ function($, str, ModalFactory, EyeTracking, Service) {
      */
     function recoverFromStuckQuizLoading() {
         var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
-        if (iframe && (isQuizIframeAttemptReady(iframe) ||
-                /\/mod\/quiz\/attempt\.php$/i.test(quizIframePath(iframe)))) {
+        if (iframe && isQuizIframeAttemptReady(iframe)) {
+            quizStartLoadWaits = 0;
+            activateAttemptShell();
+            // The shell is already showing this question. The cover has been up
+            // since Next or Previous, and the address never moved, so the save
+            // did not leave the page. Drop the cover instead of leaving it up.
+            if (document.body.classList.contains('proctorlink-attempt-shell')) {
+                hideQuizIframeLoading();
+            }
+            return;
+        }
+        if (iframe && /\/mod\/quiz\/attempt\.php$/i.test(quizIframePath(iframe))) {
             quizStartLoadWaits = 0;
             activateAttemptShell();
             return;
@@ -4188,7 +4198,11 @@ function($, str, ModalFactory, EyeTracking, Service) {
                     var waiting = overlay && overlay.classList.contains('is-visible');
                     var preparing = document.body.classList.contains('proctorlink-shell-preparing');
                     var shellUp = document.body.classList.contains('proctorlink-attempt-shell');
-                    if ((waiting || preparing || !shellUp) && isQuizIframeAttemptReady(iframe)) {
+                    // Next and Previous raise the cover before the address moves.
+                    // This document is still the question being left. Taking the
+                    // cover down here shows that question again, and the real
+                    // page only arrives when the save finishes.
+                    if (!shellUp && (waiting || preparing) && isQuizIframeAttemptReady(iframe)) {
                         quizStartLoadWaits = 0;
                         activateAttemptShell();
                         hideQuizIframeLoading();
