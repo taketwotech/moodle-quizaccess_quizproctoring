@@ -1270,8 +1270,8 @@ function quizaccess_quizproctoring_pluginfile(
 /**
  * Camera and microphone warnings.
  *
- * These still alert the student, but they never count towards the warning
- * threshold. Turning a device off must not finish the attempt.
+ * These alert the student and count towards the warning threshold on any quiz
+ * that uses the webcam. Leaving a device off can finish the attempt.
  *
  * @return array Status strings
  */
@@ -1352,11 +1352,14 @@ function quizaccess_quizproctoring_counted_statuses($settings) {
         // warning. Only leaving the quiz tab moves the threshold.
         $statuses[] = QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED;
     }
+    if (empty($settings->screenshareonly)) {
+        // Camera and microphone warnings spend a warning in every mode that
+        // uses the webcam, including when face alerts are not counted.
+        $statuses = array_merge($statuses, quizaccess_quizproctoring_device_statuses());
+    }
     if ($countface) {
         // Head-turn alerts are read from the webcam as well, so they belong with
-        // the rest of the webcam group rather than on their own. Camera and
-        // microphone warnings are not in that group: they alert, and they do
-        // not move the threshold.
+        // the rest of the webcam group rather than on their own.
         $statuses = array_merge($statuses, quizaccess_quizproctoring_face_alert_statuses());
     }
     return array_values(array_unique($statuses));
@@ -2117,13 +2120,9 @@ function quizproctoring_storeimage_realtime_response(
         return $e->redirectpayload;
     } catch (moodle_exception $e) {
         $payload = [
-            'errorcode' => 1,
+            'errorcode' => $status,
             'error' => $e->getMessage(),
         ];
-        // Camera and microphone alerts still pop up. They do not count.
-        if (in_array($status, quizaccess_quizproctoring_device_statuses(), true)) {
-            $payload['counted'] = false;
-        }
         if ($eyecheckon && $status === QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED) {
             $payload['status'] = 'eyecheckon';
         }

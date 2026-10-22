@@ -7300,8 +7300,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
                             showPluginErrorPopup(response);
                             return;
                         }
-                        if (proctorlinkWarningCounts.facetrack &&
-                                warningCountsTowardThreshold(response)) {
+                        if (warningCountsTowardThreshold(response)) {
                             var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
                             var leftwarnings = Math.max(warningsl - 1, 0);
                             localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
@@ -10750,22 +10749,25 @@ function handleRealtimeWarningXhrError(xhr, fallbackmessage, cmid, attemptid) {
 }
 
 /**
- * Camera and microphone warnings pop up and do not move the threshold.
+ * Whether this warning spends one of the remaining warnings.
+ *
+ * Camera and microphone warnings always do. Other webcam warnings do only
+ * when Count face track alerts is on.
  *
  * @param {Object} response AJAX payload
  * @return {boolean}
  */
 function warningCountsTowardThreshold(response) {
-    if (!response) {
-        return true;
-    }
-    if (response.counted === false) {
+    if (!response || response.counted === false) {
         return false;
     }
     var code = String(response.errorcode || '');
-    return code !== 'nocameradetected' &&
-        code !== 'nocameradisabled' &&
-        code !== 'nomicrophonedisabled';
+    if (code === 'nocameradetected' ||
+            code === 'nocameradisabled' ||
+            code === 'nomicrophonedisabled') {
+        return true;
+    }
+    return !!proctorlinkWarningCounts.facetrack;
 }
 
 /**
@@ -10774,12 +10776,6 @@ function warningCountsTowardThreshold(response) {
  * @return {void}
  */
 function decrementWarningCounter() {
-    // Every caller is a webcam alert. When those are not counted towards the
-    // threshold the countdown must not move, or the student is told they are
-    // closer to submission than they are.
-    if (!proctorlinkWarningCounts.facetrack) {
-        return;
-    }
     const warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
     const leftwarnings = Math.max(warningsl - 1, 0);
     localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
