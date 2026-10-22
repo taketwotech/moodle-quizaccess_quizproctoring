@@ -246,7 +246,7 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
         } catch (moodle_exception $e) {
             throw new \quizaccess_quizproctoring\ajax_result([
-                'errorcode' => 1,
+                'errorcode' => QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED,
                 'error' => $e->getMessage(),
             ]);
         }
