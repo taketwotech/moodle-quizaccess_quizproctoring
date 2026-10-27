@@ -39,6 +39,7 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
     let enabled = false;
     let active = false;
     let landmarker = null;
+    let landmarkerMaxFaces = 0;
     let modelPromise = null;
     let rafId = null;
     let runtime = null;
@@ -379,13 +380,54 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
     }
 
     /**
+     * Create Face Landmarker with GPU, then CPU if GPU fails.
+     *
+     * @param {Object} FaceLandmarkerClass MediaPipe class
+     * @param {Object} vision FilesetResolver result
+     * @param {string} modelUrl model asset URL
+     * @return {Promise<Object>}
+     */
+    function createLandmarker(FaceLandmarkerClass, vision, modelUrl) {
+        // Allow up to 3 faces so identity setup can reject multi-person frames.
+        // Eye tracking still uses the first face only.
+        const options = {
+            runningMode: 'VIDEO',
+            numFaces: 3,
+            outputFaceBlendshapes: false,
+            outputFacialTransformationMatrixes: false,
+        };
+        return FaceLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
+            baseOptions: {modelAssetPath: modelUrl, delegate: 'GPU'},
+        })).catch(function() {
+            return FaceLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
+                baseOptions: {modelAssetPath: modelUrl, delegate: 'CPU'},
+            }));
+        });
+    }
+
+    /**
      * Preload MediaPipe Face Landmarker.
      *
+     * @param {boolean} [force] load even when eye-tracking is disabled (identity setup checks)
      * @return {Promise<Object|null>}
      */
-    function preloadModel() {
-        if (!enabled) {
+    function preloadModel(force) {
+        if (!force && !enabled) {
             return Promise.resolve(null);
+        }
+        // Identity setup needs multi-face detection. Recreate if an older
+        // single-face instance was already loaded for eye tracking only.
+        if (force && landmarker && landmarkerMaxFaces < 3) {
+            try {
+                if (typeof landmarker.close === 'function') {
+                    landmarker.close();
+                }
+            } catch (e) {
+                // Ignore.
+            }
+            landmarker = null;
+            landmarkerMaxFaces = 0;
+            modelPromise = null;
         }
         if (landmarker) {
             return Promise.resolve(landmarker);
@@ -412,25 +454,18 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
                 return FilesetResolver.forVisionTasks(wasmBase);
             })
             .then(function(vision) {
-                return FaceLandmarkerClass.createFromOptions(vision, {
-                    baseOptions: {
-                        modelAssetPath: modelUrl,
-                        delegate: 'GPU',
-                    },
-                    runningMode: 'VIDEO',
-                    numFaces: 1,
-                    outputFaceBlendshapes: false,
-                    outputFacialTransformationMatrixes: false,
-                });
+                return createLandmarker(FaceLandmarkerClass, vision, modelUrl);
             })
             .then(function(instance) {
                 landmarker = instance;
+                landmarkerMaxFaces = 3;
                 // eslint-disable-next-line no-console
                 console.info('[QuizProctoring][EyeTracking] Face Landmarker ready');
                 return instance;
             })
             .catch(function(error) {
                 modelPromise = null;
+                landmarkerMaxFaces = 0;
                 // eslint-disable-next-line no-console
                 console.error('[QuizProctoring][EyeTracking] Model preload failed:', error);
                 return null;
@@ -505,6 +540,34 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
                 start();
             } else {
                 window.addEventListener('load', start, {once: true});
+            }
+        },
+
+        /**
+         * Ensure Face Landmarker is loaded (shared with identity setup checks).
+         * Always loads — setup checks must work even when eye tracking is off.
+         *
+         * @return {Promise} Resolves with the landmarker instance or null
+         */
+        ensureLandmarker: function() {
+            return preloadModel(true);
+        },
+
+        /**
+         * Run Face Landmarker on a video frame.
+         *
+         * @param {HTMLVideoElement} videoEl video element
+         * @param {number} timestampMs performance.now() timestamp
+         * @return {Object|null} MediaPipe result or null
+         */
+        detectForVideo: function(videoEl, timestampMs) {
+            if (!landmarker || !videoEl || videoEl.readyState < 2) {
+                return null;
+            }
+            try {
+                return landmarker.detectForVideo(videoEl, timestampMs);
+            } catch (e) {
+                return null;
             }
         },
 

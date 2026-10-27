@@ -1634,3 +1634,107 @@ body.proctorlink-screenshare-fallback::before {
 #page-mod-quiz-view .quizattempt .quizproctoring-student-config-notice {
     display: none;
 }
+
+/* Identity preflight setup checks (auto-capture when all green). */
+.qp-setup-checks-title {
+    font-weight: 600;
+}
+
+.qp-setup-check-list {
+    margin: 0;
+    padding: 0;
+}
+
+.qp-setup-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.qp-setup-check:last-of-type {
+    border-bottom: 0;
+}
+
+.qp-setup-check-icon {
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+    line-height: 22px;
+    text-align: center;
+    border-radius: 50%;
+    font-size: 13px;
+    font-weight: 700;
+    color: #6a737b;
+    background: #e9ecef;
+}
+
+.qp-setup-check-ok .qp-setup-check-icon {
+    color: #fff;
+    background: #28a745;
+}
+
+.qp-setup-check-bad .qp-setup-check-icon {
+    color: #6a737b;
+    background: #e9ecef;
+}
+
+.qp-setup-check-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.qp-setup-check-label {
+    font-weight: 600;
+    color: #1d2125;
+}
+
+.qp-setup-check-detail {
+    font-size: 0.875rem;
+    color: #6a737b;
+}
+
+.qp-setup-check-ok .qp-setup-check-detail {
+    color: #28a745;
+}
+
+.qp-setup-required {
+    margin-left: 6px;
+    vertical-align: middle;
+    font-weight: 500;
+}
+
+.qp-setup-mic-meter-wrap {
+    display: block;
+    margin-top: 6px;
+    height: 6px;
+    width: 100%;
+    max-width: 220px;
+    border-radius: 3px;
+    background: #e9ecef;
+    overflow: hidden;
+}
+
+.qp-setup-mic-meter {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: #0f6cbf;
+    transition: width 80ms linear;
+}
+
+.qp-setup-checks-note {
+    margin-top: 10px;
+}
+
+#id_submitbutton.qp-setup-ready {
+    box-shadow: 0 0 0 3px rgba(40, 167, 69, 0.35);
+}
+
+/* Hidden until a single-face identity photo has been auto-captured. */
+#id_submitbutton.qp-setup-start-hidden {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
+}

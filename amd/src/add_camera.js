@@ -475,9 +475,10 @@ define([
     'core/str',
     'quizaccess_quizproctoring/modal',
     'quizaccess_quizproctoring/eye_tracking',
+    'quizaccess_quizproctoring/setup_checks',
     'quizaccess_quizproctoring/service'
 ],
-function($, str, ModalFactory, EyeTracking, Service) {
+function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var ModalEvents = ModalFactory.events;
 
     // jQuery serialises object data before prefilters run, so append the key
@@ -510,24 +511,26 @@ function($, str, ModalFactory, EyeTracking, Service) {
         this.quizid = quizid;
         this.mainimage = mainimage;
         this.attemptid = attemptid;
-        $("#id_submitbutton").prop("disabled", true);
+        if (mainimage) {
+            hideStartAttemptUntilReady();
+        } else {
+            $("#id_submitbutton").prop("disabled", true);
+        }
         docElement.off('popup.quizproctoring').on('popup.quizproctoring', this.showpopup.bind(this));
     };
 
     $('#id_consentcheckbox').on('change', function() {
         // There is no identity photo to wait for without the webcam. Set here
         // rather than once, because cancelling the dialogue resets it to 0.
-                if (screenShareOnly) {
-                    $('#userimageset').val(1);
-                }
+        if (screenShareOnly) {
+            $('#userimageset').val(1);
+        }
         if (!$(this).is(':checked')) {
-            $("#id_submitbutton").prop("disabled", true);
+            $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
         } else if ($(this).is(':checked') && $('#userimageset').val() == 0) {
-            $("#id_submitbutton").prop("disabled", true);
+            $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
         } else if ($(this).is(':checked') && $('#userimageset').val() == 1) {
-            if (!screenShareRequired || screenShareGranted) {
-                $("#id_submitbutton").prop("disabled", false);
-            }
+            enableStartAttemptIfReady();
         }
     });
 
@@ -568,12 +571,14 @@ function($, str, ModalFactory, EyeTracking, Service) {
         // Ask for the mic during identity capture too so iOS/Android can grant it
         // on the Start tap; the attempt page cannot show that prompt later.
         const wantAudio = ASK_AUDIO;
+        // Identity setup checks need a live mic; keep audio on the stream when possible.
         const requireAudio = wantAudio && USE_AUDIO && !cameraInstance.mainimage;
+        const strictAudio = wantAudio && Boolean(cameraInstance.mainimage);
         beginMediaAcquire(cameraInstance.cmid, cameraInstance.attemptid, cameraInstance.mainimage, requireAudio);
         const mediaPromise = existingStream ?
             ensureStreamIsFrontCamera(existingStream, wantAudio) :
             preparePopupCameraAccess().then(function() {
-                return requestPreferredUserMediaWithRetry(wantAudio, false);
+                return requestPreferredUserMediaWithRetry(wantAudio, strictAudio);
             });
         return mediaPromise
             .then(function(stream) {
@@ -654,7 +659,13 @@ function($, str, ModalFactory, EyeTracking, Service) {
                             !isPreflightCaptureVideo(videoElement)) {
                         bindVideoDrag(videoElement);
                     }
-                    takePictureButton.prop('disabled', false);
+                    if (cameraInstance.mainimage) {
+                        takePictureButton.hide().prop('disabled', true);
+                        $('#' + cameraInstance.retakeid).hide();
+                        startIdentitySetupChecks(cameraInstance, videoElement, stream);
+                    } else {
+                        takePictureButton.prop('disabled', false);
+                    }
                 } else {
                     localMediaStream = stream;
                     var attachTries = 0;
@@ -667,7 +678,13 @@ function($, str, ModalFactory, EyeTracking, Service) {
                                 document.getElementById('canvas');
                             attachStreamToVideoElement(el, stream);
                             $(el).show();
-                            takePictureButton.prop('disabled', false);
+                            if (cameraInstance.mainimage) {
+                                takePictureButton.hide().prop('disabled', true);
+                                $('#' + cameraInstance.retakeid).hide();
+                                startIdentitySetupChecks(cameraInstance, el, stream);
+                            } else {
+                                takePictureButton.prop('disabled', false);
+                            }
                             return;
                         }
                         attachTries += 1;
@@ -701,13 +718,89 @@ function($, str, ModalFactory, EyeTracking, Service) {
             });
     };
 
-    Camera.prototype.takepicture = function() {
+    /**
+     * Keep Start attempt hidden until a single-face identity photo is stored.
+     *
+     * @return {void}
+     */
+    function hideStartAttemptUntilReady() {
+        $('#userimageset').val(0);
+        $('#id_submitbutton')
+            .prop('disabled', true)
+            .removeClass('qp-setup-ready')
+            .addClass('qp-setup-start-hidden')
+            .hide();
+    }
+
+    /**
+     * Show Start attempt after a successful single-face identity capture.
+     *
+     * @return {void}
+     */
+    function enableStartAttemptIfReady() {
+        $('#userimageset').val(1);
+        if ($('#id_consentcheckbox').length && !$('#id_consentcheckbox').is(':checked')) {
+            $('#id_submitbutton')
+                .prop('disabled', true)
+                .removeClass('qp-setup-ready')
+                .removeClass('qp-setup-start-hidden')
+                .show();
+            return;
+        }
+        if (screenShareRequired && !screenShareGranted) {
+            $('#id_submitbutton')
+                .prop('disabled', true)
+                .removeClass('qp-setup-ready')
+                .removeClass('qp-setup-start-hidden')
+                .show();
+            return;
+        }
+        $('#id_submitbutton')
+            .prop('disabled', false)
+            .removeClass('qp-setup-start-hidden')
+            .addClass('qp-setup-ready')
+            .show();
+    }
+
+    /**
+     * Start identity setup checks and auto-capture when all checks hold.
+     *
+     * @param {Camera} cameraInstance
+     * @param {HTMLVideoElement} videoElement
+     * @param {MediaStream} stream
+     * @return {void}
+     */
+    function startIdentitySetupChecks(cameraInstance, videoElement, stream) {
+        if (!cameraInstance || !cameraInstance.mainimage || !videoElement) {
+            return;
+        }
+        hideStartAttemptUntilReady();
+        $('#fitem_id_user_takepicture, #fitem_id_user_retake, #takepicture, #retake').hide();
+        SetupChecks.start({
+            video: videoElement,
+            stream: stream,
+            onReadyCapture: function() {
+                // Hard gate: never store the main image with more than one face.
+                if (SetupChecks.getLastFaceCount() !== 1) {
+                    SetupChecks.resetCaptureGate();
+                    return;
+                }
+                cameraInstance.takepicture({auto: true});
+            }
+        });
+    }
+
+    Camera.prototype.takepicture = function(options) {
         const cameraInstance = this;
+        const autoCapture = !!(options && options.auto);
         this.video = document.getElementById(this.videoid) || this.video;
         this.canvas = document.getElementById(this.canvasid) || this.canvas;
         const video = this.video;
         const canvas = this.canvas;
         if (!video || !canvas) {
+            if (autoCapture) {
+                SetupChecks.resetCaptureGate();
+            }
             return;
         }
 
@@ -740,11 +833,14 @@ function($, str, ModalFactory, EyeTracking, Service) {
         const ctx = canvas.getContext('2d');
         ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight);
 
-        const data = canvas.toDataURL('image/png');
+        // JPEG for Moodle store and for the S3 identity/reference upload.
+        const data = this.mainimage
+            ? canvas.toDataURL('image/jpeg', 0.92)
+            : canvas.toDataURL('image/png');
 
         // Stay on the live camera until the server answers. Start stays disabled
         // for that whole wait, which is what the old ajax.php success path did.
-        $("#id_submitbutton").prop("disabled", true);
+        $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
         $('#' + this.takepictureid).prop('disabled', true);
 
         let requestData = {
@@ -758,6 +854,14 @@ function($, str, ModalFactory, EyeTracking, Service) {
         }
 
         const showAcceptedStill = () => {
+            // Auto identity capture keeps the live preview; no retake step.
+            if (autoCapture && cameraInstance.mainimage) {
+                $('#' + cameraInstance.videoid).show();
+                $('#' + cameraInstance.canvasid).hide();
+                $('#' + cameraInstance.takepictureid).hide();
+                $('#' + cameraInstance.retakeid).hide();
+                return;
+            }
             $('#' + cameraInstance.videoid).hide();
             $('#' + cameraInstance.takepictureid).hide();
             $('#' + cameraInstance.canvasid).show();
@@ -769,19 +873,29 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 if (response && response.errorcode) {
                     $('#userimageset').val(0);
                     showPluginErrorPopup(response);
+                    if (autoCapture) {
+                        SetupChecks.resetCaptureGate();
+                    }
                     revertPreflightCapture(cameraInstance);
                 } else if (response && (response.status === true || response.status === 'true')) {
                     showAcceptedStill();
-                    $('#userimageset').val(1);
-                    if ($('#id_consentcheckbox').is(':checked')) {
-                        if (!screenShareRequired || screenShareGranted) {
-                            $("#id_submitbutton").prop("disabled", false);
-                        }
+                    if (cameraInstance.mainimage) {
+                        // Hold until Start attempt → create-session issues the
+                        // ingest ticket; then flush as S3 kind=identity reference.
+                        holdIdentityFrameForUpload(data, cameraInstance.cmid);
+                        flushHeldIdentityReference();
+                    }
+                    enableStartAttemptIfReady();
+                    if (autoCapture && cameraInstance.mainimage) {
+                        SetupChecks.stop();
                     }
                 } else if (requestData.mainimage) {
                     const unavailablemsg = (response && response.message) ? response.message :
                         M.util.get_string('verificationunavailable', 'quizaccess_quizproctoring');
                     $(document).trigger('popup', unavailablemsg);
+                    if (autoCapture) {
+                        SetupChecks.resetCaptureGate();
+                    }
                     revertPreflightCapture(cameraInstance);
                 } else {
                     showAcceptedStill();
@@ -790,6 +904,9 @@ function($, str, ModalFactory, EyeTracking, Service) {
             }).catch(function() {
                 $('#' + cameraInstance.takepictureid).prop('disabled', false);
                 if (requestData.mainimage) {
+                    if (autoCapture) {
+                        SetupChecks.resetCaptureGate();
+                    }
                     $(document).trigger('popup',
                         M.util.get_string('verificationunavailable', 'quizaccess_quizproctoring'));
                     revertPreflightCapture(cameraInstance);
@@ -914,6 +1031,13 @@ function($, str, ModalFactory, EyeTracking, Service) {
     /** Attempt the count is reported against. */
     var uploadCmid = 0;
     var uploadAttemptId = 0;
+    /**
+     * Main/identity photo held across Start attempt until /create-session
+     * issues an upload ticket. Uploaded as kind=identity → S3 reference.jpg
+     * for impersonation matching.
+     */
+    var IDENTITY_HOLD_KEY = 'quizproctoring_identity_ref';
+    var identityUploadInFlight = false;
 
     /** Frames waiting to go, oldest first. */
     var uploadQueue = [];
@@ -948,6 +1072,164 @@ function($, str, ModalFactory, EyeTracking, Service) {
         uploadBase = base || '';
         uploadSessionId = sessionid || '';
         uploadToken = token || '';
+        if (frameUploadEnabled()) {
+            flushHeldIdentityReference();
+        }
+    }
+
+    /**
+     * Convert a canvas data URL to JPEG for ProctorLink reference storage.
+     *
+     * @param {string} dataurl
+     * @return {string}
+     */
+    function dataUrlAsJpeg(dataurl) {
+        if (!dataurl) {
+            return '';
+        }
+        if (/^data:image\/jpeg/i.test(dataurl) || /^data:image\/jpg/i.test(dataurl)) {
+            return dataurl;
+        }
+        try {
+            var img = document.createElement('img');
+            // Synchronous path via canvas when the source is already a data URL
+            // we just drew — rebuild from an Image only if needed.
+            var canvas = document.createElement('canvas');
+            var probe = new Image();
+            // For data URLs created in this same document, draw via temporary img
+            // is async; prefer re-encoding through an offscreen canvas when possible.
+            // Fallback: return original and let content-type follow the blob.
+            probe.src = dataurl;
+            // If already decoded in cache (same-origin data URL), width is available
+            // synchronously in most browsers after setting src.
+            if (!probe.width || !probe.height) {
+                return dataurl;
+            }
+            canvas.width = probe.width;
+            canvas.height = probe.height;
+            canvas.getContext('2d').drawImage(probe, 0, 0);
+            return canvas.toDataURL('image/jpeg', 0.92);
+        } catch (e) {
+            return dataurl;
+        }
+    }
+
+    /**
+     * Keep the setup main image until Start attempt creates the upload session.
+     * Uses sessionStorage and localStorage so a quiz popup/iframe can read it.
+     *
+     * @param {string} dataurl Captured identity photo
+     * @param {number} cmid Course module id
+     * @return {void}
+     */
+    function holdIdentityFrameForUpload(dataurl, cmid) {
+        if (!dataurl) {
+            return;
+        }
+        var payload = JSON.stringify({
+            dataurl: dataurl,
+            cmid: cmid || 0,
+            at: Date.now()
+        });
+        window.__proctorlinkHeldIdentity = dataurl;
+        try {
+            window.sessionStorage.setItem(IDENTITY_HOLD_KEY, payload);
+        } catch (e) {
+            // Ignore.
+        }
+        try {
+            // Shared across popup/opener on the same origin.
+            window.localStorage.setItem(IDENTITY_HOLD_KEY, payload);
+        } catch (e2) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * @return {string} Held identity data URL, or empty
+     */
+    function readHeldIdentityFrame() {
+        var sources = [];
+        try {
+            sources.push(window.sessionStorage.getItem(IDENTITY_HOLD_KEY));
+        } catch (e) {
+            // Ignore.
+        }
+        try {
+            sources.push(window.localStorage.getItem(IDENTITY_HOLD_KEY));
+        } catch (e2) {
+            // Ignore.
+        }
+        for (var i = 0; i < sources.length; i++) {
+            if (!sources[i]) {
+                continue;
+            }
+            try {
+                var parsed = JSON.parse(sources[i]);
+                if (parsed && parsed.dataurl) {
+                    // Drop holds older than 2 hours.
+                    if (parsed.at && (Date.now() - Number(parsed.at)) > 2 * 60 * 60 * 1000) {
+                        continue;
+                    }
+                    return parsed.dataurl;
+                }
+            } catch (e3) {
+                // Ignore.
+            }
+        }
+        return window.__proctorlinkHeldIdentity || '';
+    }
+
+    /**
+     * @return {void}
+     */
+    function clearHeldIdentityFrame() {
+        try {
+            window.sessionStorage.removeItem(IDENTITY_HOLD_KEY);
+        } catch (e) {
+            // Ignore.
+        }
+        try {
+            window.localStorage.removeItem(IDENTITY_HOLD_KEY);
+        } catch (e2) {
+            // Ignore.
+        }
+        window.__proctorlinkHeldIdentity = null;
+    }
+
+    /**
+     * Upload the held main image as the ProctorLink reference (S3 identity).
+     *
+     * Runs after Start attempt when the ingest ticket exists. Impersonation
+     * matching uses this reference against later exam frames.
+     *
+     * @return {void}
+     */
+    function flushHeldIdentityReference() {
+        if (!directFrameUpload || !frameUploadEnabled() || identityUploadInFlight) {
+            return;
+        }
+        var dataurl = readHeldIdentityFrame();
+        if (!dataurl) {
+            return;
+        }
+        identityUploadInFlight = true;
+        var jpegUrl = dataUrlAsJpeg(dataurl);
+        uploadOneFrame({
+            seq: -1,
+            ts: Math.floor(Date.now() / 1000),
+            dataurl: jpegUrl || dataurl,
+            kind: 'identity'
+        }).then(function() {
+            clearHeldIdentityFrame();
+            return null;
+        }).catch(function() {
+            // Keep the hold and retry on the next ticket/configure call.
+            return null;
+        }).then(function() {
+            identityUploadInFlight = false;
+            return null;
+        });
     }
 
     /**
@@ -979,6 +1261,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
         }
         configureFrameUpload(held.base, held.sessionid, held.token);
         bindUploadedFrameSeal();
+        flushHeldIdentityReference();
         return frameUploadEnabled();
     }
 
@@ -1058,6 +1341,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer ' + uploadToken
         };
+        var isIdentity = item.kind === 'identity';
         return window.fetch(uploadBase + '/frames/presign', {
             method: 'POST',
             headers: headers,
@@ -1065,7 +1349,8 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 sessionId: uploadSessionId,
                 seq: item.seq,
                 ts: item.ts,
-                contentType: blob.type
+                contentType: blob.type || 'image/jpeg',
+                kind: isIdentity ? 'identity' : 'frame'
             })
         }).then(function(response) {
             if (!response.ok) {
@@ -1092,14 +1377,18 @@ function($, str, ModalFactory, EyeTracking, Service) {
                 body: JSON.stringify({
                     sessionId: uploadSessionId,
                     seq: item.seq,
-                    key: key
+                    key: key,
+                    kind: isIdentity ? 'identity' : 'frame'
                 })
             }).then(function(response) {
                 if (!response.ok) {
                     throw new Error('commit ' + response.status);
                 }
-                uploadSent++;
-                reportUploadedFrames(false);
+                // Identity is the reference photo, not an exam keyframe count.
+                if (!isIdentity) {
+                    uploadSent++;
+                    reportUploadedFrames(false);
+                }
             });
         });
     }
@@ -1178,11 +1467,10 @@ function($, str, ModalFactory, EyeTracking, Service) {
         var args = {
             cmid: uploadCmid,
             attemptid: uploadAttemptId,
-            framesync: 1
+            framesync: 1,
+            // Always store a number (0 if none sent) so /end-session can seal.
+            uploadedframes: frameUploadEnabled() ? uploadSent : 0
         };
-        if (frameUploadEnabled()) {
-            args.uploadedframes = uploadSent;
-        }
         if (sync === 'keepalive') {
             postFrameCountKeepalive(args);
             return;
@@ -1328,9 +1616,16 @@ function($, str, ModalFactory, EyeTracking, Service) {
         $('#' + this.canvasid).hide();
         $('#' + this.retakeid).hide();
         $('#' + this.videoid).show();
-        $('#' + this.takepictureid).show();
+        $('#' + this.takepictureid).hide();
         $('#userimageset').val(0);
-        $("#id_submitbutton").prop("disabled", true);
+        $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
+        if (this.mainimage && localMediaStream) {
+            startIdentitySetupChecks(
+                this,
+                document.getElementById(this.videoid) || this.video,
+                localMediaStream
+            );
+        }
     };
 
     /**
@@ -7323,10 +7618,13 @@ function($, str, ModalFactory, EyeTracking, Service) {
     Camera.prototype.retake = function() {
         $('#userimageset').val(0);
         $('#' + this.videoid).show(this.cmid);
-        $('#' + this.takepictureid).show();
+        $('#' + this.takepictureid).hide();
         $('#' + this.canvasid).hide();
         $('#' + this.retakeid).hide();
-        $("#id_submitbutton").prop("disabled", true);
+        $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
+        if (this.mainimage && localMediaStream) {
+            startIdentitySetupChecks(this, document.getElementById(this.videoid) || this.video, localMediaStream);
+        }
     };
     Camera.prototype.showpopup = function(event, message) {
         const cameraInstance = this;
@@ -7375,6 +7673,7 @@ function($, str, ModalFactory, EyeTracking, Service) {
 
     Camera.prototype.stopcamera = function() {
         stopFrontCameraGuard();
+        SetupChecks.stop();
         EyeTracking.stop(false);
         // The preflight dialogue can be cancelled and reopened without a page
         // load, and startPreflightCameraWhenReady() refuses to run a second time
@@ -7428,10 +7727,12 @@ function($, str, ModalFactory, EyeTracking, Service) {
             }
             el.style.display = 'none';
         });
-        $('#takepicture').show();
+        SetupChecks.stop();
+        $('#takepicture').hide();
         $('#retake').hide();
+        $('#qp-setup-checks').hide();
         $('#userimageset').val(0);
-        $('#id_submitbutton').prop('disabled', true);
+        $('#id_submitbutton').prop('disabled', true).removeClass('qp-setup-ready');
         enableQuizStartButton();
         hideQuizIframeLoading();
         var loading = document.getElementById('proctorlink-quiz-loading');

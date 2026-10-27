@@ -2811,9 +2811,9 @@ function quizaccess_quizproctoring_close_attempt_session($attemptid, $reason) {
         return;
     }
     try {
-        // What the browser said it uploaded, if it said anything. The server
-        // compares it with what it committed, which is how a gap becomes a
-        // number in the report rather than a silence.
+        // Always send a count. Dashboard seals proctoring_sessions only when
+        // frames is present; omitting it left status active and framesClaimed
+        // null. Zero means the browser never reported uploads, not "unknown".
         $frames = $DB->get_field_sql(
             "SELECT uploadedframes
                FROM {quizaccess_quizproctoring_ma}
@@ -2825,7 +2825,7 @@ function quizaccess_quizproctoring_close_attempt_session($attemptid, $reason) {
         \quizaccess_quizproctoring\api::end_session(
             $attemptid,
             $reason,
-            $frames === false ? null : (int) $frames
+            $frames === false ? 0 : (int) $frames
         );
     } catch (\Throwable $e) {
         return;

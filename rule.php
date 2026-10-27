@@ -377,6 +377,21 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'screensharewindowrejected',
                 'screensharenotsupported',
                 'screensharefailed',
+                'setupcheckmicok',
+                'setupcheckmicspeak',
+                'setupcheckmicmissing',
+                'setupcheckfaceok',
+                'setupcheckfacebad',
+                'setupcheckfacemulti',
+                'setupcheckfacedetail',
+                'setupchecklightok',
+                'setupchecklightbad',
+                'setupchecksharpok',
+                'setupchecksharpbad',
+                'setupchecksteadyok',
+                'setupchecksteadybad',
+                'setupchecksteadydetail',
+                'setupcheckmodelfail',
             ],
             'quizaccess_quizproctoring'
         );
@@ -461,6 +476,19 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         if (!$screenshareonly) {
             $mform->addElement('html', $PAGE->get_renderer('quizaccess_quizproctoring')->render(
                 new \quizaccess_quizproctoring\output\page('quizaccess_quizproctoring/preflight_actions', [
+                    'setupchecks' => get_string('setupchecks', 'quizaccess_quizproctoring'),
+                    'setupchecksnote' => get_string('setupchecksnote', 'quizaccess_quizproctoring'),
+                    'setupcheckrequired' => get_string('setupcheckrequired', 'quizaccess_quizproctoring'),
+                    'setupcheckmic' => get_string('setupcheckmic', 'quizaccess_quizproctoring'),
+                    'setupcheckmicdetail' => get_string('setupcheckmicdetail', 'quizaccess_quizproctoring'),
+                    'setupcheckface' => get_string('setupcheckface', 'quizaccess_quizproctoring'),
+                    'setupcheckfacedetail' => get_string('setupcheckfacedetail', 'quizaccess_quizproctoring'),
+                    'setupchecklight' => get_string('setupchecklight', 'quizaccess_quizproctoring'),
+                    'setupchecklightdetail' => get_string('setupchecklightdetail', 'quizaccess_quizproctoring'),
+                    'setupchecksharp' => get_string('setupchecksharp', 'quizaccess_quizproctoring'),
+                    'setupchecksharpdetail' => get_string('setupchecksharpdetail', 'quizaccess_quizproctoring'),
+                    'setupchecksteady' => get_string('setupchecksteady', 'quizaccess_quizproctoring'),
+                    'setupchecksteadydetail' => get_string('setupchecksteadydetail', 'quizaccess_quizproctoring'),
                     'takepicture' => get_string('takepicture', 'quizaccess_quizproctoring'),
                     'retake' => get_string('retake', 'quizaccess_quizproctoring'),
                 ])

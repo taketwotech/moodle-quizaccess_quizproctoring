@@ -1,21 +1,85 @@
 {{!
     @template quizaccess_quizproctoring/preflight_actions
 
-    Take-picture and retake controls.
+    Identity setup checks. Take/retake buttons stay in the DOM (hidden) so
+    existing JS selectors keep working; capture is automatic when checks pass.
 
     Context variables required for this template:
-    * takepicture - Take picture label
-    * retake - Retake label
+    * setupchecks - Setup checks heading
+    * setupcheckmic - Working mic label
+    * setupcheckmicdetail - Mic detail default
+    * setupcheckface - Face in frame label
+    * setupcheckfacedetail - Face detail default
+    * setupchecklight - Good lighting label
+    * setupchecklightdetail - Lighting detail default
+    * setupchecksharp - Working camera label
+    * setupchecksharpdetail - Sharpness detail default
+    * setupchecksteady - Steady camera label
+    * setupchecksteadydetail - Steady detail default
+    * setupcheckrequired - Required badge
+    * takepicture - Take picture label (hidden fallback)
+    * retake - Retake label (hidden fallback)
 }}
-<div id="fitem_id_user_takepicture" class="form-group row fitem">
-    <div class="col-md-3"></div>
+<div id="qp-setup-checks" class="form-group row fitem qp-setup-checks" style="display:none;">
+    <div class="col-md-3">
+        <span class="qp-setup-checks-title">{{setupchecks}}</span>
+    </div>
     <div class="col-md-9">
-        <button class="btn btn-primary" id="takepicture" type="button">{{takepicture}}</button>
+        <ul class="qp-setup-check-list list-unstyled mb-0">
+            <li id="qp-setup-check-mic" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                <span class="qp-setup-check-body">
+                    <span class="qp-setup-check-label">
+                        {{setupcheckmic}}
+                        <span class="badge badge-secondary qp-setup-required">{{setupcheckrequired}}</span>
+                    </span>
+                    <span class="qp-setup-check-detail">{{setupcheckmicdetail}}</span>
+                    <span class="qp-setup-mic-meter-wrap" aria-hidden="true">
+                        <span id="qp-setup-mic-meter" class="qp-setup-mic-meter"></span>
+                    </span>
+                </span>
+            </li>
+            <li id="qp-setup-check-face" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                <span class="qp-setup-check-body">
+                    <span class="qp-setup-check-label">{{setupcheckface}}</span>
+                    <span class="qp-setup-check-detail">{{setupcheckfacedetail}}</span>
+                </span>
+            </li>
+            <li id="qp-setup-check-lighting" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                <span class="qp-setup-check-body">
+                    <span class="qp-setup-check-label">{{setupchecklight}}</span>
+                    <span class="qp-setup-check-detail">{{setupchecklightdetail}}</span>
+                </span>
+            </li>
+            <li id="qp-setup-check-sharp" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                <span class="qp-setup-check-body">
+                    <span class="qp-setup-check-label">{{setupchecksharp}}</span>
+                    <span class="qp-setup-check-detail">{{setupchecksharpdetail}}</span>
+                </span>
+            </li>
+            <li id="qp-setup-check-steady" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                <span class="qp-setup-check-body">
+                    <span class="qp-setup-check-label">{{setupchecksteady}}</span>
+                    <span class="qp-setup-check-detail">{{setupchecksteadydetail}}</span>
+                </span>
+            </li>
+        </ul>
+        <p class="qp-setup-checks-note text-muted small mb-0">{{setupchecksnote}}</p>
     </div>
 </div>
-<div id="fitem_id_user_retake" class="form-group row fitem">
+<div id="fitem_id_user_takepicture" class="form-group row fitem d-none" hidden>
     <div class="col-md-3"></div>
     <div class="col-md-9">
-        <button class="btn btn-primary hidden" id="retake" type="button">{{retake}}</button>
+        <button class="btn btn-primary" id="takepicture" type="button" tabindex="-1" aria-hidden="true">{{takepicture}}</button>
+    </div>
+</div>
+<div id="fitem_id_user_retake" class="form-group row fitem d-none" hidden>
+    <div class="col-md-3"></div>
+    <div class="col-md-9">
+        <button class="btn btn-primary hidden" id="retake" type="button" tabindex="-1" aria-hidden="true">{{retake}}</button>
     </div>
 </div>
