@@ -391,9 +391,8 @@ class api {
             'attemptid' => (int) $attemptid,
             'reason' => $reason,
         ];
-        // Only when the browser told us. Sending a zero we invented would be
-        // worse than sending nothing: it reads as "the attempt uploaded
-        // nothing" rather than "we do not know".
+        // Always include frames when the caller passed a count (including 0).
+        // Dashboard recordClaimedFrames needs this field to seal the session.
         if ($frames !== null) {
             $payload['frames'] = (int) $frames;
         }

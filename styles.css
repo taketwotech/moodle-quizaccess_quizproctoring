@@ -162,20 +162,23 @@ video.quizaccess_quizproctoring-video:-webkit-full-screen,
 
 .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
 .mod_quiz_preflight_popup #video,
-.videohtml #video {
+.videohtml #video,
+.qp-preflight-setup #video {
     /* stylelint-disable declaration-no-important */
     position: static !important;
     left: auto !important;
     top: auto !important;
     bottom: auto !important;
     right: auto !important;
-    width: 320px !important;
-    height: 240px !important;
+    width: 240px !important;
+    height: 180px !important;
     max-width: 100% !important;
     max-height: none !important;
     pointer-events: none !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
+    border-radius: 8px;
+    background: #111;
 }
 
 .moodle-dialogue-base .mod_quiz_preflight_popup .proctorlink-video-wrap,
@@ -1635,9 +1638,54 @@ body.proctorlink-screenshare-fallback::before {
     display: none;
 }
 
-/* Identity preflight setup checks (auto-capture when all green). */
+/* Identity preflight: smaller camera left, checks right (stacks on mobile). */
+.qp-preflight-setup {
+    width: 100%;
+    margin: 0 0 1rem;
+}
+
+.qp-preflight-setup-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 16px 24px;
+    width: 100%;
+}
+
+.qp-preflight-video-col {
+    flex: 0 0 auto;
+    max-width: 100%;
+}
+
+.qp-preflight-checks-col {
+    flex: 1 1 220px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.qp-preflight-video-wrap,
+.qp-preflight-canvas-wrap {
+    display: block;
+}
+
+.qp-preflight-setup #canvas {
+    width: 240px;
+    height: 180px;
+    max-width: 100%;
+    border-radius: 8px;
+}
+
+.qp-setup-checks {
+    width: 100%;
+}
+
+.qp-setup-checks-heading {
+    margin-bottom: 8px;
+}
+
 .qp-setup-checks-title {
     font-weight: 600;
+    font-size: 1rem;
 }
 
 .qp-setup-check-list {
@@ -1737,4 +1785,55 @@ body.proctorlink-screenshare-fallback::before {
 #id_submitbutton.qp-setup-start-hidden {
     /* stylelint-disable-next-line declaration-no-important */
     display: none !important;
+}
+
+/* iPad / narrow tablet: keep side-by-side when space allows. */
+@media (max-width: 992px) {
+    .qp-preflight-setup-grid {
+        gap: 12px 16px;
+    }
+
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
+    .mod_quiz_preflight_popup #video,
+    .videohtml #video,
+    .qp-preflight-setup #video,
+    .qp-preflight-setup #canvas {
+        /* stylelint-disable declaration-no-important */
+        width: 200px !important;
+        height: 150px !important;
+        /* stylelint-enable declaration-no-important */
+    }
+}
+
+/* Phones: stack video above checks, full-width preview. */
+@media (max-width: 767px) {
+    .qp-preflight-setup-grid {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .qp-preflight-video-col,
+    .qp-preflight-checks-col {
+        flex: 1 1 auto;
+        width: 100%;
+    }
+
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
+    .mod_quiz_preflight_popup #video,
+    .videohtml #video,
+    .qp-preflight-setup #video,
+    .qp-preflight-setup #canvas {
+        /* stylelint-disable declaration-no-important */
+        width: 100% !important;
+        height: auto !important;
+        aspect-ratio: 4 / 3;
+        max-width: 280px !important;
+        /* stylelint-enable declaration-no-important */
+        display: block;
+        margin: 0 auto;
+    }
+
+    .qp-setup-mic-meter-wrap {
+        max-width: 100%;
+    }
 }
