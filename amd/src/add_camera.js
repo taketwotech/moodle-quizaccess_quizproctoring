@@ -624,7 +624,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         e.preventDefault();
                     });
 
-                    if (stream.getVideoTracks()[0]) {
+                    if (cameraInstance.mainimage) {
+                        bindPreflightCameraLostHandlers(cameraInstance, stream, takePictureButton);
+                    } else if (stream.getVideoTracks()[0]) {
                         stream.getVideoTracks()[0].onended = function() {
                             if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
                                 return;
@@ -638,12 +640,18 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         };
                     }
 
-                    if (USE_AUDIO) {
+                    // Warn on mic loss only when live proctoring or audio recording requires it.
+                    if (ASK_AUDIO) {
                         const audioTrack = stream.getAudioTracks()[0];
                         if (audioTrack) {
                             mobileAudioPermissionSettled = true;
                             audioTrack.onended = function() {
-                                if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                                if (quizTerminationInProgress || shouldSuppressMediaAlerts() ||
+                                        !ASK_AUDIO) {
+                                    return;
+                                }
+                                if (cameraInstance.mainimage) {
+                                    handlePreflightCameraLost(cameraInstance);
                                     return;
                                 }
                                 reportMissingMediaIfNeeded(
@@ -679,10 +687,24 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                             attachStreamToVideoElement(el, stream);
                             $(el).show();
                             if (cameraInstance.mainimage) {
+                                bindPreflightCameraLostHandlers(cameraInstance, stream, takePictureButton);
                                 takePictureButton.hide().prop('disabled', true);
                                 $('#' + cameraInstance.retakeid).hide();
                                 startIdentitySetupChecks(cameraInstance, el, stream);
                             } else {
+                                if (stream.getVideoTracks()[0]) {
+                                    stream.getVideoTracks()[0].onended = function() {
+                                        if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                                            return;
+                                        }
+                                        takePictureButton.prop('disabled', true);
+                                        reportMissingMediaIfNeeded(
+                                            cameraInstance.cmid,
+                                            cameraInstance.attemptid,
+                                            cameraInstance.mainimage
+                                        );
+                                    };
+                                }
                                 takePictureButton.prop('disabled', false);
                             }
                             return;
@@ -699,6 +721,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                                 // Ignore.
                             }
                             takePictureButton.prop('disabled', true);
+                            if (cameraInstance.mainimage) {
+                                handlePreflightCameraLost(cameraInstance);
+                            }
                         }
                     };
                     attachTick();
@@ -708,7 +733,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             .catch(function() {
                 endMediaAcquire();
                 takePictureButton.prop('disabled', true);
-                if (!cameraInstance.mainimage && !shouldDeferMediaDisabledAlert()) {
+                if (cameraInstance.mainimage) {
+                    handlePreflightCameraLost(cameraInstance);
+                    return;
+                }
+                if (!shouldDeferMediaDisabledAlert()) {
                     reportMissingMediaIfNeeded(
                         cameraInstance.cmid,
                         cameraInstance.attemptid,
@@ -730,6 +759,148 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             .removeClass('qp-setup-ready')
             .addClass('qp-setup-start-hidden')
             .hide();
+    }
+
+    /** @type {number|null} */
+    var preflightMediaWatchId = null;
+    /** @type {boolean} */
+    var preflightCameraLostWarned = false;
+
+    /**
+     * Stop polling for a lost camera during identity preflight.
+     *
+     * @return {void}
+     */
+    function stopPreflightMediaWatch() {
+        if (preflightMediaWatchId) {
+            window.clearInterval(preflightMediaWatchId);
+            preflightMediaWatchId = null;
+        }
+        preflightCameraLostWarned = false;
+    }
+
+    /**
+     * True when identity capture already froze a still the student can keep.
+     *
+     * @param {Camera} cameraInstance
+     * @return {boolean}
+     */
+    function preflightHasAcceptedStill(cameraInstance) {
+        var imageset = $('#userimageset').val();
+        if (imageset !== '1' && imageset !== 1) {
+            return false;
+        }
+        var canvas = document.getElementById(cameraInstance && cameraInstance.canvasid ?
+            cameraInstance.canvasid : 'canvas');
+        if (!canvas) {
+            return false;
+        }
+        return !canvas.classList.contains('hidden') && $(canvas).is(':visible');
+    }
+
+    /**
+     * Generic camera/mic warning for identity preflight (do not guess which device).
+     *
+     * @return {string}
+     */
+    function getPreflightMediaDisabledMessage() {
+        return M.util.get_string('nocameradetectedm', 'quizaccess_quizproctoring', '');
+    }
+
+    /**
+     * Camera or microphone dropped during identity preflight: stop checks and warn.
+     *
+     * @param {Camera} cameraInstance
+     * @return {void}
+     */
+    function handlePreflightCameraLost(cameraInstance) {
+        if (!cameraInstance || !cameraInstance.mainimage || cameraInstance.preflightCancelled) {
+            return;
+        }
+        if (preflightHasAcceptedStill(cameraInstance)) {
+            return;
+        }
+        if (preflightCameraLostWarned) {
+            return;
+        }
+        preflightCameraLostWarned = true;
+        SetupChecks.stop();
+        hideStartAttemptUntilReady();
+        $('#fitem_id_user_retake, #retake').hide();
+        $('#' + (cameraInstance.takepictureid || 'takepicture')).prop('disabled', true);
+        clearMediaDisabledAlertState();
+        var msg = getPreflightMediaDisabledMessage();
+        lastMediaDisabledAlertAt = Date.now();
+        $(document).trigger('popup', msg);
+    }
+
+    /**
+     * Watch for OS/browser camera stop while the identity dialogue is open.
+     *
+     * @param {Camera} cameraInstance
+     * @return {void}
+     */
+    function startPreflightMediaWatch(cameraInstance) {
+        stopPreflightMediaWatch();
+        if (!cameraInstance || !cameraInstance.mainimage) {
+            return;
+        }
+        preflightMediaWatchId = window.setInterval(function() {
+            if (!cameraInstance || cameraInstance.preflightCancelled) {
+                stopPreflightMediaWatch();
+                return;
+            }
+            if (preflightHasAcceptedStill(cameraInstance)) {
+                return;
+            }
+            if (mediaAcquireInProgress) {
+                return;
+            }
+            if (mediaStreamHasLiveVideo(localMediaStream)) {
+                preflightCameraLostWarned = false;
+                return;
+            }
+            handlePreflightCameraLost(cameraInstance);
+        }, 1000);
+    }
+
+    /**
+     * Bind video-track loss handlers for the identity preflight stream.
+     *
+     * @param {Camera} cameraInstance
+     * @param {MediaStream} stream
+     * @param {jQuery} takePictureButton
+     * @return {void}
+     */
+    function bindPreflightCameraLostHandlers(cameraInstance, stream, takePictureButton) {
+        if (!cameraInstance || !cameraInstance.mainimage || !stream ||
+                typeof stream.getVideoTracks !== 'function') {
+            return;
+        }
+        var videoTrack = stream.getVideoTracks()[0];
+        if (!videoTrack) {
+            return;
+        }
+        var notify = function() {
+            if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                return;
+            }
+            if (takePictureButton && takePictureButton.prop) {
+                takePictureButton.prop('disabled', true);
+            }
+            handlePreflightCameraLost(cameraInstance);
+        };
+        videoTrack.onended = notify;
+        // Some browsers mute the track when the OS camera is toggled off.
+        videoTrack.onmute = function() {
+            window.setTimeout(function() {
+                if (!mediaStreamHasLiveVideo(localMediaStream) ||
+                        (videoTrack.readyState !== 'live') || videoTrack.muted) {
+                    notify();
+                }
+            }, 400);
+        };
+        startPreflightMediaWatch(cameraInstance);
     }
 
     /**
@@ -779,6 +950,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         SetupChecks.start({
             video: videoElement,
             stream: stream,
+            // Mic check is mandatory for live proctoring or audio recording only.
+            requireMic: ASK_AUDIO,
             onReadyCapture: function() {
                 // Hard gate: never store the main image with more than one face.
                 if (SetupChecks.getLastFaceCount() !== 1) {
@@ -889,6 +1062,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         // ingest ticket; then flush as S3 kind=identity reference.
                         holdIdentityFrameForUpload(data, cameraInstance.cmid);
                         flushHeldIdentityReference();
+                        stopPreflightMediaWatch();
                     }
                     enableStartAttemptIfReady();
                     if (autoCapture && cameraInstance.mainimage) {
@@ -7630,6 +7804,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         $('#fitem_id_user_retake').hide();
         $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
         hideStartAttemptUntilReady();
+        preflightCameraLostWarned = false;
         var videoEl = document.getElementById(this.videoid) || this.video;
         if (videoEl) {
             $('#' + this.videoid).show();
@@ -7646,6 +7821,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             }
         }
         if (this.mainimage && localMediaStream) {
+            bindPreflightCameraLostHandlers(this, localMediaStream, $('#' + this.takepictureid));
             startIdentitySetupChecks(this, videoEl, localMediaStream);
         }
     };
@@ -7750,6 +7926,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             }
             el.style.display = 'none';
         });
+        stopPreflightMediaWatch();
         SetupChecks.stop();
         $('#takepicture').hide();
         $('#retake').hide();
@@ -8402,14 +8579,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         // student sees honest about which alerts are actually being counted.
         proctorlinkWarningCounts.tabswitch = Boolean(Number(warnontabswitch));
         proctorlinkWarningCounts.facetrack = Boolean(Number(warnonfacetrack));
-        // Ask for the mic when recording is on, or live proctoring needs it for the teacher.
-        // Image capture only requires a live mic when audio recording is enabled.
+        // Mic is mandatory when live proctoring OR audio recording is enabled.
+        // Recording itself still follows enablerecordaudio only (USE_AUDIO).
         ASK_AUDIO = Boolean(Number(enablerecordaudio) || Number(onlinestudent));
         USE_AUDIO = Boolean(Number(enablerecordaudio));
-        if (typeof ismobiledevice === 'function' && ismobiledevice() && Number(onlinestudent)) {
-            ASK_AUDIO = Boolean(Number(enablerecordaudio));
-            USE_AUDIO = Boolean(Number(enablerecordaudio));
-        }
         if (screenShareOnly) {
             // Neither the camera nor the microphone is ever requested in this mode.
             ASK_AUDIO = false;
@@ -9260,6 +9433,18 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         var now = Date.now();
+
+        // Identity preflight: show immediately with a generic camera/mic message.
+        // The attempt-interval debounce would swallow the first loss in the dialogue.
+        if (mainimage) {
+            if (lastMediaDisabledAlertAt && (now - lastMediaDisabledAlertAt) < 2500) {
+                return;
+            }
+            lastMediaDisabledAlertAt = now;
+            $(document).trigger('popup', getPreflightMediaDisabledMessage());
+            return;
+        }
+
         if (!lastMediaDisabledAlertAt) {
             lastMediaDisabledAlertAt = now;
             return;
@@ -9269,7 +9454,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         lastMediaDisabledAlertAt = now;
 
-        if (!attemptid || mainimage) {
+        if (!attemptid) {
             if (popupmessage) {
                 $(document).trigger('popup', popupmessage);
             }

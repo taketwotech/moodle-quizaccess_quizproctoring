@@ -35,8 +35,22 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let landmarkerFailed = false;
     let micAcquirePromise = null;
     let lastFaceCount = 0;
+    // Mic is mandatory only when live proctoring or audio recording is on.
+    let requireMic = false;
 
     const CHECK_IDS = ['mic', 'face', 'lighting', 'sharp', 'steady'];
+
+    /**
+     * @return {string[]}
+     */
+    function activeCheckIds() {
+        if (requireMic) {
+            return CHECK_IDS;
+        }
+        return CHECK_IDS.filter(function(id) {
+            return id !== 'mic';
+        });
+    }
 
     /**
      * @param {string} id
@@ -67,8 +81,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * @return {boolean}
      */
     function allChecksOk() {
-        for (var i = 0; i < CHECK_IDS.length; i++) {
-            var row = document.getElementById('qp-setup-check-' + CHECK_IDS[i]);
+        var ids = activeCheckIds();
+        for (var i = 0; i < ids.length; i++) {
+            var row = document.getElementById('qp-setup-check-' + ids[i]);
             if (!row || row.getAttribute('data-ok') !== '1') {
                 return false;
             }
@@ -341,27 +356,29 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         }
 
         var liveStream = activeStream();
-        if (streamHasLiveAudio(liveStream) && !analyser) {
-            setupMicAnalyser(liveStream);
-        }
-        var micRms = readMicRms();
-        updateMicMeter(micRms);
-        var hasMicTrack = streamHasLiveAudio(liveStream);
-        if (hasMicTrack && micRms >= MIC_RMS_MIN) {
-            micLatched = true;
-        }
-        var micOk = hasMicTrack && micLatched;
-        if (!hasMicTrack) {
-            setCheckState('mic', false, M.util.get_string('setupcheckmicmissing', 'quizaccess_quizproctoring'));
-            ensureMicrophone(liveStream);
-        } else {
-            setCheckState(
-                'mic',
-                micOk,
-                micOk ?
-                    M.util.get_string('setupcheckmicok', 'quizaccess_quizproctoring') :
-                    M.util.get_string('setupcheckmicspeak', 'quizaccess_quizproctoring')
-            );
+        if (requireMic) {
+            if (streamHasLiveAudio(liveStream) && !analyser) {
+                setupMicAnalyser(liveStream);
+            }
+            var micRms = readMicRms();
+            updateMicMeter(micRms);
+            var hasMicTrack = streamHasLiveAudio(liveStream);
+            if (hasMicTrack && micRms >= MIC_RMS_MIN) {
+                micLatched = true;
+            }
+            var micOk = hasMicTrack && micLatched;
+            if (!hasMicTrack) {
+                setCheckState('mic', false, M.util.get_string('setupcheckmicmissing', 'quizaccess_quizproctoring'));
+                ensureMicrophone(liveStream);
+            } else {
+                setCheckState(
+                    'mic',
+                    micOk,
+                    micOk ?
+                        M.util.get_string('setupcheckmicok', 'quizaccess_quizproctoring') :
+                        M.util.get_string('setupcheckmicspeak', 'quizaccess_quizproctoring')
+                );
+            }
         }
 
         var landmarks = null;
@@ -505,7 +522,11 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         $('#fitem_id_user_retake, #retake').hide();
         $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
         $('#qp-setup-checks-note').show();
-        CHECK_IDS.forEach(function(id) {
+        var micRow = document.getElementById('qp-setup-check-mic');
+        if (micRow) {
+            micRow.style.display = requireMic ? '' : 'none';
+        }
+        activeCheckIds().forEach(function(id) {
             setCheckState(id, false, '');
         });
     }
@@ -517,6 +538,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
          * @param {Object} options
          * @param {HTMLVideoElement} options.video
          * @param {MediaStream} options.stream
+         * @param {boolean} [options.requireMic] mic required when live or record-audio
          * @param {Function} options.onReadyCapture called once when all checks hold
          */
         start: function(options) {
@@ -524,6 +546,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             videoEl = options && options.video;
             stream = options && options.stream;
             onReadyCapture = options && options.onReadyCapture;
+            requireMic = !!(options && options.requireMic);
             if (!videoEl) {
                 return;
             }
@@ -537,7 +560,11 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             lastFaceCount = 0;
             lastProcessAt = 0;
             prepareUi();
-            ensureMicrophone(stream);
+            if (requireMic) {
+                ensureMicrophone(stream);
+            } else {
+                teardownMicAnalyser();
+            }
             rafId = window.requestAnimationFrame(tick);
             EyeTracking.ensureLandmarker().then(function(instance) {
                 if (stopped) {
@@ -594,6 +621,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             landmarkerReady = false;
             landmarkerFailed = false;
             micAcquirePromise = null;
+            requireMic = false;
         },
     };
 });
