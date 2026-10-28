@@ -37,6 +37,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let lastFaceCount = 0;
     // Mic is mandatory only when live proctoring or audio recording is on.
     let requireMic = false;
+    // Face via MediaPipe is for monitor / verify-later only. Verify live uses
+    // the server validate API for face acceptance after capture.
+    let requireFace = true;
 
     const CHECK_IDS = ['mic', 'face', 'lighting', 'sharp', 'steady'];
 
@@ -44,11 +47,14 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * @return {string[]}
      */
     function activeCheckIds() {
-        if (requireMic) {
-            return CHECK_IDS;
-        }
         return CHECK_IDS.filter(function(id) {
-            return id !== 'mic';
+            if (id === 'mic' && !requireMic) {
+                return false;
+            }
+            if (id === 'face' && !requireFace) {
+                return false;
+            }
+            return true;
         });
     }
 
@@ -383,46 +389,49 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
 
         var landmarks = null;
         var box = null;
-        var faceOk = false;
-        if (landmarkerFailed) {
-            setCheckState('face', false, M.util.get_string('setupcheckmodelfail', 'quizaccess_quizproctoring'));
-        } else if (!landmarkerReady) {
-            setCheckState('face', false, M.util.get_string('setupcheckfacedetail', 'quizaccess_quizproctoring'));
-        } else {
-            var result = EyeTracking.detectForVideo(videoEl, now);
-            var faceCount = result && result.faceLandmarks ? result.faceLandmarks.length : 0;
-            lastFaceCount = faceCount;
-            landmarks = faceCount > 0 ? result.faceLandmarks[0] : null;
-            box = faceBoxFromLandmarks(landmarks);
-            // Main-image capture requires exactly one face — never auto-capture
-            // while a second person is in frame.
-            if (faceCount > 1) {
-                faceOk = false;
-                setCheckState(
-                    'face',
-                    false,
-                    M.util.get_string('setupcheckfacemulti', 'quizaccess_quizproctoring')
-                );
-            } else if (faceCount === 1 && box) {
-                faceOk = box.h >= FACE_MIN_HEIGHT &&
-                    box.x >= -0.05 &&
-                    box.y >= -0.05 &&
-                    (box.x + box.w) <= 1.05 &&
-                    (box.y + box.h) <= 1.05;
-                setCheckState(
-                    'face',
-                    faceOk,
-                    faceOk ?
-                        M.util.get_string('setupcheckfaceok', 'quizaccess_quizproctoring') :
-                        M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring')
-                );
+        var faceOk = !requireFace;
+        lastFaceCount = requireFace ? lastFaceCount : 1;
+        if (requireFace) {
+            if (landmarkerFailed) {
+                setCheckState('face', false, M.util.get_string('setupcheckmodelfail', 'quizaccess_quizproctoring'));
+            } else if (!landmarkerReady) {
+                setCheckState('face', false, M.util.get_string('setupcheckfacedetail', 'quizaccess_quizproctoring'));
             } else {
-                faceOk = false;
-                setCheckState(
-                    'face',
-                    false,
-                    M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring')
-                );
+                var result = EyeTracking.detectForVideo(videoEl, now);
+                var faceCount = result && result.faceLandmarks ? result.faceLandmarks.length : 0;
+                lastFaceCount = faceCount;
+                landmarks = faceCount > 0 ? result.faceLandmarks[0] : null;
+                box = faceBoxFromLandmarks(landmarks);
+                // Main-image capture requires exactly one face — never auto-capture
+                // while a second person is in frame.
+                if (faceCount > 1) {
+                    faceOk = false;
+                    setCheckState(
+                        'face',
+                        false,
+                        M.util.get_string('setupcheckfacemulti', 'quizaccess_quizproctoring')
+                    );
+                } else if (faceCount === 1 && box) {
+                    faceOk = box.h >= FACE_MIN_HEIGHT &&
+                        box.x >= -0.05 &&
+                        box.y >= -0.05 &&
+                        (box.x + box.w) <= 1.05 &&
+                        (box.y + box.h) <= 1.05;
+                    setCheckState(
+                        'face',
+                        faceOk,
+                        faceOk ?
+                            M.util.get_string('setupcheckfaceok', 'quizaccess_quizproctoring') :
+                            M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring')
+                    );
+                } else {
+                    faceOk = false;
+                    setCheckState(
+                        'face',
+                        false,
+                        M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring')
+                    );
+                }
             }
         }
 
@@ -463,26 +472,44 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         );
 
         var jitter = 1;
-        if (landmarks && landmarks[1]) {
-            jitter = pushNoseSample(landmarks[1].x, landmarks[1].y);
+        if (requireFace) {
+            if (landmarks && landmarks[1]) {
+                jitter = pushNoseSample(landmarks[1].x, landmarks[1].y);
+            } else {
+                noseHistory = [];
+            }
+            var steadyOk = faceOk && jitter <= STEADY_MAX_JITTER;
+            if (!landmarkerReady && !landmarkerFailed) {
+                setCheckState('steady', false, M.util.get_string('setupchecksteadydetail', 'quizaccess_quizproctoring'));
+            } else {
+                setCheckState(
+                    'steady',
+                    steadyOk,
+                    steadyOk ?
+                        M.util.get_string('setupchecksteadyok', 'quizaccess_quizproctoring') :
+                        M.util.get_string('setupchecksteadybad', 'quizaccess_quizproctoring')
+                );
+            }
         } else {
-            noseHistory = [];
-        }
-        var steadyOk = faceOk && jitter <= STEADY_MAX_JITTER;
-        if (!landmarkerReady && !landmarkerFailed) {
-            setCheckState('steady', false, M.util.get_string('setupchecksteadydetail', 'quizaccess_quizproctoring'));
-        } else {
+            // Verify live: no MediaPipe face gate. Use full-frame brightness
+            // drift as a simple steadiness signal; face acceptance is the
+            // validate API response after capture.
+            var cx = metrics.mean / 255;
+            jitter = pushNoseSample(cx, metrics.sharp / 100);
+            var steadyOkNoFace = jitter <= STEADY_MAX_JITTER && noseHistory.length >= Math.min(6, STEADY_SAMPLES);
             setCheckState(
                 'steady',
-                steadyOk,
-                steadyOk ?
+                steadyOkNoFace,
+                steadyOkNoFace ?
                     M.util.get_string('setupchecksteadyok', 'quizaccess_quizproctoring') :
                     M.util.get_string('setupchecksteadybad', 'quizaccess_quizproctoring')
             );
         }
 
-        // Capture only after every check is green AND exactly one face is present.
-        if (allChecksOk() && lastFaceCount === 1) {
+        // Capture when every active check is green. Face count is enforced only
+        // when the client-side face model is in use (monitor / verify later).
+        var faceGateOk = !requireFace || lastFaceCount === 1;
+        if (allChecksOk() && faceGateOk) {
             if (!allPassSince) {
                 allPassSince = now;
             }
@@ -526,6 +553,10 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         if (micRow) {
             micRow.style.display = requireMic ? '' : 'none';
         }
+        var faceRow = document.getElementById('qp-setup-check-face');
+        if (faceRow) {
+            faceRow.style.display = requireFace ? '' : 'none';
+        }
         activeCheckIds().forEach(function(id) {
             setCheckState(id, false, '');
         });
@@ -539,6 +570,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
          * @param {HTMLVideoElement} options.video
          * @param {MediaStream} options.stream
          * @param {boolean} [options.requireMic] mic required when live or record-audio
+         * @param {boolean} [options.requireFace] MediaPipe face gate (monitor / verify later)
          * @param {Function} options.onReadyCapture called once when all checks hold
          */
         start: function(options) {
@@ -547,6 +579,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             stream = options && options.stream;
             onReadyCapture = options && options.onReadyCapture;
             requireMic = !!(options && options.requireMic);
+            requireFace = !(options && options.requireFace === false);
             if (!videoEl) {
                 return;
             }
@@ -555,9 +588,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             allPassSince = null;
             noseHistory = [];
             micLatched = false;
-            landmarkerReady = false;
+            landmarkerReady = !requireFace;
             landmarkerFailed = false;
-            lastFaceCount = 0;
+            lastFaceCount = requireFace ? 0 : 1;
             lastProcessAt = 0;
             prepareUi();
             if (requireMic) {
@@ -566,6 +599,10 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 teardownMicAnalyser();
             }
             rafId = window.requestAnimationFrame(tick);
+            // MediaPipe face model only for monitor / verify later.
+            if (!requireFace) {
+                return;
+            }
             EyeTracking.ensureLandmarker().then(function(instance) {
                 if (stopped) {
                     return null;
@@ -622,6 +659,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             landmarkerFailed = false;
             micAcquirePromise = null;
             requireMic = false;
+            requireFace = true;
         },
     };
 });

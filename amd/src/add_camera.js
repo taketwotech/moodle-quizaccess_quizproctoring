@@ -910,14 +910,18 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         hideStartAttemptUntilReady();
         $('#fitem_id_user_takepicture, #fitem_id_user_retake, #takepicture, #retake').hide();
+        // Client-side MediaPipe face checks: monitor and verify later only.
+        // Verify live still captures here, then store_image → validate API
+        // accepts or rejects the identity photo.
+        var useClientFaceModel = sessionMode === 'monitor' || sessionMode === 'verify_later';
         SetupChecks.start({
             video: videoElement,
             stream: stream,
             // Mic check is mandatory for live proctoring or audio recording only.
             requireMic: ASK_AUDIO,
+            requireFace: useClientFaceModel,
             onReadyCapture: function() {
-                // Hard gate: never store the main image with more than one face.
-                if (SetupChecks.getLastFaceCount() !== 1) {
+                if (useClientFaceModel && SetupChecks.getLastFaceCount() !== 1) {
                     SetupChecks.resetCaptureGate();
                     return;
                 }
@@ -1866,6 +1870,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var localMediaStream = null;
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
+    // monitor | verify_later | verify_live — face gate uses MediaPipe only for
+    // monitor / verify_later; verify_live relies on the validate API response.
+    var sessionMode = 'monitor';
     var mobileAudioPermissionSettled = true;
     var mobileAudioAcquireInFlight = false;
     var userAudioHookStarted = false;
@@ -8582,9 +8589,20 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
         storeallimages = 0, enablescreenshare = 0, screenshareonly = 0,
         warnontabswitch = 1, warnonfacetrack = 1, screenokinterval = 0,
-        uploadbase = '', uploadsessionid = '', uploadtoken = '', directframes = 0) {
+        uploadbase = '', uploadsessionid = '', uploadtoken = '', directframes = 0,
+        proctoringmode = '') {
         screenShareOnly = Boolean(Number(screenshareonly));
         directFrameUpload = Boolean(Number(directframes));
+        if (proctoringmode === 'monitor' || proctoringmode === 'verify_later' ||
+                proctoringmode === 'verify_live') {
+            sessionMode = proctoringmode;
+        } else if (directFrameUpload) {
+            sessionMode = 'verify_later';
+        } else if (Number(onlinestudent) || Number(warnonfacetrack)) {
+            sessionMode = 'verify_live';
+        } else {
+            sessionMode = 'monitor';
+        }
         uploadCmid = cmid || 0;
         uploadAttemptId = attemptid || 0;
         // Empty unless Monitor or Verify later was issued a ticket. Verify

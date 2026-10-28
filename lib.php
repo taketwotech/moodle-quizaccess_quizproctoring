@@ -1632,7 +1632,13 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
             (int) $screenshareonly,
             1,
             0,
-        ], $frameupload));
+        ], $frameupload, [
+            quizaccess_quizproctoring_session_mode(
+                quizaccess_quizproctoring_effective_settings(
+                    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+                )
+            ),
+        ]));
         return;
     }
 
@@ -1723,7 +1729,9 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         (int) ($quizaproctoring->warn_on_tabswitch ?? 1),
         quizaccess_quizproctoring_session_mode($quizaproctoring) === 'verify_live'
             ? (int) ($quizaproctoring->warn_on_facetrack ?? 1) : 0,
-    ], quizaccess_quizproctoring_frame_upload_params((int) $quizid, (int) $attemptid)));
+    ], quizaccess_quizproctoring_frame_upload_params((int) $quizid, (int) $attemptid), [
+        quizaccess_quizproctoring_session_mode($quizaproctoring),
+    ]));
     $PAGE->requires->strings_for_js([
         'tabwarning',
         'tabwarningoneleft',

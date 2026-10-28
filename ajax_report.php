@@ -176,6 +176,10 @@ function quizaccess_quizproctoring_service_attempt_images(
         } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
             // Split-screen captures are stored, but they are not counted as alert images.
             $imagestatusstr = 'focus';
+        } else if (in_array((string) $img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
+            // Attempt-page screen stills (screenok, awayscreenshot, …) are
+            // evidence in the Screen captures tab, not webcam warnings — show green.
+            $imagestatusstr = 'green';
         } else if ($img->status != '') {
             $imagestatusstr = 'warning';
         } else {
