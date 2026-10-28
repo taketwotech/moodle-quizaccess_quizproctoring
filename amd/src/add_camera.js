@@ -626,40 +626,15 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
 
                     if (cameraInstance.mainimage) {
                         bindPreflightCameraLostHandlers(cameraInstance, stream, takePictureButton);
-                    } else if (stream.getVideoTracks()[0]) {
-                        stream.getVideoTracks()[0].onended = function() {
-                            if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
-                                return;
-                            }
-                            takePictureButton.prop('disabled', true);
-                            reportMissingMediaIfNeeded(
-                                cameraInstance.cmid,
-                                cameraInstance.attemptid,
-                                cameraInstance.mainimage
-                            );
-                        };
+                    } else {
+                        bindAttemptCameraLostHandlers(cameraInstance, stream, takePictureButton);
                     }
 
-                    // Warn on mic loss only when live proctoring or audio recording requires it.
+                    // Mic settle flag when live proctoring or audio recording requires it.
                     if (ASK_AUDIO) {
                         const audioTrack = stream.getAudioTracks()[0];
                         if (audioTrack) {
                             mobileAudioPermissionSettled = true;
-                            audioTrack.onended = function() {
-                                if (quizTerminationInProgress || shouldSuppressMediaAlerts() ||
-                                        !ASK_AUDIO) {
-                                    return;
-                                }
-                                if (cameraInstance.mainimage) {
-                                    handlePreflightCameraLost(cameraInstance);
-                                    return;
-                                }
-                                reportMissingMediaIfNeeded(
-                                    cameraInstance.cmid,
-                                    cameraInstance.attemptid,
-                                    cameraInstance.mainimage
-                                );
-                            };
                         }
                     }
                     if (cameraInstance.attemptid &&
@@ -692,19 +667,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                                 $('#' + cameraInstance.retakeid).hide();
                                 startIdentitySetupChecks(cameraInstance, el, stream);
                             } else {
-                                if (stream.getVideoTracks()[0]) {
-                                    stream.getVideoTracks()[0].onended = function() {
-                                        if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
-                                            return;
-                                        }
-                                        takePictureButton.prop('disabled', true);
-                                        reportMissingMediaIfNeeded(
-                                            cameraInstance.cmid,
-                                            cameraInstance.attemptid,
-                                            cameraInstance.mainimage
-                                        );
-                                    };
-                                }
+                                bindAttemptCameraLostHandlers(cameraInstance, stream, takePictureButton);
                                 takePictureButton.prop('disabled', false);
                             }
                             return;
@@ -1755,9 +1718,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (skipPhoneLiveProctorImage(this)) {
             return;
         }
-        reportMissingMediaIfNeeded(this.cmid, this.attemptid, this.mainimage);
-        if (!mediaStreamHasLiveVideo(localMediaStream)) {
-            scheduleMissingMediaWarnings(this.cmid, this.attemptid, this.mainimage);
+        if (!mediaStreamHasLiveVideo(localMediaStream) ||
+                (ASK_AUDIO && !mediaStreamHasLiveAudio(localMediaStream))) {
+            handleAttemptMediaLost(this.cmid, this.attemptid, this.mainimage);
             return;
         }
         ensureAttemptVideoPlaying();
@@ -2494,7 +2457,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function mediaStreamHasLiveVideo(stream) {
         return !!(stream && typeof stream.getVideoTracks === 'function' &&
             stream.getVideoTracks().some(function(track) {
-                return track && track.readyState === 'live';
+                // OS privacy shutters and browser site controls often leave the
+                // track "live" but muted or disabled; that still means no picture.
+                return track && track.readyState === 'live' &&
+                    track.enabled !== false && !track.muted;
             }));
     }
 
@@ -2505,8 +2471,86 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function mediaStreamHasLiveAudio(stream) {
         return !!(stream && typeof stream.getAudioTracks === 'function' &&
             stream.getAudioTracks().some(function(track) {
-                return track && track.readyState === 'live';
+                return track && track.readyState === 'live' &&
+                    track.enabled !== false && !track.muted;
             }));
+    }
+
+    /**
+     * Start camera/mic-off warnings for an in-progress attempt.
+     *
+     * Arms the interval debounce and keeps polling at the quiz time interval
+     * until the device comes back.
+     *
+     * @param {number} cmid
+     * @param {number} attemptid
+     * @param {boolean} mainimage
+     * @return {void}
+     */
+    function handleAttemptMediaLost(cmid, attemptid, mainimage) {
+        if (quizTerminationInProgress || shouldSuppressMediaAlerts() || mainimage) {
+            return;
+        }
+        reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+        scheduleMissingMediaWarnings(cmid, attemptid, mainimage);
+    }
+
+    /**
+     * Bind ended/mute handlers for attempt webcam (and mic when required).
+     *
+     * @param {Camera} cameraInstance
+     * @param {MediaStream} stream
+     * @param {jQuery} [takePictureButton]
+     * @return {void}
+     */
+    function bindAttemptCameraLostHandlers(cameraInstance, stream, takePictureButton) {
+        if (!cameraInstance || cameraInstance.mainimage || !stream ||
+                typeof stream.getVideoTracks !== 'function') {
+            return;
+        }
+        var notify = function() {
+            if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                return;
+            }
+            if (takePictureButton && takePictureButton.prop) {
+                takePictureButton.prop('disabled', true);
+            }
+            handleAttemptMediaLost(
+                cameraInstance.cmid,
+                cameraInstance.attemptid,
+                cameraInstance.mainimage
+            );
+        };
+        var videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack) {
+            videoTrack.onended = notify;
+            // Some browsers mute the track when the OS camera is toggled off
+            // instead of ending it.
+            videoTrack.onmute = function() {
+                window.setTimeout(function() {
+                    if (!mediaStreamHasLiveVideo(localMediaStream) ||
+                            videoTrack.readyState !== 'live' || videoTrack.muted ||
+                            videoTrack.enabled === false) {
+                        notify();
+                    }
+                }, 400);
+            };
+        }
+        if (ASK_AUDIO) {
+            var audioTrack = stream.getAudioTracks()[0];
+            if (audioTrack) {
+                audioTrack.onended = notify;
+                audioTrack.onmute = function() {
+                    window.setTimeout(function() {
+                        if (!mediaStreamHasLiveAudio(localMediaStream) ||
+                                audioTrack.readyState !== 'live' || audioTrack.muted ||
+                                audioTrack.enabled === false) {
+                            notify();
+                        }
+                    }, 400);
+                };
+            }
+        }
     }
 
     /**
@@ -7774,7 +7818,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                             showPluginErrorPopup(response);
                             return;
                         }
-                        if (warningCountsTowardThreshold(response)) {
+                        if (response.left !== undefined && response.left !== null && response.left !== '') {
+                            localStorage.setItem(
+                                'warningThreshold',
+                                JSON.stringify(Math.max(0, Number(response.left) || 0))
+                            );
+                        } else if (warningCountsTowardThreshold(response)) {
                             var warningsl = JSON.parse(localStorage.getItem('warningThreshold')) || 0;
                             var leftwarnings = Math.max(warningsl - 1, 0);
                             localStorage.setItem('warningThreshold', JSON.stringify(leftwarnings));
@@ -10708,6 +10757,18 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state, vElement
             );
         };
+        videoTrack.onmute = function() {
+            window.setTimeout(function() {
+                if (shouldSuppressMediaAlerts()) {
+                    return;
+                }
+                if (!mediaStreamHasLiveVideo(localMediaStream) ||
+                        videoTrack.readyState !== 'live' || videoTrack.muted ||
+                        videoTrack.enabled === false) {
+                    handleAttemptMediaLost(cmid, attemptid, mainimage);
+                }
+            }, 400);
+        };
     }
 
     if (requireaudiopermission) {
@@ -10718,7 +10779,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                     return;
                 }
                 const hasLiveVideo = stream.getVideoTracks().some(function(track) {
-                    return track.readyState === 'live';
+                    return track.readyState === 'live' && track.enabled !== false && !track.muted;
                 });
                 if (!hasLiveVideo) {
                     return;
@@ -10726,6 +10787,18 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 void reacquireOnlineProctoringWebcam(
                     cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state, vElement
                 );
+            };
+            audioTrack.onmute = function() {
+                window.setTimeout(function() {
+                    if (shouldSuppressMediaAlerts() || !ASK_AUDIO) {
+                        return;
+                    }
+                    if (!mediaStreamHasLiveAudio(localMediaStream) ||
+                            audioTrack.readyState !== 'live' || audioTrack.muted ||
+                            audioTrack.enabled === false) {
+                        handleAttemptMediaLost(cmid, attemptid, mainimage);
+                    }
+                }, 400);
             };
         } else {
             mobileAudioPermissionSettled = true;
@@ -11221,7 +11294,11 @@ function handleRealtimeWarningResponse(response, fallbackmessage, cmid, attempti
         return;
     }
     $(document).trigger('popup', response.error || fallbackmessage);
-    if (warningCountsTowardThreshold(response)) {
+    // Prefer the server remaining count so the popup text and localStorage stay
+    // aligned (local-only decrement drifted when some alerts were not counted).
+    if (response && response.left !== undefined && response.left !== null && response.left !== '') {
+        localStorage.setItem('warningThreshold', JSON.stringify(Math.max(0, Number(response.left) || 0)));
+    } else if (warningCountsTowardThreshold(response)) {
         decrementWarningCounter();
     }
     trackWarningAndMaybeQueueEmail(cmid, attemptid);

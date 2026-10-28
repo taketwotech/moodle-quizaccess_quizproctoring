@@ -160,6 +160,32 @@ define('QUIZACCESS_QUIZPROCTORING_PREF_REPORTING_PAGINATION', 'quizaccess_quizpr
 define('QUIZACCESS_QUIZPROCTORING_PAGINATION_OPTIONS', [10, 25, 50, 100]);
 
 /**
+ * SQL that separates webcam rows from shared-screen stills in quizproctoring_da.
+ *
+ * Screen captures are keyed by QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES. Clean
+ * webcam rows often have a NULL status, so the "not screen" branch must treat
+ * NULL as webcam evidence (NULL NOT IN (...) is NULL in SQL).
+ *
+ * @param string $paramprefix Named-parameter prefix unique within the query
+ * @return array{sql_is: string, sql_not: string, params: array}
+ */
+function quizaccess_quizproctoring_screen_evidence_sql(string $paramprefix = 'scrst'): array {
+    $placeholders = [];
+    $params = [];
+    foreach (QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES as $i => $status) {
+        $key = $paramprefix . $i;
+        $placeholders[] = ':' . $key;
+        $params[$key] = $status;
+    }
+    $inlist = implode(', ', $placeholders);
+    return [
+        'sql_is' => "status IN ($inlist)",
+        'sql_not' => "(status IS NULL OR status NOT IN ($inlist))",
+        'params' => $params,
+    ];
+}
+
+/**
  * Get effective reporting pagination: user preference if set, otherwise global setting.
  *
  * @return int Records per page (10, 25, 50, or 100).
@@ -2119,6 +2145,7 @@ function quizproctoring_storeimage_realtime_response(
     $response = '',
     $eyecheckon = false
 ) {
+    global $USER, $DB;
     try {
         quizproctoring_storeimage($data, $cmid, $attemptid, $quizid, $mainimage, $status, $response);
     } catch (quizproctoring_autosubmit_exception $e) {
@@ -2130,6 +2157,26 @@ function quizproctoring_storeimage_realtime_response(
         ];
         if ($eyecheckon && $status === QUIZACCESS_QUIZPROCTORING_EYESNOTOPENED) {
             $payload['status'] = 'eyecheckon';
+        }
+        // Remaining count after this alert was stored, so the browser popup and
+        // localStorage agree on how many warnings are left.
+        $settings = quizaccess_quizproctoring_effective_settings(
+            $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+        );
+        $threshold = (int) ($settings->warning_threshold ?? 0);
+        if ($threshold > 0) {
+            $countedstatuses = quizaccess_quizproctoring_counted_statuses($settings);
+            $payload['counted'] = in_array($status, $countedstatuses, true);
+            $countedalerts = quizaccess_quizproctoring_count_alerts(
+                $settings,
+                $USER->id,
+                $quizid,
+                $attemptid
+            );
+            $payload['left'] = max(0, $threshold - $countedalerts);
+        } else {
+            $payload['counted'] = false;
+            $payload['left'] = 0;
         }
         return $payload;
     }

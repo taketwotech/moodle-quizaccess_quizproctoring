@@ -577,9 +577,16 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var cmid = $(this).data('cmid');
                 var userid = $(this).data('userid');
                 var startdate = $(this).data('startdate');
+                var initialEvidence = $(this).data('evidencetype');
                 var all = false;
+                var evidencetype = (initialEvidence === 'screen' || initialEvidence === 'webcam')
+                    ? initialEvidence : 'webcam';
                 var modaltitle = M.util.get_string('proctoringimages', 'quizaccess_quizproctoring');
                 var storeAllImages = $('#storeallimages').val();
+                var screenShareEnabled = $('#enablescreenshare').val() === '1';
+                if (!screenShareEnabled) {
+                    evidencetype = 'webcam';
+                }
 
                 var checkboxLabel;
                 str.get_string('viewallimages_checkbox', 'quizaccess_quizproctoring').then(function(label) {
@@ -593,6 +600,23 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 }).then(function(modal) {
                     modal.show();
                     $('.imgcheckbox').prop('checked', false);
+                    var webcamLabel = M.util.get_string('usersimages', 'quizaccess_quizproctoring');
+                    var screenLabel = M.util.get_string('usersscreens', 'quizaccess_quizproctoring');
+                    var tabsHtml = '';
+                    if (screenShareEnabled) {
+                        tabsHtml = `
+                        <ul class="nav nav-tabs proctoring-evidence-tabs" role="tablist">
+                            <li class="nav-item">
+                                <a class="nav-link${evidencetype === 'webcam' ? ' active' : ''}" href="#"
+                                    data-evidencetype="webcam" role="tab">${webcamLabel} <span class="evidence-count"></span></a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link${evidencetype === 'screen' ? ' active' : ''}" href="#"
+                                    data-evidencetype="screen" role="tab">${screenLabel} <span class="evidence-count"></span></a>
+                            </li>
+                        </ul>
+                    `;
+                    }
                     var checkboxContainer = `
                         <div class="checkbox-container" style="display: none;">
                             <input type="checkbox" class="imgcheckbox" id="imgcheckbox-modal">
@@ -604,9 +628,13 @@ function($, ModalFactory, Templates, str, notification, Service) {
                         </div>
                     `;
                     modal.getBody().prepend(checkboxContainer);
+                    if (tabsHtml) {
+                        modal.getBody().prepend(tabsHtml);
+                    }
                     return modal;
                 }).then(function(modal) {
                     var allowReprocess = false;
+                    var preferredEvidenceSet = initialEvidence === 'screen' || initialEvidence === 'webcam';
 
                     /**
                      * Show or hide modal image controls.
@@ -617,8 +645,9 @@ function($, ModalFactory, Templates, str, notification, Service) {
                     function updateImageControls(pendingcount) {
                         var container = modal.getBody().find('.checkbox-container');
                         var reprocessButton = container.find('.reprocessimages-modal');
-                        var showCheckbox = storeAllImages === '1';
-                        var showReprocess = allowReprocess && pendingcount > 0;
+                        // The "view all images" checkbox is for webcam evidence only.
+                        var showCheckbox = storeAllImages === '1' && evidencetype !== 'screen';
+                        var showReprocess = allowReprocess && pendingcount > 0 && evidencetype !== 'screen';
 
                         if (showCheckbox) {
                             container.find('.imgcheckbox, .image-checkbox').show();
@@ -642,6 +671,22 @@ function($, ModalFactory, Templates, str, notification, Service) {
                         }
                     }
 
+                    /**
+                     * Update tab active state and counts.
+                     *
+                     * @param {int} webcamtotal Webcam image count
+                     * @param {int} screentotal Screen capture count
+                     */
+                    function updateEvidenceTabs(webcamtotal, screentotal) {
+                        var tabs = modal.getBody().find('.proctoring-evidence-tabs');
+                        tabs.find('[data-evidencetype="webcam"] .evidence-count')
+                            .text(webcamtotal > 0 ? '(' + webcamtotal + ')' : '');
+                        tabs.find('[data-evidencetype="screen"] .evidence-count')
+                            .text(screentotal > 0 ? '(' + screentotal + ')' : '');
+                        tabs.find('.nav-link').removeClass('active');
+                        tabs.find('[data-evidencetype="' + evidencetype + '"]').addClass('active');
+                    }
+
                     updateImageControls(0);
                     var perpage = 35;
                     var currentPage = 1;
@@ -653,14 +698,32 @@ function($, ModalFactory, Templates, str, notification, Service) {
                      * @param {int} page page
                      */
                     function loadImages(page) {
+                        // Screen captures are listed in full; the "view all" checkbox
+                        // only applies to the webcam tab.
+                        var includeAll = evidencetype === 'screen' ? true : !!all;
                         Service.call('get_attempt_images', {
                                 attemptid: attemptid,
                                 userid: userid,
                                 quizid: quizid,
-                                all: !!all,
+                                all: includeAll,
                                 page: page,
                                 perpage: perpage,
+                                evidencetype: evidencetype,
                             }).then(function(response) {
+                                var webcamtotal = response.webcamtotal || 0;
+                                var screentotal = response.screentotal || 0;
+                                // Screen-share-only attempts have no webcam stills: open
+                                // the tab that actually has evidence unless the icon
+                                // already named one.
+                                if (!preferredEvidenceSet && page === 1 && evidencetype === 'webcam' &&
+                                        webcamtotal === 0 && screentotal > 0) {
+                                    preferredEvidenceSet = true;
+                                    evidencetype = 'screen';
+                                    loadImages(1);
+                                    return;
+                                }
+                                preferredEvidenceSet = true;
+
                                 var haspending = !!response.haspending || response.images.some(function(image) {
                                     return image.imagestatus &&
                                         image.imagestatus.toLowerCase() === 'pending';
@@ -678,12 +741,18 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                     };
                                 });
                                 totalPages = response.totalPages;
+                                updateEvidenceTabs(webcamtotal, screentotal);
+
+                                var emptyMessage = evidencetype === 'screen'
+                                    ? M.util.get_string('noscreencaptures', 'quizaccess_quizproctoring')
+                                    : M.util.get_string('noimageswarning', 'quizaccess_quizproctoring');
 
                                 var data = {
                                     attemptdate: startdate,
                                     images: images,
-                                    hasfocus: hasfocus,
-                                    haspending: haspending,
+                                    hasfocus: hasfocus && evidencetype !== 'screen',
+                                    haspending: haspending && evidencetype !== 'screen',
+                                    emptymessage: emptyMessage,
                                     currentPage: response.currentPage,
                                     totalPages: response.totalPages,
                                     isFirstPage: response.currentPage === 1,
@@ -798,8 +867,25 @@ function($, ModalFactory, Templates, str, notification, Service) {
                         modaltitle = all ? M.util.get_string('allimages', 'quizaccess_quizproctoring')
                                          : M.util.get_string('proctoringimages', 'quizaccess_quizproctoring');
                         modal.setTitle(modaltitle);
+                        currentPage = 1;
                         loadImages(currentPage);
                     });
+
+                    modal.getBody().off('click', '.proctoring-evidence-tabs .nav-link')
+                        .on('click', '.proctoring-evidence-tabs .nav-link', function(event) {
+                            event.preventDefault();
+                            var nextType = $(this).data('evidencetype');
+                            if (nextType !== 'webcam' && nextType !== 'screen') {
+                                return;
+                            }
+                            if (nextType === evidencetype) {
+                                return;
+                            }
+                            evidencetype = nextType;
+                            preferredEvidenceSet = true;
+                            currentPage = 1;
+                            loadImages(currentPage);
+                        });
 
                     modal.getBody().off('click', '.reprocessimages-modal').on('click', '.reprocessimages-modal', function() {
                         var button = $(this);

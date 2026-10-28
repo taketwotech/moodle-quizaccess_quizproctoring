@@ -163,7 +163,11 @@ video.quizaccess_quizproctoring-video:-webkit-full-screen,
 .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
 .mod_quiz_preflight_popup #video,
 .videohtml #video,
-.qp-preflight-setup #video {
+.qp-preflight-setup #video,
+.moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #canvas,
+.mod_quiz_preflight_popup #canvas,
+.videohtml #canvas,
+.qp-preflight-setup #canvas {
     /* stylelint-disable declaration-no-important */
     position: static !important;
     left: auto !important;
@@ -377,6 +381,20 @@ label[for="id_consentcheckbox"] {
 
 .device-info-icon:hover {
     opacity: 1;
+}
+
+.proctoring-evidence-tabs {
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.proctoring-evidence-tabs .nav-link {
+    font-size: 14px;
+}
+
+.proctoring-evidence-tabs .evidence-count {
+    font-weight: 600;
+    margin-left: 2px;
 }
 
 .proctoring-images-modal {
@@ -1290,10 +1308,15 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
 /* stylelint-enable declaration-no-important */
 
 /* stylelint-disable declaration-no-important */
-#page-mod-quiz-view #canvas {
+/* Match the live preflight video (240×180); the old 320×240 rule made the
+   frozen capture look larger than the stream. */
+#page-mod-quiz-view #canvas,
+#page-mod-quiz-view .qp-preflight-setup #canvas {
     object-fit: cover;
-    width: 320px !important;
-    height: 240px !important;
+    width: 240px !important;
+    height: 180px !important;
+    max-width: 100% !important;
+    border-radius: 8px;
 }
 /* stylelint-enable declaration-no-important */
 
@@ -1684,11 +1707,14 @@ body.proctorlink-screenshare-fallback::before {
     min-width: 7.5rem;
 }
 
-.qp-preflight-setup #canvas {
-    width: 240px;
-    height: 180px;
-    max-width: 100%;
-    border-radius: 8px;
+/* Do not set display here: #canvas starts with .hidden and must stay
+   invisible until the identity photo is drawn. A display:block rule was
+   overriding .hidden and left an empty black rectangle under the video. */
+.qp-preflight-setup #canvas.hidden,
+.videohtml #canvas.hidden,
+.mod_quiz_preflight_popup #canvas.hidden {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
 }
 
 .qp-setup-checks {
@@ -1839,6 +1865,9 @@ body.proctorlink-screenshare-fallback::before {
     .mod_quiz_preflight_popup #video,
     .videohtml #video,
     .qp-preflight-setup #video,
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #canvas,
+    .mod_quiz_preflight_popup #canvas,
+    .videohtml #canvas,
     .qp-preflight-setup #canvas {
         /* stylelint-disable declaration-no-important */
         width: 200px !important;
@@ -1873,7 +1902,10 @@ body.proctorlink-screenshare-fallback::before {
     .mod_quiz_preflight_popup #video,
     .videohtml #video,
     .qp-preflight-setup #video,
-    .qp-preflight-setup #canvas {
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #canvas:not(.hidden),
+    .mod_quiz_preflight_popup #canvas:not(.hidden),
+    .videohtml #canvas:not(.hidden),
+    .qp-preflight-setup #canvas:not(.hidden) {
         /* stylelint-disable declaration-no-important */
         width: 100% !important;
         height: auto !important;

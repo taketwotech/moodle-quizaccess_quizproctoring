@@ -102,7 +102,8 @@ if ($proctoringimageshow == 1) {
         'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
     ]]);
     $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
-    $PAGE->requires->strings_for_js(['noimageswarning', 'proctoringimages',
+    $PAGE->requires->strings_for_js(['noimageswarning', 'noscreencaptures', 'proctoringimages',
+        'usersimages', 'usersscreens',
         'attemptstarted', 'proctoringidentity', 'allimages', 'eyeofferror',
         'alerts', 'proctoringaudio', 'reprocessimages', 'reprocessimages_busy', 'reprocessimages_processing',
         'reprocessimages_error'], 'quizaccess_quizproctoring');
@@ -164,6 +165,7 @@ if ($proctoringimageshow == 1) {
         [
             'storeallimages' => (int) $storerecord->storeallimages,
             'enableteacherproctor' => (int) $enableteacherproctor,
+            'enablescreenshare' => !empty($storerecord->enablescreenshare) ? 1 : 0,
             'title' => get_string(
                 'reviewattemptsu',
                 'quizaccess_quizproctoring',

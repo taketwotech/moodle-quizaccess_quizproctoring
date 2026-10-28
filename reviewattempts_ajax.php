@@ -97,6 +97,9 @@ if (!empty($order[0]) && isset($order[0]['column'], $order[0]['dir'])) {
         // Counted from the left: the score column sits at index 1, so every
         // index after it moved one place when it was added.
         $eyecheckindex = 9;
+        if ($enableaudio) {
+            $eyecheckindex += 1;
+        }
         if ($enableteacherproctor == 1) {
             $eyecheckindex += 2;
         }

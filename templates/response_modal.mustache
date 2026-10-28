@@ -37,7 +37,7 @@
         </div>
     {{/images}}
     {{^images}}
-        <p>{{#str}} noimageswarning, quizaccess_quizproctoring {{/str}}</p>
+        <p>{{#emptymessage}}{{emptymessage}}{{/emptymessage}}{{^emptymessage}}{{#str}} noimageswarning, quizaccess_quizproctoring {{/str}}{{/emptymessage}}</p>
     {{/images}}
     <div class="image-list-container">
         <ul class="imagelist">

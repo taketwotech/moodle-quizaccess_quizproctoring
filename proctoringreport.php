@@ -82,6 +82,7 @@ $storerecord = quizaccess_quizproctoring_effective_settings(
     $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
 );
 $enableaudio = !empty($storerecord->enablerecordaudio);
+$enablescreenshare = !empty($storerecord->enablescreenshare);
 $proctoringimageshow = 1;
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
 $pendingcount = quizaccess_quizproctoring_count_pending_images($quizid);
@@ -99,6 +100,7 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/proctoring_report_table'
     'courseid' => (int) $course->id,
     'proctoringimageshow' => $proctoringimageshow,
     'enableaudio' => $enableaudio ? 1 : 0,
+    'enablescreenshare' => $enablescreenshare ? 1 : 0,
     'pageLength' => $reportingpagination,
     'course' => $course->shortname,
     'quizname' => $quiz->name,
@@ -187,13 +189,17 @@ $headers = [
     get_string("attemptslast", "quizaccess_quizproctoring"),
     get_string("usersimages", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('usersimages', 'quizaccess_quizproctoring')),
-    get_string("usersscreens", "quizaccess_quizproctoring") .
-        $OUTPUT->render(new help_icon('usersscreens', 'quizaccess_quizproctoring')),
+];
+if ($enablescreenshare) {
+    $headers[] = get_string("usersscreens", "quizaccess_quizproctoring") .
+        $OUTPUT->render(new help_icon('usersscreens', 'quizaccess_quizproctoring'));
+}
+$headers = array_merge($headers, [
     get_string("usersimageswarning", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('usersimageswarning', 'quizaccess_quizproctoring')),
     get_string("actions", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('actions', 'quizaccess_quizproctoring')),
-];
+]);
 if ($proctoringimageshow == 1) {
     array_splice($headers, -1, 0, get_string("reviewattempts", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('reviewattempts', 'quizaccess_quizproctoring')));

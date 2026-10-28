@@ -40,9 +40,11 @@ define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
             {data: 'email', orderable: true},
             {data: 'lastattempt', orderable: true},
             {data: 'totalimages', orderable: true},
-            {data: 'totalscreens', orderable: true},
-            {data: 'warnings', orderable: true},
         ];
+        if (config.enablescreenshare) {
+            columns.push({data: 'totalscreens', orderable: true});
+        }
+        columns.push({data: 'warnings', orderable: true});
         if (config.proctoringimageshow) {
             columns.push({data: 'review', orderable: false});
         }
@@ -65,6 +67,7 @@ define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
                     d.courseid = config.courseid;
                     d.proctoringimageshow = config.proctoringimageshow;
                     d.enableaudio = config.enableaudio;
+                    d.enablescreenshare = config.enablescreenshare ? 1 : 0;
                     d.groupid = $('#groupid').length ? $('#groupid').val() : 0;
                 }
             },

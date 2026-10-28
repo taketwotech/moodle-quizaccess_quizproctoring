@@ -32,6 +32,7 @@ $quizid = required_param('quizid', PARAM_INT);
 $courseid = required_param('courseid', PARAM_INT);
 $proctoringimageshow = optional_param('proctoringimageshow', 1, PARAM_INT);
 $enableaudio = optional_param('enableaudio', 0, PARAM_INT);
+$enablescreenshare = optional_param('enablescreenshare', 0, PARAM_INT);
 $groupid = optional_param('groupid', 0, PARAM_INT);
 
 require_login();
@@ -55,8 +56,11 @@ if (!in_array($length, [10, 25, 50, 100], true)) {
 $search = optional_param_array('search', [], PARAM_RAW);
 $searchvalue = trim((string) ($search['value'] ?? ''));
 
-$columns = ['fullname', 'username', 'email', 'lastattempt', 'totalimages',
-    'totalscreens', 'warnings', 'review', 'actions'];
+$columns = ['fullname', 'username', 'email', 'lastattempt', 'totalimages'];
+if ($enablescreenshare) {
+    $columns[] = 'totalscreens';
+}
+$columns = array_merge($columns, ['warnings', 'review', 'actions']);
 // Screen stills and webcam images live in the same table and are told apart by
 // status. Built once here so the two counting branches below cannot drift, and
 // so the warning count stops including screen evidence: an away still is not a

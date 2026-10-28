@@ -6,6 +6,7 @@
     Context variables required for this template:
     * storeallimages - Hidden field value
     * enableteacherproctor - Hidden field value
+    * enablescreenshare - Hidden field value (1 when screen sharing is on)
     * title - Page heading
     * backurl - Optional link back to the user report
     * backlabel - Label for that link
@@ -13,6 +14,7 @@
 }}
 <input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}" />
 <input type="hidden" id="enableteacherproctor" name="enableteacherproctor" value="{{enableteacherproctor}}" />
+<input type="hidden" id="enablescreenshare" name="enablescreenshare" value="{{enablescreenshare}}" />
 <div class="headtitle">
     <p>{{title}}</p>
     <div>

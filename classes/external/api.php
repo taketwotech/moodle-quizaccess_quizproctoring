@@ -490,6 +490,12 @@ class api extends \external_api {
             'all' => new \external_value(PARAM_BOOL, 'Include images that are not warnings'),
             'page' => new \external_value(PARAM_INT, 'Page number'),
             'perpage' => new \external_value(PARAM_INT, 'Page size'),
+            'evidencetype' => new \external_value(
+                PARAM_ALPHA,
+                'webcam, screen, or all',
+                VALUE_DEFAULT,
+                'all'
+            ),
         ]);
     }
 
@@ -502,9 +508,18 @@ class api extends \external_api {
      * @param bool $all Include images that are not warnings
      * @param int $page Page number
      * @param int $perpage Page size
+     * @param string $evidencetype webcam, screen, or all
      * @return array
      */
-    public static function get_attempt_images($userid, $attemptid, $quizid, $all, $page, $perpage): array {
+    public static function get_attempt_images(
+        $userid,
+        $attemptid,
+        $quizid,
+        $all,
+        $page,
+        $perpage,
+        $evidencetype = 'all'
+    ): array {
         $params = self::validate_parameters(self::get_attempt_images_parameters(), [
             'userid' => $userid,
             'attemptid' => $attemptid,
@@ -512,6 +527,7 @@ class api extends \external_api {
             'all' => $all,
             'page' => $page,
             'perpage' => $perpage,
+            'evidencetype' => $evidencetype,
         ]);
         self::load_service('ajax_report.php');
         [, , $context] = quizaccess_quizproctoring_require_quiz_context($params['quizid']);
@@ -522,7 +538,8 @@ class api extends \external_api {
             $params['quizid'],
             $params['all'],
             $params['page'],
-            $params['perpage']
+            $params['perpage'],
+            $params['evidencetype']
         );
     }
 
@@ -550,6 +567,9 @@ class api extends \external_api {
             'totalRecords' => new \external_value(PARAM_INT, 'Rows including the identity photo'),
             'totalPages' => new \external_value(PARAM_INT, 'Page count'),
             'currentPage' => new \external_value(PARAM_INT, 'Current page'),
+            'evidencetype' => new \external_value(PARAM_ALPHA, 'Active evidence filter'),
+            'webcamtotal' => new \external_value(PARAM_INT, 'Webcam image count for this filter'),
+            'screentotal' => new \external_value(PARAM_INT, 'Screen capture count for this filter'),
         ]);
     }
 

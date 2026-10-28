@@ -37,142 +37,197 @@ require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
  * @param bool $all Include images that are not warnings
  * @param int $page Page number
  * @param int $perpage Page size
+ * @param string $evidencetype webcam, screen, or all
  * @return array
  */
-function quizaccess_quizproctoring_service_attempt_images($userid, $attemptid, $quizid, $all, $page, $perpage) {
+function quizaccess_quizproctoring_service_attempt_images(
+    $userid,
+    $attemptid,
+    $quizid,
+    $all,
+    $page,
+    $perpage,
+    $evidencetype = 'all'
+) {
     global $DB, $CFG;
     quizaccess_quizproctoring_require_report_access($quizid);
-$offset = ($page - 1) * $perpage;
 
-$where = "userid = :userid
+    $evidencetype = in_array($evidencetype, ['webcam', 'screen', 'all'], true) ? $evidencetype : 'all';
+    $offset = ($page - 1) * $perpage;
+
+    $where = "userid = :userid
         AND quizid = :quizid
         AND attemptid = :attemptid
         AND deleted = 0
         AND image_status <> :mainimage";
-$params = [
-    'userid' => $userid,
-    'quizid' => $quizid,
-    'attemptid' => $attemptid,
-    'mainimage' => 'M',
-];
-if (!$all) {
-    // Warnings only. A paused capture is not a warning and not an approval.
-    $where = "status <> :emptystatus AND status <> :notproctored AND " . $where;
-    $params['emptystatus'] = '';
-    $params['notproctored'] = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
-}
-$sql = "SELECT * FROM {quizaccess_quizproctoring_da}
-        WHERE $where
-        ORDER BY id ASC";
-$getimages = $DB->get_records_sql($sql, $params, $offset, $perpage);
-$totalimages = $DB->count_records_sql(
-    "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $where",
-    $params
-);
-$imgarray = [];
-$totalrecord = $totalimages + 1;
-$totalpages = (int) ceil($totalrecord / $perpage);
-$sqlm = $DB->get_record('quizaccess_quizproctoring_ma', ['userid' => $userid,
-            'quizid' => $quizid, 'attemptid' => $attemptid, 'image_status' => 'M', 'deleted' => 0 ]);
-$targetm = '';
-if ($sqlm && !empty($sqlm->userimg)) {
-    $targetm = quizaccess_quizproctoring_get_image_data_url($sqlm, 'quizaccess_quizproctoring_ma');
-    array_push($imgarray, [
-        'title' => get_string('mainimage', 'quizaccess_quizproctoring'),
-        'img' => $targetm,
-        'imagestatus' => 'main image',
-        'timecreated' => userdate($sqlm->timecreated, '%H:%M'),
-        'totalpage' => $totalpages,
-        'total' => $totalrecord,
-    ]);
-}
-foreach ($getimages as $img) {
-    $target = '';
-    if ($img->userimg == '' && $img->image_status != 'M') {
-        if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
-            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
-        } else if ($img->status === 'minimizedetected') {
-            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/tabswitch.png';
-        } else if (in_array($img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
-            // Screen-sharing events carry no image of their own; a screen icon
-            // reads correctly where the camera placeholder would be misleading.
-            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
-        } else {
-            $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/nocamera.png';
-        }
-        if (file_exists($imagepath)) {
-            $imagecontent = file_get_contents($imagepath);
-            $imagebase64 = base64_encode($imagecontent);
-            $target = 'data:image/png;base64,' . $imagebase64;
-        }
-    } else if (quizaccess_quizproctoring_image_is_stored($img)) {
-        $target = quizaccess_quizproctoring_get_image_data_url($img, 'quizaccess_quizproctoring_da');
-    } else {
-        $target = $img->userimg;
+    $params = [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'mainimage' => 'M',
+    ];
+    if (!$all) {
+        // Warnings only. A paused capture is not a warning and not an approval.
+        $where = "status <> :emptystatus AND status <> :notproctored AND " . $where;
+        $params['emptystatus'] = '';
+        $params['notproctored'] = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
     }
-    $status = '';
-    if ($img->status) {
-        $status = get_string($img->status, 'quizaccess_quizproctoring', '');
-    }
-    $formattedtime = userdate($img->timecreated, '%H:%M');
-    if ($img->image_status == 'M') {
-        $imagestatusstr = 'main image';
-    } else if ($img->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
-        $imagestatusstr = 'pending';
-    } else if ($img->status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
-        $imagestatusstr = 'notproctored';
-    } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
-        // Split-screen captures are stored, but they are not counted as alert images.
-        $imagestatusstr = 'focus';
-    } else if ($img->status != '') {
-        $imagestatusstr = 'warning';
-    } else {
-        $imagestatusstr = 'green';
-    }
-    array_push($imgarray, ['title' => $img->image_status == 'M' ?
-        get_string('mainimage', 'quizaccess_quizproctoring') :
-        $status,
-        'img' => $target,
-        'imagestatus' => $imagestatusstr,
-        'timecreated' => $formattedtime,
-        'totalpage' => $totalpages,
-        'total' => $totalrecord,
-    ]);
-}
-$hasfocus = $DB->record_exists('quizaccess_quizproctoring_da', [
-    'userid' => $userid,
-    'quizid' => $quizid,
-    'attemptid' => $attemptid,
-    'status' => QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
-    'deleted' => 0,
-]);
-$haspending = $DB->record_exists('quizaccess_quizproctoring_da', [
-    'userid' => $userid,
-    'quizid' => $quizid,
-    'attemptid' => $attemptid,
-    'status' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
-    'deleted' => 0,
-]) || $DB->record_exists('quizaccess_quizproctoring_ma', [
-    'userid' => $userid,
-    'quizid' => $quizid,
-    'attemptid' => $attemptid,
-    'status' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
-    'deleted' => 0,
-]);
 
-$response = [
-    'images' => $imgarray,
-    'hasfocus' => $hasfocus,
-    'haspending' => $haspending,
-    'pendingcount' => quizaccess_quizproctoring_count_pending_images($quizid, $userid, $attemptid),
-    'allowreprocess' => quizaccess_quizproctoring_session_mode(
-        quizaccess_quizproctoring_effective_settings(
-            $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
-        )
-    ) === 'verify_live',
-    'totalRecords' => $totalrecord,
-    'totalPages' => $totalpages,
-    'currentPage' => $page,
-];
-    return $response;
+    $screen = quizaccess_quizproctoring_screen_evidence_sql('scrf');
+    $params = array_merge($params, $screen['params']);
+
+    $webcamwhere = $where . ' AND ' . $screen['sql_not'];
+    $screenwhere = $where . ' AND ' . $screen['sql_is'];
+
+    if ($evidencetype === 'webcam') {
+        $filterwhere = $webcamwhere;
+    } else if ($evidencetype === 'screen') {
+        $filterwhere = $screenwhere;
+    } else {
+        $filterwhere = $where;
+    }
+
+    $sql = "SELECT * FROM {quizaccess_quizproctoring_da}
+            WHERE $filterwhere
+            ORDER BY id ASC";
+    $getimages = $DB->get_records_sql($sql, $params, $offset, $perpage);
+    $totalimages = $DB->count_records_sql(
+        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $filterwhere",
+        $params
+    );
+    $webcamtotal = $DB->count_records_sql(
+        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $webcamwhere",
+        $params
+    );
+    $screentotal = $DB->count_records_sql(
+        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $screenwhere",
+        $params
+    );
+
+    $imgarray = [];
+    $sqlm = $DB->get_record('quizaccess_quizproctoring_ma', [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'image_status' => 'M',
+        'deleted' => 0,
+    ]);
+    $hasmain = $evidencetype !== 'screen' && $sqlm && !empty($sqlm->userimg);
+    if ($hasmain) {
+        // Identity photo counts with webcam evidence, not with screen stills.
+        $webcamtotal++;
+    }
+    $totalrecord = $totalimages + ($hasmain ? 1 : 0);
+    $totalpages = $totalrecord > 0 ? (int) ceil($totalrecord / $perpage) : 1;
+
+    if ($hasmain) {
+        $targetm = quizaccess_quizproctoring_get_image_data_url($sqlm, 'quizaccess_quizproctoring_ma');
+        array_push($imgarray, [
+            'title' => get_string('mainimage', 'quizaccess_quizproctoring'),
+            'img' => $targetm,
+            'imagestatus' => 'main image',
+            'timecreated' => userdate($sqlm->timecreated, '%H:%M'),
+            'totalpage' => $totalpages,
+            'total' => $totalrecord,
+        ]);
+    }
+    foreach ($getimages as $img) {
+        $target = '';
+        // Tab-switch / split-screen warning rows may carry the away screen still
+        // that was taken at the same moment. That still already appears under
+        // Screen captures; in the webcam tab show the event icon so the two
+        // evidence types stay distinct.
+        $useeventicon = $img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED
+            || $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED;
+        if ($useeventicon || ($img->userimg == '' && $img->image_status != 'M')) {
+            if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+                $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
+            } else if ($img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED
+                    || $img->status === 'minimizedetected') {
+                $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/tabswitch.png';
+            } else if (in_array($img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
+                // Screen-sharing events carry no image of their own; a screen icon
+                // reads correctly where the camera placeholder would be misleading.
+                $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
+            } else {
+                $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/nocamera.png';
+            }
+            if (file_exists($imagepath)) {
+                $imagecontent = file_get_contents($imagepath);
+                $imagebase64 = base64_encode($imagecontent);
+                $target = 'data:image/png;base64,' . $imagebase64;
+            }
+        } else if (quizaccess_quizproctoring_image_is_stored($img)) {
+            $target = quizaccess_quizproctoring_get_image_data_url($img, 'quizaccess_quizproctoring_da');
+        } else {
+            $target = $img->userimg;
+        }
+        $status = '';
+        if ($img->status) {
+            $status = get_string($img->status, 'quizaccess_quizproctoring', '');
+        }
+        $formattedtime = userdate($img->timecreated, '%H:%M');
+        if ($img->image_status == 'M') {
+            $imagestatusstr = 'main image';
+        } else if ($img->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
+            $imagestatusstr = 'pending';
+        } else if ($img->status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
+            $imagestatusstr = 'notproctored';
+        } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+            // Split-screen captures are stored, but they are not counted as alert images.
+            $imagestatusstr = 'focus';
+        } else if ($img->status != '') {
+            $imagestatusstr = 'warning';
+        } else {
+            $imagestatusstr = 'green';
+        }
+        array_push($imgarray, [
+            'title' => $img->image_status == 'M' ?
+                get_string('mainimage', 'quizaccess_quizproctoring') :
+                $status,
+            'img' => $target,
+            'imagestatus' => $imagestatusstr,
+            'timecreated' => $formattedtime,
+            'totalpage' => $totalpages,
+            'total' => $totalrecord,
+        ]);
+    }
+    $hasfocus = $DB->record_exists('quizaccess_quizproctoring_da', [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'status' => QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
+        'deleted' => 0,
+    ]);
+    $haspending = $DB->record_exists('quizaccess_quizproctoring_da', [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'status' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+        'deleted' => 0,
+    ]) || $DB->record_exists('quizaccess_quizproctoring_ma', [
+        'userid' => $userid,
+        'quizid' => $quizid,
+        'attemptid' => $attemptid,
+        'status' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+        'deleted' => 0,
+    ]);
+
+    return [
+        'images' => $imgarray,
+        'hasfocus' => $hasfocus,
+        'haspending' => $haspending,
+        'pendingcount' => quizaccess_quizproctoring_count_pending_images($quizid, $userid, $attemptid),
+        'allowreprocess' => quizaccess_quizproctoring_session_mode(
+            quizaccess_quizproctoring_effective_settings(
+                $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+            )
+        ) === 'verify_live',
+        'totalRecords' => $totalrecord,
+        'totalPages' => $totalpages,
+        'currentPage' => $page,
+        'evidencetype' => $evidencetype,
+        'webcamtotal' => $webcamtotal,
+        'screentotal' => $screentotal,
+    ];
 }
