@@ -291,6 +291,45 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
+     * True when hand landmarks overlap the face box (hands covering face).
+     *
+     * @param {Array} hands MediaPipe handLandmark arrays
+     * @param {{x:number,y:number,w:number,h:number}} faceBox normalized face box
+     * @return {boolean}
+     */
+    function handsCoverFace(hands, faceBox) {
+        if (!hands || !hands.length || !faceBox) {
+            return false;
+        }
+        // Slight padding so a hand on the cheek/jaw still counts.
+        var padX = Math.max(0.04, faceBox.w * 0.12);
+        var padY = Math.max(0.04, faceBox.h * 0.12);
+        var x0 = faceBox.x - padX;
+        var y0 = faceBox.y - padY;
+        var x1 = faceBox.x + faceBox.w + padX;
+        var y1 = faceBox.y + faceBox.h + padY;
+        // Wrist + fingertips — enough hits means the hand is on the face.
+        var keyPoints = [0, 4, 8, 12, 16, 20];
+        for (var h = 0; h < hands.length; h++) {
+            var lm = hands[h];
+            if (!lm || !lm.length) {
+                continue;
+            }
+            var hits = 0;
+            for (var i = 0; i < keyPoints.length; i++) {
+                var p = lm[keyPoints[i]];
+                if (p && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) {
+                    hits++;
+                }
+            }
+            if (hits >= 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * @param {ImageData} imageData
      * @return {{mean:number, sharp:number}}
      */
@@ -417,13 +456,30 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                         box.y >= -0.05 &&
                         (box.x + box.w) <= 1.05 &&
                         (box.y + box.h) <= 1.05;
-                    setCheckState(
-                        'face',
-                        faceOk,
-                        faceOk ?
-                            M.util.get_string('setupcheckfaceok', 'quizaccess_quizproctoring') :
+                    if (faceOk) {
+                        var handResult = EyeTracking.detectHandsForVideo(videoEl, now);
+                        var hands = handResult && handResult.landmarks ? handResult.landmarks : null;
+                        if (handsCoverFace(hands, box)) {
+                            faceOk = false;
+                            setCheckState(
+                                'face',
+                                false,
+                                M.util.get_string('setupcheckfacecovered', 'quizaccess_quizproctoring')
+                            );
+                        } else {
+                            setCheckState(
+                                'face',
+                                true,
+                                M.util.get_string('setupcheckfaceok', 'quizaccess_quizproctoring')
+                            );
+                        }
+                    } else {
+                        setCheckState(
+                            'face',
+                            false,
                             M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring')
-                    );
+                        );
+                    }
                 } else {
                     faceOk = false;
                     setCheckState(
@@ -603,11 +659,14 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             if (!requireFace) {
                 return;
             }
-            EyeTracking.ensureLandmarker().then(function(instance) {
+            Promise.all([
+                EyeTracking.ensureLandmarker(),
+                EyeTracking.ensureHandLandmarker(),
+            ]).then(function(instances) {
                 if (stopped) {
                     return null;
                 }
-                if (instance) {
+                if (instances && instances[0]) {
                     landmarkerReady = true;
                     landmarkerFailed = false;
                 } else {
@@ -615,7 +674,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                     setCheckState('face', false,
                         M.util.get_string('setupcheckmodelfail', 'quizaccess_quizproctoring'));
                 }
-                return instance;
+                return instances;
             }).catch(function() {
                 landmarkerFailed = true;
                 setCheckState('face', false,

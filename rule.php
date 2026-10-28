@@ -383,6 +383,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'setupcheckmicmissing',
                 'setupcheckfaceok',
                 'setupcheckfacebad',
+                'setupcheckfacecovered',
                 'setupcheckfacemulti',
                 'setupcheckfacedetail',
                 'setupchecklightok',

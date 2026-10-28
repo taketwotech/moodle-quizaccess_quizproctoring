@@ -41,6 +41,8 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
     let landmarker = null;
     let landmarkerMaxFaces = 0;
     let modelPromise = null;
+    let handLandmarker = null;
+    let handModelPromise = null;
     let rafId = null;
     let runtime = null;
     let inFlight = false;
@@ -475,6 +477,62 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
     }
 
     /**
+     * Preload MediaPipe Hand Landmarker (identity setup: reject hands-on-face).
+     *
+     * @return {Promise<Object|null>}
+     */
+    function preloadHandModel() {
+        if (handLandmarker) {
+            return Promise.resolve(handLandmarker);
+        }
+        if (handModelPromise) {
+            return handModelPromise;
+        }
+
+        const wasmBase = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' +
+            MEDIAPIPE_VISION_VERSION + '/wasm';
+        const moduleUrl = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' +
+            MEDIAPIPE_VISION_VERSION + '/+esm';
+        const modelUrl = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/' +
+            'hand_landmarker/float16/1/hand_landmarker.task';
+
+        handModelPromise = loadMediapipeModule(moduleUrl)
+            .then(function(mediapipe) {
+                const FilesetResolver = mediapipe.FilesetResolver;
+                const HandLandmarkerClass = mediapipe.HandLandmarker;
+                if (!FilesetResolver || !HandLandmarkerClass) {
+                    throw new Error('MediaPipe Hand Landmarker library missing');
+                }
+                return FilesetResolver.forVisionTasks(wasmBase).then(function(vision) {
+                    var options = {
+                        runningMode: 'VIDEO',
+                        numHands: 2,
+                        minHandDetectionConfidence: 0.5,
+                        minHandPresenceConfidence: 0.5,
+                        minTrackingConfidence: 0.5,
+                    };
+                    return HandLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
+                        baseOptions: {modelAssetPath: modelUrl, delegate: 'GPU'},
+                    })).catch(function() {
+                        return HandLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
+                            baseOptions: {modelAssetPath: modelUrl, delegate: 'CPU'},
+                        }));
+                    });
+                });
+            })
+            .then(function(instance) {
+                handLandmarker = instance;
+                return instance;
+            })
+            .catch(function() {
+                handModelPromise = null;
+                return null;
+            });
+
+        return handModelPromise;
+    }
+
+    /**
      * @alias module:quizaccess_quizproctoring/eye_tracking
      */
     return {
@@ -566,6 +624,33 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
             }
             try {
                 return landmarker.detectForVideo(videoEl, timestampMs);
+            } catch (e) {
+                return null;
+            }
+        },
+
+        /**
+         * Ensure Hand Landmarker is loaded (identity setup covered-face check).
+         *
+         * @return {Promise} Resolves with the hand landmarker or null
+         */
+        ensureHandLandmarker: function() {
+            return preloadHandModel();
+        },
+
+        /**
+         * Run Hand Landmarker on a video frame.
+         *
+         * @param {HTMLVideoElement} videoEl video element
+         * @param {number} timestampMs performance.now() timestamp
+         * @return {Object|null} MediaPipe hand result or null
+         */
+        detectHandsForVideo: function(videoEl, timestampMs) {
+            if (!handLandmarker || !videoEl || videoEl.readyState < 2) {
+                return null;
+            }
+            try {
+                return handLandmarker.detectForVideo(videoEl, timestampMs);
             } catch (e) {
                 return null;
             }

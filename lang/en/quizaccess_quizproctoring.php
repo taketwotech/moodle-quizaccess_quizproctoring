@@ -424,6 +424,7 @@ $string['setupcheckfacebad'] = 'Move so your whole face is in frame';
 $string['setupcheckfacedetail'] = 'Centre your face in the camera';
 $string['setupcheckfacemulti'] = 'Only one face should be in the camera';
 $string['setupcheckfaceok'] = 'Your whole face is in frame';
+$string['setupcheckfacecovered'] = 'Do not cover your face with your hands';
 $string['setupchecklight'] = 'Good lighting';
 $string['setupchecklightbad'] = 'Move to a brighter spot';
 $string['setupchecklightdetail'] = 'Checking room light';

@@ -413,6 +413,7 @@ $string['setupcheckfacebad'] = 'Yüzünüzün tamamı görünecek şekilde harek
 $string['setupcheckfacedetail'] = 'Yüzünüzü kameranın ortasına getirin';
 $string['setupcheckfacemulti'] = 'Kamerada yalnızca bir yüz olmalıdır';
 $string['setupcheckfaceok'] = 'Yüzünüzün tamamı kadrajda';
+$string['setupcheckfacecovered'] = 'Yüzünüzü ellerinizle kapatmayın';
 $string['setupchecklight'] = 'İyi aydınlatma';
 $string['setupchecklightbad'] = 'Daha aydınlık bir yere geçin';
 $string['setupchecklightdetail'] = 'Oda ışığı kontrol ediliyor';

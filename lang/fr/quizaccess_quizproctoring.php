@@ -413,6 +413,7 @@ $string['setupcheckfacebad'] = 'Déplacez-vous pour que tout le visage soit visi
 $string['setupcheckfacedetail'] = 'Centrez votre visage dans la caméra';
 $string['setupcheckfacemulti'] = 'Une seule personne doit apparaître à la caméra';
 $string['setupcheckfaceok'] = 'Tout votre visage est dans le cadre';
+$string['setupcheckfacecovered'] = 'Ne couvrez pas votre visage avec les mains';
 $string['setupchecklight'] = 'Bon éclairage';
 $string['setupchecklightbad'] = 'Placez-vous dans un endroit plus lumineux';
 $string['setupchecklightdetail'] = 'Vérification de la lumière de la pièce';
