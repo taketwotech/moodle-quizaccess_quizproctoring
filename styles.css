@@ -464,7 +464,7 @@ label[for="id_consentcheckbox"] {
 }
 
 .notproctored-image img {
-    border: 2px solid #996600;
+    border: 2px solid #960;
 }
 
 .imagelist li {
@@ -1551,6 +1551,7 @@ body.proctorlink-screenshare-fallback::before {
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
+    /* stylelint-disable-next-line csstree/validator -- min() is valid CSS */
     width: min(420px, 92vw);
     max-width: 92vw;
     /* Only meaningful on the fallback path. Opened with showModal() the panel is
@@ -1600,8 +1601,10 @@ body.proctorlink-screenshare-fallback::before {
     right: auto !important;
     bottom: auto !important;
     transform: translate(-50%, -50%);
+    /* stylelint-disable csstree/validator -- min() is valid CSS */
     width: min(420px, 92vw) !important;
     height: min(260px, 60vh) !important;
+    /* stylelint-enable csstree/validator */
     z-index: 100001 !important;
     border-radius: 8px;
     overflow: hidden;
@@ -1807,7 +1810,7 @@ body.proctorlink-screenshare-fallback::before {
     height: 100%;
     width: 0;
     background: #0f6cbf;
-    transition: width 80ms linear;
+    transition: width 100ms linear;
 }
 
 .qp-setup-checks-note {
