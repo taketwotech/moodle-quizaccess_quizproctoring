@@ -854,18 +854,23 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
 
         const showAcceptedStill = () => {
-            // Auto identity capture keeps the live preview; no retake step.
-            if (autoCapture && cameraInstance.mainimage) {
-                $('#' + cameraInstance.videoid).show();
-                $('#' + cameraInstance.canvasid).hide();
-                $('#' + cameraInstance.takepictureid).hide();
-                $('#' + cameraInstance.retakeid).hide();
-                return;
+            var videoEl = document.getElementById(cameraInstance.videoid);
+            if (videoEl && typeof videoEl.pause === 'function') {
+                try {
+                    videoEl.pause();
+                } catch (e) {
+                    // Ignore.
+                }
             }
             $('#' + cameraInstance.videoid).hide();
             $('#' + cameraInstance.takepictureid).hide();
-            $('#' + cameraInstance.canvasid).show();
-            $('#' + cameraInstance.retakeid).show();
+            $('#fitem_id_user_takepicture').hide();
+            $('#' + cameraInstance.canvasid).removeClass('hidden').show();
+            // Freeze frame + retake under the preview; checks stop until retake.
+            $('#qp-setup-checks').removeClass('qp-setup-checks-visible').hide();
+            $('#qp-setup-checks-note').hide();
+            $('#fitem_id_user_retake').show();
+            $('#' + cameraInstance.retakeid).show().prop('disabled', false);
         };
 
         Service.call('store_image', requestData).then(function(response) {
@@ -7617,13 +7622,31 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
 
     Camera.prototype.retake = function() {
         $('#userimageset').val(0);
-        $('#' + this.videoid).show(this.cmid);
+        clearHeldIdentityFrame();
         $('#' + this.takepictureid).hide();
-        $('#' + this.canvasid).hide();
+        $('#fitem_id_user_takepicture').hide();
+        $('#' + this.canvasid).addClass('hidden').hide();
         $('#' + this.retakeid).hide();
+        $('#fitem_id_user_retake').hide();
         $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
+        hideStartAttemptUntilReady();
+        var videoEl = document.getElementById(this.videoid) || this.video;
+        if (videoEl) {
+            $('#' + this.videoid).show();
+            if (localMediaStream && !videoEl.srcObject) {
+                videoEl.srcObject = localMediaStream;
+            }
+            if (typeof videoEl.play === 'function') {
+                var playPromise = videoEl.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(function() {
+                        // Ignore autoplay rejection; stream still updates frames.
+                    });
+                }
+            }
+        }
         if (this.mainimage && localMediaStream) {
-            startIdentitySetupChecks(this, document.getElementById(this.videoid) || this.video, localMediaStream);
+            startIdentitySetupChecks(this, videoEl, localMediaStream);
         }
     };
     Camera.prototype.showpopup = function(event, message) {
@@ -7730,7 +7753,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         SetupChecks.stop();
         $('#takepicture').hide();
         $('#retake').hide();
-        $('#qp-setup-checks').hide();
+        $('#qp-setup-checks').removeClass('qp-setup-checks-visible').hide();
+        $('#qp-setup-checks-note').hide();
         $('#userimageset').val(0);
         $('#id_submitbutton').prop('disabled', true).removeClass('qp-setup-ready');
         enableQuizStartButton();

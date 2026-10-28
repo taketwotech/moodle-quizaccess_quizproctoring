@@ -86,7 +86,6 @@ $proctoringimageshow = 1;
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
 $pendingcount = quizaccess_quizproctoring_count_pending_images($quizid);
 $allowreprocess = quizaccess_quizproctoring_session_mode($storerecord) === 'verify_live';
-$reprocessurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/ajax_reprocess.php');
 
 // Course groups for filter (0 = all participants).
 $allowedgroups = groups_get_all_groups($course->id);

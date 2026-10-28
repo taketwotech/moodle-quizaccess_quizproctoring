@@ -219,8 +219,13 @@ function quizaccess_quizproctoring_unbound_identity($userid, $quizid) {
 }
 
 /**
- * Get the main identity proctor row for a user/quiz/attempt.
- * If the identity row is still unbound (attemptid=0), link it to this attempt.
+ * Resolve the main identity proctor row for a user/quiz/attempt.
+ *
+ * May write: promotes an unbound identity photo (I/M, attemptid empty) onto this
+ * attempt as image_status=M, and deletes an empty placeholder main row when it
+ * would otherwise shadow that photo. Callers that only need a read should still
+ * tolerate those idempotent updates; open_attempt_session relies on them so the
+ * upload ticket lands on the photo row rather than a deleted placeholder.
  *
  * @param int $userid User id
  * @param int $quizid Quiz id

@@ -501,8 +501,10 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * Hide take/retake controls; show checklist.
      */
     function prepareUi() {
-        $('#fitem_id_user_takepicture, #fitem_id_user_retake, #takepicture, #retake').hide();
-        $('#qp-setup-checks').show();
+        $('#fitem_id_user_takepicture, #takepicture').hide();
+        $('#fitem_id_user_retake, #retake').hide();
+        $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
+        $('#qp-setup-checks-note').show();
         CHECK_IDS.forEach(function(id) {
             setCheckState(id, false, '');
         });

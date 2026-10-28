@@ -1,17 +1,87 @@
 {{!
     @template quizaccess_quizproctoring/preflight_camera
 
-    Camera preview and capture canvas on the attempt preflight form.
+    Identity preflight: video preview (left) and setup checks (right), one row.
+
+    Context variables required for this template:
+    * setupchecks - Setup checks heading
+    * setupchecksnote - Setup checks footnote
+    * setupcheckmic - Working mic label
+    * setupcheckmicdetail - Mic detail default
+    * setupcheckface - Face in frame label
+    * setupcheckfacedetail - Face detail default
+    * setupchecklight - Good lighting label
+    * setupchecklightdetail - Lighting detail default
+    * setupchecksharp - Working camera label
+    * setupchecksharpdetail - Sharpness detail default
+    * setupchecksteady - Steady camera label
+    * setupchecksteadydetail - Steady detail default
+    * setupcheckrequired - Required badge
+    * retake - Retake picture label
 }}
-<div id="fitem_id_user_video" class="form-group row fitem videohtml">
-    <div class="col-md-3"></div>
-    <div class="col-md-9">
-        <video id="video" width="320" height="240" autoplay="autoplay" draggable="false"></video>
+<div class="qp-preflight-setup">
+    <div class="qp-preflight-setup-grid">
+        <div class="qp-preflight-video-col">
+            <div id="fitem_id_user_video" class="qp-preflight-video-wrap videohtml">
+                <video id="video" width="240" height="180" autoplay="autoplay" draggable="false"></video>
+            </div>
+            <div id="fitem_id_user_canvas" class="qp-preflight-canvas-wrap videohtml">
+                <canvas id="canvas" width="240" height="180" class="hidden"></canvas>
+            </div>
+            <div id="fitem_id_user_retake" class="qp-preflight-retake-wrap" style="display:none;">
+                <button class="btn btn-secondary btn-sm" id="retake" type="button">{{retake}}</button>
+            </div>
+        </div>
+        <div class="qp-preflight-checks-col">
+            <div id="qp-setup-checks" class="qp-setup-checks" style="display:none;">
+                <div class="qp-setup-checks-heading">
+                    <span class="qp-setup-checks-title">{{setupchecks}}</span>
+                </div>
+                <ul class="qp-setup-check-list list-unstyled mb-0">
+                    <li id="qp-setup-check-mic" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                        <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                        <span class="qp-setup-check-body">
+                            <span class="qp-setup-check-label">
+                                {{setupcheckmic}}
+                                <span class="badge badge-secondary qp-setup-required">{{setupcheckrequired}}</span>
+                            </span>
+                            <span class="qp-setup-check-detail">{{setupcheckmicdetail}}</span>
+                            <span class="qp-setup-mic-meter-wrap" aria-hidden="true">
+                                <span id="qp-setup-mic-meter" class="qp-setup-mic-meter"></span>
+                            </span>
+                        </span>
+                    </li>
+                    <li id="qp-setup-check-face" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                        <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                        <span class="qp-setup-check-body">
+                            <span class="qp-setup-check-label">{{setupcheckface}}</span>
+                            <span class="qp-setup-check-detail">{{setupcheckfacedetail}}</span>
+                        </span>
+                    </li>
+                    <li id="qp-setup-check-lighting" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                        <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                        <span class="qp-setup-check-body">
+                            <span class="qp-setup-check-label">{{setupchecklight}}</span>
+                            <span class="qp-setup-check-detail">{{setupchecklightdetail}}</span>
+                        </span>
+                    </li>
+                    <li id="qp-setup-check-sharp" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                        <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                        <span class="qp-setup-check-body">
+                            <span class="qp-setup-check-label">{{setupchecksharp}}</span>
+                            <span class="qp-setup-check-detail">{{setupchecksharpdetail}}</span>
+                        </span>
+                    </li>
+                    <li id="qp-setup-check-steady" class="qp-setup-check qp-setup-check-bad" data-ok="0">
+                        <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
+                        <span class="qp-setup-check-body">
+                            <span class="qp-setup-check-label">{{setupchecksteady}}</span>
+                            <span class="qp-setup-check-detail">{{setupchecksteadydetail}}</span>
+                        </span>
+                    </li>
+                </ul>
+            </div>
+        </div>
     </div>
-</div>
-<div id="fitem_id_user_canvas" class="form-group row fitem videohtml">
-    <div class="col-md-3"></div>
-    <div class="col-md-9">
-        <canvas id="canvas" width="320" height="240" class="hidden"></canvas>
-    </div>
+    <p id="qp-setup-checks-note" class="qp-setup-checks-note text-muted mb-0" style="display:none;">{{setupchecksnote}}</p>
 </div>
