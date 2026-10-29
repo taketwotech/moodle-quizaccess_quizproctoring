@@ -97,4 +97,28 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
     ],
+    'quizaccess_quizproctoring_get_proctoring_report' => [
+        'classname' => 'quizaccess_quizproctoring\external\api',
+        'methodname' => 'get_proctoring_report',
+        'description' => 'DataTables page for the proctoring users report.',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
+    ],
+    'quizaccess_quizproctoring_get_images_report' => [
+        'classname' => 'quizaccess_quizproctoring\external\api',
+        'methodname' => 'get_images_report',
+        'description' => 'DataTables page for the course images report.',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
+    ],
+    'quizaccess_quizproctoring_get_review_attempts' => [
+        'classname' => 'quizaccess_quizproctoring\external\api',
+        'methodname' => 'get_review_attempts',
+        'description' => 'DataTables page for one student review attempts list.',
+        'type' => 'read',
+        'ajax' => true,
+        'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
+    ],
 ];

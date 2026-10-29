@@ -105,7 +105,6 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/proctoring_report_table'
     'course' => $course->shortname,
     'quizname' => $quiz->name,
     'quizopen' => (int) $quiz->timeopen,
-    'ajaxUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport_ajax.php'))->out(false),
     'exportPdfUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/ajaxexport.php'))->out(false),
     'exportCsvUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/csvreport.php'))->out(false),
     'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),

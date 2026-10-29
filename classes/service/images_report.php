@@ -15,50 +15,62 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * AJAX endpoint for User Images Report (server-side DataTables).
+ * Course images report DataTables rows (Moodle external API backend).
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
  * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define('AJAX_SCRIPT', true);
-require_once(__DIR__ . '/../../../../config.php');
+defined('MOODLE_INTERNAL') || die();
+
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
-$cmid = required_param('cmid', PARAM_INT);
-$courseid = required_param('courseid', PARAM_INT);
+/**
+ * Build one page of the course images report.
+ *
+ * @param int $cmid Course module id
+ * @param int $courseid Course id
+ * @param int $draw DataTables draw counter
+ * @param int $start Offset
+ * @param int $length Page size
+ * @param string $searchvalue Search text
+ * @param int $ordercolumnindex Ordered column index
+ * @param string $orderdir asc|desc
+ * @return array
+ */
+function quizaccess_quizproctoring_service_images_report(
+    $cmid,
+    $courseid,
+    $draw,
+    $start,
+    $length,
+    $searchvalue,
+    $ordercolumnindex,
+    $orderdir
+) {
+    global $DB, $CFG, $OUTPUT, $PAGE;
 
-require_login();
-require_sesskey();
-$context = context_module::instance($cmid);
-$PAGE->set_context($context);
-require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    $context = context_module::instance($cmid);
+    $PAGE->set_context($context);
+    require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
-global $DB, $CFG, $OUTPUT;
+    $course = get_course($courseid);
+    $defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
+    $length = (int) $length;
+    if (!in_array($length, [10, 25, 50, 100], true)) {
+        $length = $defaultlength;
+    } else {
+        quizaccess_quizproctoring_set_reporting_pagination($length);
+    }
+    $start = max(0, (int) $start);
+    $draw = max(1, (int) $draw);
+    $searchvalue = trim((string) $searchvalue);
 
-$course = get_course($courseid);
-$draw = optional_param('draw', 1, PARAM_INT);
-$start = optional_param('start', 0, PARAM_INT);
-$defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
-$length = optional_param('length', $defaultlength, PARAM_INT);
-if (!in_array($length, [10, 25, 50, 100], true)) {
-    $length = $defaultlength;
-} else {
-    quizaccess_quizproctoring_set_reporting_pagination($length);
-}
-
-$search = optional_param_array('search', [], PARAM_RAW);
-$searchvalue = trim((string) ($search['value'] ?? ''));
-
-$columns = ['quizname', 'total_users', 'total_images', 'actions', 'actionas'];
-$ordercol = 'quizname';
-$orderdir = 'ASC';
-$order = quizaccess_quizproctoring_optional_request_array('order');
-if (isset($order[0]['column'], $order[0]['dir']) && is_numeric($order[0]['column'])) {
-    $colindex = (int) $order[0]['column'];
-    $orderdir = strtoupper($order[0]['dir']) === 'DESC' ? 'DESC' : 'ASC';
+    $columns = ['quizname', 'total_users', 'total_images', 'actions', 'actionas'];
+    $ordercol = 'quizname';
+    $orderdirsql = strtoupper((string) $orderdir) === 'DESC' ? 'DESC' : 'ASC';
+    $colindex = (int) $ordercolumnindex;
     if (isset($columns[$colindex])) {
         switch ($columns[$colindex]) {
             case 'quizname':
@@ -74,7 +86,7 @@ if (isset($order[0]['column'], $order[0]['dir']) && is_numeric($order[0]['column
                 $ordercol = 'quizname';
         }
     }
-}
+    $orderdir = $orderdirsql;
 
 $basewhere = 'q.course = :courseid';
 $params = ['courseid' => $courseid];
@@ -139,7 +151,7 @@ $basesql = "SELECT
 FROM {quiz} q
 WHERE $basewhere";
 
-$sql = "SELECT * FROM ($basesql) sub ORDER BY $ordercol $orderdir";
+$sql = "SELECT * FROM ($basesql) sub ORDER BY $ordercol $orderdirsql";
 $records = $DB->get_records_sql($sql, $params, $start, $length);
 
 $data = [];
@@ -183,9 +195,10 @@ foreach ($records as $record) {
     ];
 }
 
-echo json_encode([
-    'draw' => (int) $draw,
-    'recordsTotal' => (int) $recordstotal,
-    'recordsFiltered' => (int) $recordsfiltered,
-    'data' => $data,
-]);
+    return [
+        'draw' => (int) $draw,
+        'recordsTotal' => (int) $recordstotal,
+        'recordsFiltered' => (int) $recordsfiltered,
+        'data' => $data,
+    ];
+}

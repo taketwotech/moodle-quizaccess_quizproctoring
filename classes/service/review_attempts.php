@@ -15,85 +15,102 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Show attempts image report
+ * Review attempts DataTables rows (Moodle external API backend).
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
  * @copyright  2024 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define('AJAX_SCRIPT', true);
+defined('MOODLE_INTERNAL') || die();
 
-require_once(__DIR__ . '/../../../../config.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
-require_login();
-require_sesskey();
+require_once($CFG->dirroot . '/mod/quiz/lib.php');
 
-global $DB, $OUTPUT, $PAGE;
+/**
+ * Build one page of the review-attempts report.
+ *
+ * @param int $userid Student user id
+ * @param int $quizid Quiz id
+ * @param int $cmid Course module id
+ * @param int $draw DataTables draw counter
+ * @param int $start Offset
+ * @param int $length Page size
+ * @param string $searchvalue Search text
+ * @param int $ordercolumnindex Ordered column index
+ * @param string $orderdir asc|desc
+ * @param int $enableteacherproctor Teacher proctor columns
+ * @param int $enableeyecheckreal Eye-check columns
+ * @param int $enableaudio Audio column
+ * @return array
+ */
+function quizaccess_quizproctoring_service_review_attempts(
+    $userid,
+    $quizid,
+    $cmid,
+    $draw,
+    $start,
+    $length,
+    $searchvalue,
+    $ordercolumnindex,
+    $orderdir,
+    $enableteacherproctor = 0,
+    $enableeyecheckreal = 0,
+    $enableaudio = 0
+) {
+    global $DB, $OUTPUT, $PAGE, $CFG;
 
-$userid = required_param('userid', PARAM_INT);
-$quizid = required_param('quizid', PARAM_INT);
-$cmid = required_param('cmid', PARAM_INT);
-$enableteacherproctor = optional_param('enableteacherproctor', 0, PARAM_INT);
-$enableeyecheckreal = optional_param('enableeyecheckreal', 0, PARAM_INT);
-$enableaudio = optional_param('enableaudio', 0, PARAM_INT);
+    $context = context_module::instance($cmid);
+    $PAGE->set_context($context);
+    require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
-$PAGE->set_context(context_module::instance($cmid));
+    $defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
+    $length = (int) $length;
+    if (!in_array($length, [10, 25, 50, 100], true)) {
+        $length = $defaultlength;
+    } else {
+        quizaccess_quizproctoring_set_reporting_pagination($length);
+    }
+    $start = max(0, (int) $start);
+    $draw = max(1, (int) $draw);
+    $searchval = trim((string) $searchvalue);
 
-$start = optional_param('start', 0, PARAM_INT);
-$defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
-$length = optional_param('length', $defaultlength, PARAM_INT);
-if (!in_array($length, [10, 25, 50, 100], true)) {
-    $length = $defaultlength;
-} else {
-    quizaccess_quizproctoring_set_reporting_pagination($length);
-}
-$search = optional_param_array('search', [], PARAM_RAW);
-$searchval = $search['value'] ?? '';
+    $columns = [
+        'qa.attempt',
+        // Not yet scored sorts last either way: a reviewer working down the list
+        // wants the worst attempts first, and an attempt with no score yet is not
+        // the worst, it is unknown.
+        'COALESCE(sc.score, 101)',
+        'qa.timestart',
+        'qa.timefinish',
+        '(qa.timefinish - qa.timestart)',
+        '',
+        '',
+    ];
 
-$context = context_module::instance($cmid);
-require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    if ($enableaudio) {
+        $columns[] = '';
+    }
 
-$order = quizaccess_quizproctoring_optional_request_array('order');
-$columns = [
-    'qa.attempt',
-    // Not yet scored sorts last either way: a reviewer working down the list
-    // wants the worst attempts first, and an attempt with no score yet is not
-    // the worst, it is unknown.
-    'COALESCE(sc.score, 101)',
-    'qa.timestart',
-    'qa.timefinish',
-    '(qa.timefinish - qa.timestart)',
-    '',
-    '',
-];
+    $columns[] = 'qmp.isautosubmit';
+    $columns[] = 'qa.sumgrades';
 
-if ($enableaudio) {
+    if ($enableteacherproctor == 1) {
+        $columns[] = 'alertcount';
+        $columns[] = 'qmp.issubmitbyteacher';
+    }
+
+    if ($enableeyecheckreal == 1) {
+        $columns[] = 'qmp.iseyecheck';
+        $columns[] = 'qmp.iseyedisabledbyteacher';
+    }
     $columns[] = '';
-}
 
-$columns[] = 'qmp.isautosubmit';
-$columns[] = 'qa.sumgrades';
-
-if ($enableteacherproctor == 1) {
-    $columns[] = 'alertcount';
-    $columns[] = 'qmp.issubmitbyteacher';
-}
-
-if ($enableeyecheckreal == 1) {
-    $columns[] = 'qmp.iseyecheck';
-    $columns[] = 'qmp.iseyedisabledbyteacher';
-}
-$columns[] = '';
-
-$ordercol = 'qa.attempt';
-$orderdir = 'DESC';
-
-if (!empty($order[0]) && isset($order[0]['column'], $order[0]['dir'])) {
-    $index = intval($order[0]['column']);
-    $dir = strtoupper($order[0]['dir']);
-    if (isset($columns[$index]) && in_array($dir, ['ASC', 'DESC']) && $columns[$index] !== '') {
+    $ordercol = 'qa.attempt';
+    $orderdirsql = 'DESC';
+    $index = (int) $ordercolumnindex;
+    $dir = strtoupper((string) $orderdir);
+    if (isset($columns[$index]) && in_array($dir, ['ASC', 'DESC'], true) && $columns[$index] !== '') {
         // Counted from the left: the score column sits at index 1, so every
         // index after it moved one place when it was added.
         $eyecheckindex = 9;
@@ -105,13 +122,13 @@ if (!empty($order[0]) && isset($order[0]['column'], $order[0]['dir'])) {
         }
         if ($enableeyecheckreal == 1 && $index === $eyecheckindex) {
             $ordercol = $columns[$index];
-            $orderdir = ($dir === 'ASC') ? 'DESC' : 'ASC';
+            $orderdirsql = ($dir === 'ASC') ? 'DESC' : 'ASC';
         } else {
             $ordercol = $columns[$index];
-            $orderdir = $dir;
+            $orderdirsql = $dir;
         }
     }
-}
+    $orderdir = $orderdirsql;
 
 $params = ['quizid' => $quizid, 'userid' => $userid, 'status' => 'M'];
 $wheresql = "WHERE qmp.quizid = :quizid AND qmp.userid = :userid AND qmp.image_status = :status AND qmp.deleted = 0";
@@ -156,7 +173,7 @@ $sql = "SELECT qmp.id, qmp.attemptid, qmp.user_identity, qmp.deviceinfo,
         LEFT JOIN {quizaccess_quizproctoring_sc} sc ON sc.attemptid = qa.id
         $alertjoin
         $wheresql
-        ORDER BY $ordercol $orderdir";
+        ORDER BY $ordercol $orderdirsql";
 
 $records = $DB->get_records_sql($sql, $params, $start, $length);
 
@@ -175,7 +192,6 @@ $knowndevice = $DB->get_field_sql(
 $data = [];
 $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
 $quiz = $DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST);
-require_once($CFG->dirroot . '/mod/quiz/lib.php');
 
 $attemptids = [];
 foreach ($records as $record) {
@@ -513,10 +529,10 @@ foreach ($records as $record) {
     $data[] = $rowdata;
 }
 
-echo json_encode([
-    'draw' => optional_param('draw', 1, PARAM_INT),
-    'recordsTotal' => $total,
-    'recordsFiltered' => $total,
-    'data' => $data,
-]);
-exit;
+    return [
+        'draw' => $draw,
+        'recordsTotal' => $total,
+        'recordsFiltered' => $total,
+        'data' => $data,
+    ];
+}

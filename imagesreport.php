@@ -92,7 +92,6 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/images_report_table', 'i
     'cmid' => $cmid,
     'courseid' => (int) $course->id,
     'pageLength' => $reportingpagination,
-    'ajaxUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/imagesreport_ajax.php'))->out(false),
     'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
 ]]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');

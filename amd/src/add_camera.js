@@ -1026,7 +1026,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             : canvas.toDataURL('image/png');
 
         // Stay on the live camera until the server answers. Start stays disabled
-        // for that whole wait, which is what the old ajax.php success path did.
+        // for that whole wait, until store_image returns.
         $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
         $('#' + this.takepictureid).prop('disabled', true);
 
@@ -11187,7 +11187,7 @@ function parseProctoringAjaxResponse(response) {
 }
 
 /**
- * Handle JSON from ajax_realtime.php (violations, redirects, eye state).
+ * Handle realtime_detection API JSON (violations, redirects, eye state).
  *
  * @param {Object|null} response parsed response
  * @param {number} cmid course module id

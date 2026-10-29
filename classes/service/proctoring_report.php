@@ -15,78 +15,93 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Show proctoring report ajax
+ * Proctoring report DataTables rows (Moodle external API backend).
  *
  * @package    quizaccess_quizproctoring
- * @subpackage quizproctoring
  * @copyright  2024 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-define('AJAX_SCRIPT', true);
-require_once('../../../../config.php');
+defined('MOODLE_INTERNAL') || die();
+
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
-$cmid = required_param('cmid', PARAM_INT);
-$quizid = required_param('quizid', PARAM_INT);
-$courseid = required_param('courseid', PARAM_INT);
-$proctoringimageshow = optional_param('proctoringimageshow', 1, PARAM_INT);
-$enableaudio = optional_param('enableaudio', 0, PARAM_INT);
-$enablescreenshare = optional_param('enablescreenshare', 0, PARAM_INT);
-$groupid = optional_param('groupid', 0, PARAM_INT);
+/**
+ * Build one page of the proctoring users report.
+ *
+ * @param int $cmid Course module id
+ * @param int $quizid Quiz id
+ * @param int $courseid Course id
+ * @param int $draw DataTables draw counter
+ * @param int $start Offset
+ * @param int $length Page size
+ * @param string $searchvalue Search text
+ * @param int $ordercolumnindex Ordered column index
+ * @param string $orderdir asc|desc
+ * @param int $proctoringimageshow Show review column
+ * @param int $enableaudio Show audio delete column
+ * @param int $enablescreenshare Show screen captures column
+ * @param int $groupid Group filter
+ * @return array{draw:int,recordsTotal:int,recordsFiltered:int,data:array}
+ */
+function quizaccess_quizproctoring_service_proctoring_report(
+    $cmid,
+    $quizid,
+    $courseid,
+    $draw,
+    $start,
+    $length,
+    $searchvalue,
+    $ordercolumnindex,
+    $orderdir,
+    $proctoringimageshow = 1,
+    $enableaudio = 0,
+    $enablescreenshare = 0,
+    $groupid = 0
+) {
+    global $DB, $CFG, $OUTPUT, $PAGE;
 
-require_login();
-require_sesskey();
-$context = context_module::instance($cmid);
-$PAGE->set_context($context);
-require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    $context = context_module::instance($cmid);
+    $PAGE->set_context($context);
+    require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
-global $DB, $CFG, $OUTPUT;
+    $defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
+    $length = (int) $length;
+    if (!in_array($length, [10, 25, 50, 100], true)) {
+        $length = $defaultlength;
+    } else {
+        quizaccess_quizproctoring_set_reporting_pagination($length);
+    }
+    $start = max(0, (int) $start);
+    $draw = max(1, (int) $draw);
+    $searchvalue = trim((string) $searchvalue);
 
-$draw = optional_param('draw', 1, PARAM_INT);
-$start = optional_param('start', 0, PARAM_INT);
-$defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
-$length = optional_param('length', $defaultlength, PARAM_INT);
-if (!in_array($length, [10, 25, 50, 100], true)) {
-    $length = $defaultlength;
-} else {
-    quizaccess_quizproctoring_set_reporting_pagination($length);
-}
+    $columns = ['fullname', 'username', 'email', 'lastattempt', 'totalimages'];
+    if ($enablescreenshare) {
+        $columns[] = 'totalscreens';
+    }
+    $columns = array_merge($columns, ['warnings', 'review', 'actions']);
+    // Screen stills and webcam images live in the same table and are told apart by
+    // status. Built once here so the two counting branches below cannot drift, and
+    // so the warning count stops including screen evidence: an away still is not a
+    // violation, and counting one as a warning is what makes a clean attempt look
+    // alarming in the list.
+    $screenstatuslist = "'" . implode("', '", array_map(
+        function($status) {
+            return addslashes($status);
+        },
+        QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES
+    )) . "'";
+    $isscreensql = "status IN ($screenstatuslist)";
+    // NULL is the common case for a clean webcam image, and NULL NOT IN (...) is
+    // NULL rather than true, so without the explicit test every clean image would
+    // drop out of the count.
+    $notscreensql = "(status IS NULL OR status NOT IN ($screenstatuslist))";
 
-$search = optional_param_array('search', [], PARAM_RAW);
-$searchvalue = trim((string) ($search['value'] ?? ''));
-
-$columns = ['fullname', 'username', 'email', 'lastattempt', 'totalimages'];
-if ($enablescreenshare) {
-    $columns[] = 'totalscreens';
-}
-$columns = array_merge($columns, ['warnings', 'review', 'actions']);
-// Screen stills and webcam images live in the same table and are told apart by
-// status. Built once here so the two counting branches below cannot drift, and
-// so the warning count stops including screen evidence: an away still is not a
-// violation, and counting one as a warning is what makes a clean attempt look
-// alarming in the list.
-$screenstatuslist = "'" . implode("', '", array_map(
-    function($status) {
-        return addslashes($status);
-    },
-    QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES
-)) . "'";
-$isscreensql = "status IN ($screenstatuslist)";
-// NULL is the common case for a clean webcam image, and NULL NOT IN (...) is
-// NULL rather than true, so without the explicit test every clean image would
-// drop out of the count.
-$notscreensql = "(status IS NULL OR status NOT IN ($screenstatuslist))";
-
-$ordercolumn = 'u.firstname';
-$orderdir = 'ASC';
-$needfullcounts = false;
-
-$order = quizaccess_quizproctoring_optional_request_array('order');
-if (isset($order[0]['column'], $order[0]['dir']) && is_numeric($order[0]['column'])) {
-    $colindex = (int) $order[0]['column'];
-    $orderdir = strtoupper($order[0]['dir']) === 'DESC' ? 'DESC' : 'ASC';
-
+    $ordercolumn = 'u.firstname';
+    $orderdirsql = strtoupper((string) $orderdir) === 'DESC' ? 'DESC' : 'ASC';
+    $needfullcounts = false;
+    $colindex = (int) $ordercolumnindex;
     if (isset($columns[$colindex])) {
         switch ($columns[$colindex]) {
             case 'fullname':
@@ -117,7 +132,7 @@ if (isset($order[0]['column'], $order[0]['dir']) && is_numeric($order[0]['column
                 $ordercolumn = 'u.firstname';
         }
     }
-}
+    $orderdir = $orderdirsql;
 
 $searchsql = '';
 $params = ['quizid' => $quizid];
@@ -195,7 +210,7 @@ if ($needfullcounts) {
         ) mimg ON mimg.userid = u.id
         $groupjoin
         WHERE 1 = 1 $searchsql
-        ORDER BY $ordercolumn $orderdir
+        ORDER BY $ordercolumn $orderdirsql
     ";
     $params['quizidimg'] = $quizid;
     $params['quizidmimg'] = $quizid;
@@ -214,7 +229,7 @@ if ($needfullcounts) {
         $groupjoin
         WHERE mp.quizid = :quizid AND mp.deleted = 0 $searchsql
         GROUP BY u.id, u.username, u.firstname, u.lastname, u.email
-        ORDER BY $ordercolumn $orderdir
+        ORDER BY $ordercolumn $orderdirsql
     ";
     $records = $DB->get_records_sql($sql, $params, $start, $length);
 
@@ -329,9 +344,10 @@ foreach ($records as $r) {
     $data[] = $rowdata;
 }
 
-echo json_encode([
-    'draw' => $draw,
-    'recordsTotal' => $recordstotal,
-    'recordsFiltered' => $recordstotal,
-    'data' => $data,
-]);
+    return [
+        'draw' => $draw,
+        'recordsTotal' => $recordstotal,
+        'recordsFiltered' => $recordstotal,
+        'data' => $data,
+    ];
+}

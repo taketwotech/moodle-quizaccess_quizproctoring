@@ -97,7 +97,6 @@ if ($proctoringimageshow == 1) {
         'enableaudio' => $enableaudiojs,
         'pageLength' => $reportingpagination,
         'columns' => $columns,
-        'ajaxUrl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/reviewattempts_ajax.php'))->out(false),
         'lightboxUrl' => $lightboxjs,
         'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
     ]]);

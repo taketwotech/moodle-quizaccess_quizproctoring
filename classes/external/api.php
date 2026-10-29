@@ -24,8 +24,9 @@ require_once($CFG->libdir . '/externallib.php');
 /**
  * Browser services for quiz proctoring.
  *
- * Called through core/ajax. Parameter types, the session key and the error
- * envelope come from the external API.
+ * Called from JS through Moodle core/ajax (Service.call). Implementations live
+ * in classes/service/; parameter types, sesskey and the error envelope come
+ * from the external API.
  *
  * @package    quizaccess_quizproctoring
  * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
@@ -34,13 +35,13 @@ require_once($CFG->libdir . '/externallib.php');
 class api extends \external_api {
 
     /**
-     * Load a service implementation without running its legacy entry point.
+     * Load a service implementation from classes/service (Moodle API layer).
      *
-     * @param string $file File name in the plugin root
+     * @param string $name Service file stem, e.g. store_image
      */
-    protected static function load_service(string $file): void {
+    protected static function load_service(string $name): void {
         global $CFG;
-        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/' . $file);
+        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/classes/service/' . $name . '.php');
     }
 
     /**
@@ -136,7 +137,7 @@ class api extends \external_api {
             'framesync' => $framesync,
             'frameseq' => $frameseq,
         ]);
-        self::load_service('ajax.php');
+        self::load_service('store_image');
         $cm = get_coursemodule_from_id('quiz', $params['cmid'], 0, false, MUST_EXIST);
         self::validate_context(\context_module::instance($cm->id));
         return quizaccess_quizproctoring_service_store_image(
@@ -213,7 +214,7 @@ class api extends \external_api {
             'mainimage' => $mainimage,
             'teachersub' => $teachersub,
         ]);
-        self::load_service('ajax_realtime.php');
+        self::load_service('realtime');
         $cm = get_coursemodule_from_id('quiz', $params['cmid'], 0, false, MUST_EXIST);
         self::validate_context(\context_module::instance($cm->id));
         return quizaccess_quizproctoring_service_realtime(
@@ -281,7 +282,7 @@ class api extends \external_api {
             'quizsubmit' => $quizsubmit,
             'teacherid' => $teacherid,
         ]);
-        self::load_service('ajax_sendalert.php');
+        self::load_service('send_alert');
         return quizaccess_quizproctoring_service_send_alert(
             $params['attemptid'],
             $params['eyeoff'],
@@ -335,7 +336,7 @@ class api extends \external_api {
             'action' => $action,
             'setglobal' => $setglobal,
         ]);
-        self::load_service('ajax_eyetoggle.php');
+        self::load_service('eye_tracking');
         $cm = get_coursemodule_from_id('quiz', $params['cmid'], 0, false, MUST_EXIST);
         self::validate_context(\context_module::instance($cm->id));
         return quizaccess_quizproctoring_service_eye_tracking(
@@ -392,7 +393,7 @@ class api extends \external_api {
             'attemptid' => $attemptid,
             'warningemailcount' => $warningemailcount,
         ]);
-        self::load_service('ajax_warningemail.php');
+        self::load_service('warning_email');
         $cm = get_coursemodule_from_id('quiz', $params['cmid'], 0, false, MUST_EXIST);
         self::validate_context(\context_module::instance($cm->id));
         return quizaccess_quizproctoring_service_warning_email(
@@ -444,7 +445,7 @@ class api extends \external_api {
             'userid' => $userid,
             'attemptid' => $attemptid,
         ]);
-        self::load_service('ajax_reprocess.php');
+        self::load_service('reprocess');
         $cm = get_coursemodule_from_id('quiz', $params['cmid'], 0, false, MUST_EXIST);
         self::validate_context(\context_module::instance($cm->id));
         return quizaccess_quizproctoring_service_reprocess(
@@ -529,7 +530,7 @@ class api extends \external_api {
             'perpage' => $perpage,
             'evidencetype' => $evidencetype,
         ]);
-        self::load_service('ajax_report.php');
+        self::load_service('attempt_images');
         [, , $context] = quizaccess_quizproctoring_require_quiz_context($params['quizid']);
         self::validate_context($context);
         return quizaccess_quizproctoring_service_attempt_images(
@@ -600,7 +601,7 @@ class api extends \external_api {
             'page' => $page,
             'perpage' => $perpage,
         ]);
-        self::load_service('audio_report.php');
+        self::load_service('attempt_audio');
         return quizaccess_quizproctoring_service_attempt_audio(
             $params['attemptid'],
             $params['page'],
@@ -653,7 +654,7 @@ class api extends \external_api {
             'attemptid' => $attemptid,
             'quizid' => $quizid,
         ]);
-        self::load_service('proctoridentity.php');
+        self::load_service('identity');
         [, , $context] = quizaccess_quizproctoring_require_report_access($params['quizid']);
         self::validate_context($context);
         return quizaccess_quizproctoring_service_identity(
@@ -674,5 +675,295 @@ class api extends \external_api {
             'url' => new \external_value(PARAM_RAW, 'Document URL', VALUE_OPTIONAL),
             'message' => new \external_value(PARAM_TEXT, 'Message when no document exists', VALUE_OPTIONAL),
         ]);
+    }
+
+    /**
+     * Shared DataTables response shape (rows JSON-encoded for mixed cell HTML).
+     *
+     * @return \external_single_structure
+     */
+    protected static function datatable_response(): \external_single_structure {
+        return new \external_single_structure([
+            'draw' => new \external_value(PARAM_INT, 'DataTables draw counter'),
+            'recordsTotal' => new \external_value(PARAM_INT, 'Total rows'),
+            'recordsFiltered' => new \external_value(PARAM_INT, 'Filtered rows'),
+            'data' => new \external_value(PARAM_RAW, 'JSON-encoded row data'),
+        ]);
+    }
+
+    /**
+     * Encode service DataTables payload for the external return type.
+     *
+     * @param array $payload Service result
+     * @return array
+     */
+    protected static function encode_datatable_payload(array $payload): array {
+        return [
+            'draw' => (int) ($payload['draw'] ?? 1),
+            'recordsTotal' => (int) ($payload['recordsTotal'] ?? 0),
+            'recordsFiltered' => (int) ($payload['recordsFiltered'] ?? 0),
+            'data' => json_encode($payload['data'] ?? [], JSON_UNESCAPED_UNICODE),
+        ];
+    }
+
+    /**
+     * Parameters for get_proctoring_report.
+     *
+     * @return \external_function_parameters
+     */
+    public static function get_proctoring_report_parameters(): \external_function_parameters {
+        return new \external_function_parameters([
+            'cmid' => new \external_value(PARAM_INT, 'Course module id'),
+            'quizid' => new \external_value(PARAM_INT, 'Quiz id'),
+            'courseid' => new \external_value(PARAM_INT, 'Course id'),
+            'draw' => new \external_value(PARAM_INT, 'DataTables draw', VALUE_DEFAULT, 1),
+            'start' => new \external_value(PARAM_INT, 'Offset', VALUE_DEFAULT, 0),
+            'length' => new \external_value(PARAM_INT, 'Page size', VALUE_DEFAULT, 10),
+            'search' => new \external_value(PARAM_TEXT, 'Search text', VALUE_DEFAULT, ''),
+            'ordercolumn' => new \external_value(PARAM_INT, 'Order column index', VALUE_DEFAULT, 0),
+            'orderdir' => new \external_value(PARAM_ALPHA, 'asc or desc', VALUE_DEFAULT, 'asc'),
+            'proctoringimageshow' => new \external_value(PARAM_INT, 'Show review column', VALUE_DEFAULT, 1),
+            'enableaudio' => new \external_value(PARAM_INT, 'Show audio column', VALUE_DEFAULT, 0),
+            'enablescreenshare' => new \external_value(PARAM_INT, 'Show screen column', VALUE_DEFAULT, 0),
+            'groupid' => new \external_value(PARAM_INT, 'Group filter', VALUE_DEFAULT, 0),
+        ]);
+    }
+
+    /**
+     * Proctoring report DataTables page.
+     *
+     * @param int $cmid
+     * @param int $quizid
+     * @param int $courseid
+     * @param int $draw
+     * @param int $start
+     * @param int $length
+     * @param string $search
+     * @param int $ordercolumn
+     * @param string $orderdir
+     * @param int $proctoringimageshow
+     * @param int $enableaudio
+     * @param int $enablescreenshare
+     * @param int $groupid
+     * @return array
+     */
+    public static function get_proctoring_report(
+        $cmid,
+        $quizid,
+        $courseid,
+        $draw = 1,
+        $start = 0,
+        $length = 10,
+        $search = '',
+        $ordercolumn = 0,
+        $orderdir = 'asc',
+        $proctoringimageshow = 1,
+        $enableaudio = 0,
+        $enablescreenshare = 0,
+        $groupid = 0
+    ): array {
+        $params = self::validate_parameters(self::get_proctoring_report_parameters(), [
+            'cmid' => $cmid,
+            'quizid' => $quizid,
+            'courseid' => $courseid,
+            'draw' => $draw,
+            'start' => $start,
+            'length' => $length,
+            'search' => $search,
+            'ordercolumn' => $ordercolumn,
+            'orderdir' => $orderdir,
+            'proctoringimageshow' => $proctoringimageshow,
+            'enableaudio' => $enableaudio,
+            'enablescreenshare' => $enablescreenshare,
+            'groupid' => $groupid,
+        ]);
+        self::load_service('proctoring_report');
+        self::validate_context(\context_module::instance($params['cmid']));
+        return self::encode_datatable_payload(quizaccess_quizproctoring_service_proctoring_report(
+            $params['cmid'],
+            $params['quizid'],
+            $params['courseid'],
+            $params['draw'],
+            $params['start'],
+            $params['length'],
+            $params['search'],
+            $params['ordercolumn'],
+            $params['orderdir'],
+            $params['proctoringimageshow'],
+            $params['enableaudio'],
+            $params['enablescreenshare'],
+            $params['groupid']
+        ));
+    }
+
+    /**
+     * @return \external_single_structure
+     */
+    public static function get_proctoring_report_returns(): \external_single_structure {
+        return self::datatable_response();
+    }
+
+    /**
+     * Parameters for get_images_report.
+     *
+     * @return \external_function_parameters
+     */
+    public static function get_images_report_parameters(): \external_function_parameters {
+        return new \external_function_parameters([
+            'cmid' => new \external_value(PARAM_INT, 'Course module id'),
+            'courseid' => new \external_value(PARAM_INT, 'Course id'),
+            'draw' => new \external_value(PARAM_INT, 'DataTables draw', VALUE_DEFAULT, 1),
+            'start' => new \external_value(PARAM_INT, 'Offset', VALUE_DEFAULT, 0),
+            'length' => new \external_value(PARAM_INT, 'Page size', VALUE_DEFAULT, 10),
+            'search' => new \external_value(PARAM_TEXT, 'Search text', VALUE_DEFAULT, ''),
+            'ordercolumn' => new \external_value(PARAM_INT, 'Order column index', VALUE_DEFAULT, 0),
+            'orderdir' => new \external_value(PARAM_ALPHA, 'asc or desc', VALUE_DEFAULT, 'asc'),
+        ]);
+    }
+
+    /**
+     * Course images report DataTables page.
+     *
+     * @param int $cmid
+     * @param int $courseid
+     * @param int $draw
+     * @param int $start
+     * @param int $length
+     * @param string $search
+     * @param int $ordercolumn
+     * @param string $orderdir
+     * @return array
+     */
+    public static function get_images_report(
+        $cmid,
+        $courseid,
+        $draw = 1,
+        $start = 0,
+        $length = 10,
+        $search = '',
+        $ordercolumn = 0,
+        $orderdir = 'asc'
+    ): array {
+        $params = self::validate_parameters(self::get_images_report_parameters(), [
+            'cmid' => $cmid,
+            'courseid' => $courseid,
+            'draw' => $draw,
+            'start' => $start,
+            'length' => $length,
+            'search' => $search,
+            'ordercolumn' => $ordercolumn,
+            'orderdir' => $orderdir,
+        ]);
+        self::load_service('images_report');
+        self::validate_context(\context_module::instance($params['cmid']));
+        return self::encode_datatable_payload(quizaccess_quizproctoring_service_images_report(
+            $params['cmid'],
+            $params['courseid'],
+            $params['draw'],
+            $params['start'],
+            $params['length'],
+            $params['search'],
+            $params['ordercolumn'],
+            $params['orderdir']
+        ));
+    }
+
+    /**
+     * @return \external_single_structure
+     */
+    public static function get_images_report_returns(): \external_single_structure {
+        return self::datatable_response();
+    }
+
+    /**
+     * Parameters for get_review_attempts.
+     *
+     * @return \external_function_parameters
+     */
+    public static function get_review_attempts_parameters(): \external_function_parameters {
+        return new \external_function_parameters([
+            'userid' => new \external_value(PARAM_INT, 'Student user id'),
+            'quizid' => new \external_value(PARAM_INT, 'Quiz id'),
+            'cmid' => new \external_value(PARAM_INT, 'Course module id'),
+            'draw' => new \external_value(PARAM_INT, 'DataTables draw', VALUE_DEFAULT, 1),
+            'start' => new \external_value(PARAM_INT, 'Offset', VALUE_DEFAULT, 0),
+            'length' => new \external_value(PARAM_INT, 'Page size', VALUE_DEFAULT, 10),
+            'search' => new \external_value(PARAM_TEXT, 'Search text', VALUE_DEFAULT, ''),
+            'ordercolumn' => new \external_value(PARAM_INT, 'Order column index', VALUE_DEFAULT, 0),
+            'orderdir' => new \external_value(PARAM_ALPHA, 'asc or desc', VALUE_DEFAULT, 'desc'),
+            'enableteacherproctor' => new \external_value(PARAM_INT, 'Teacher columns', VALUE_DEFAULT, 0),
+            'enableeyecheckreal' => new \external_value(PARAM_INT, 'Eye-check columns', VALUE_DEFAULT, 0),
+            'enableaudio' => new \external_value(PARAM_INT, 'Audio column', VALUE_DEFAULT, 0),
+        ]);
+    }
+
+    /**
+     * Review attempts DataTables page.
+     *
+     * @param int $userid
+     * @param int $quizid
+     * @param int $cmid
+     * @param int $draw
+     * @param int $start
+     * @param int $length
+     * @param string $search
+     * @param int $ordercolumn
+     * @param string $orderdir
+     * @param int $enableteacherproctor
+     * @param int $enableeyecheckreal
+     * @param int $enableaudio
+     * @return array
+     */
+    public static function get_review_attempts(
+        $userid,
+        $quizid,
+        $cmid,
+        $draw = 1,
+        $start = 0,
+        $length = 10,
+        $search = '',
+        $ordercolumn = 0,
+        $orderdir = 'desc',
+        $enableteacherproctor = 0,
+        $enableeyecheckreal = 0,
+        $enableaudio = 0
+    ): array {
+        $params = self::validate_parameters(self::get_review_attempts_parameters(), [
+            'userid' => $userid,
+            'quizid' => $quizid,
+            'cmid' => $cmid,
+            'draw' => $draw,
+            'start' => $start,
+            'length' => $length,
+            'search' => $search,
+            'ordercolumn' => $ordercolumn,
+            'orderdir' => $orderdir,
+            'enableteacherproctor' => $enableteacherproctor,
+            'enableeyecheckreal' => $enableeyecheckreal,
+            'enableaudio' => $enableaudio,
+        ]);
+        self::load_service('review_attempts');
+        self::validate_context(\context_module::instance($params['cmid']));
+        return self::encode_datatable_payload(quizaccess_quizproctoring_service_review_attempts(
+            $params['userid'],
+            $params['quizid'],
+            $params['cmid'],
+            $params['draw'],
+            $params['start'],
+            $params['length'],
+            $params['search'],
+            $params['ordercolumn'],
+            $params['orderdir'],
+            $params['enableteacherproctor'],
+            $params['enableeyecheckreal'],
+            $params['enableaudio']
+        ));
+    }
+
+    /**
+     * @return \external_single_structure
+     */
+    public static function get_review_attempts_returns(): \external_single_structure {
+        return self::datatable_response();
     }
 }

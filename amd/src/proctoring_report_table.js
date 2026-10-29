@@ -1,4 +1,4 @@
-define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
+define(['jquery', 'quizaccess_quizproctoring/report', 'quizaccess_quizproctoring/service'], function($, Report, Service) {
     var table = null;
 
     /**
@@ -24,6 +24,53 @@ define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
             .catch(function() {
                 return null;
             });
+    };
+
+    /**
+     * Map DataTables request → Moodle external API → DataTables callback.
+     *
+     * @param {object} config
+     * @param {object} data
+     * @param {function} callback
+     */
+    var fetchPage = function(config, data, callback) {
+        var order = data.order && data.order[0] ? data.order[0] : {column: 0, dir: 'asc'};
+        Service.call('get_proctoring_report', {
+            cmid: config.cmid,
+            quizid: config.quizid,
+            courseid: config.courseid,
+            draw: data.draw,
+            start: data.start,
+            length: data.length,
+            search: data.search && data.search.value ? data.search.value : '',
+            ordercolumn: order.column,
+            orderdir: order.dir,
+            proctoringimageshow: config.proctoringimageshow,
+            enableaudio: config.enableaudio,
+            enablescreenshare: config.enablescreenshare ? 1 : 0,
+            groupid: $('#groupid').length ? Number($('#groupid').val()) : 0,
+        }).then(function(response) {
+            var rows = [];
+            try {
+                rows = JSON.parse(response.data || '[]');
+            } catch (e) {
+                rows = [];
+            }
+            callback({
+                draw: response.draw,
+                recordsTotal: response.recordsTotal,
+                recordsFiltered: response.recordsFiltered,
+                data: rows,
+            });
+            return null;
+        }).catch(function() {
+            callback({
+                draw: data.draw,
+                recordsTotal: 0,
+                recordsFiltered: 0,
+                data: [],
+            });
+        });
     };
 
     /**
@@ -57,19 +104,8 @@ define(['jquery', 'quizaccess_quizproctoring/report'], function($, Report) {
             processing: true,
             pageLength: config.pageLength,
             lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
-            ajax: {
-                url: config.ajaxUrl,
-                type: 'POST',
-                data: function(d) {
-                    d.sesskey = M.cfg.sesskey;
-                    d.cmid = config.cmid;
-                    d.quizid = config.quizid;
-                    d.courseid = config.courseid;
-                    d.proctoringimageshow = config.proctoringimageshow;
-                    d.enableaudio = config.enableaudio;
-                    d.enablescreenshare = config.enablescreenshare ? 1 : 0;
-                    d.groupid = $('#groupid').length ? $('#groupid').val() : 0;
-                }
+            ajax: function(data, callback) {
+                fetchPage(config, data, callback);
             },
             columns: columns,
             order: [[0, 'asc']],
