@@ -1054,6 +1054,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             $('#fitem_id_user_takepicture').hide();
             $('#' + cameraInstance.canvasid).removeClass('hidden').show();
             hidePreflightCameraRequiredOverlay();
+            $('#qp-preflight-capture-countdown').hide().text('');
             // Keep setup checks visible (last pass state) with freeze frame + retake.
             $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
             $('#qp-setup-checks-note').show();

@@ -409,6 +409,7 @@ $string['sessionoverdraft'] = '{$a} sessions utilisées à découvert. Elles ser
 $string['sessionsremaining'] = 'Sessions restantes :';
 $string['sessionsremainingupdatenote'] = 'Note : Le nombre de sessions restantes est mis à jour toutes les 12 heures, votre dernière utilisation peut donc être reflétée avec un délai.';
 $string['setupcheckcamerarequired'] = 'La caméra est obligatoire';
+$string['setupcheckcapturein'] = 'Capture d\'image dans {$a}';
 $string['setupcheckface'] = 'Visage dans le cadre';
 $string['setupcheckfacebad'] = 'Déplacez-vous pour que tout le visage soit visible';
 $string['setupcheckfacedetail'] = 'Centrez votre visage dans la caméra';

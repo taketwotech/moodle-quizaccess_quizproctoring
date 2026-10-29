@@ -386,6 +386,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'setupcheckfacecovered',
                 'setupcheckfacemulti',
                 'setupcheckfacedetail',
+                'setupcheckcapturein',
                 'setupchecklightok',
                 'setupchecklightbad',
                 'setupchecksharpok',
@@ -492,6 +493,11 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         );
 
         if (!$screenshareonly) {
+            // Countdown sits under the consent line so it is never covered by the video.
+            $mform->addElement('html',
+                '<p id="qp-preflight-capture-countdown" class="qp-preflight-capture-countdown" ' .
+                'style="display:none;" role="status" aria-live="assertive"></p>'
+            );
             $mform->addElement('html', $PAGE->get_renderer('quizaccess_quizproctoring')->render(
                 new \quizaccess_quizproctoring\output\page('quizaccess_quizproctoring/preflight_actions', [
                     'takepicture' => get_string('takepicture', 'quizaccess_quizproctoring'),

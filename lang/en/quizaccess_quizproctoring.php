@@ -420,6 +420,7 @@ $string['sessionoverdraft'] = '{$a} sessions used on overdraft. These will be de
 $string['sessionsremaining'] = 'Sessions Remaining:';
 $string['sessionsremainingupdatenote'] = 'Note: Session remaining updates every 12 hours, so your latest usage might reflect with a delay.';
 $string['setupcheckcamerarequired'] = 'Camera is required';
+$string['setupcheckcapturein'] = 'Image capture in {$a}';
 $string['setupcheckface'] = 'Face in frame';
 $string['setupcheckfacebad'] = 'Move so your whole face is in frame';
 $string['setupcheckfacedetail'] = 'Centre your face in the camera';

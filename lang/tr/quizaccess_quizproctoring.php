@@ -409,6 +409,7 @@ $string['sessionoverdraft'] = '{$a} oturum eksi bakiyeden kullanıldı. Bunlar b
 $string['sessionsremaining'] = 'Kalan Oturumlar:';
 $string['sessionsremainingupdatenote'] = 'Not: Kalan oturum sayısı 12 saatte bir güncellenir, bu nedenle son kullanımınız bir gecikmeyle yansıtılabilir.';
 $string['setupcheckcamerarequired'] = 'Kamera gerekli';
+$string['setupcheckcapturein'] = 'Görüntü yakalama {$a}';
 $string['setupcheckface'] = 'Yüz kadrajda';
 $string['setupcheckfacebad'] = 'Yüzünüzün tamamı görünecek şekilde hareket edin';
 $string['setupcheckfacedetail'] = 'Yüzünüzü kameranın ortasına getirin';

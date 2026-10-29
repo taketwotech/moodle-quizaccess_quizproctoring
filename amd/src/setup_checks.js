@@ -7,7 +7,8 @@
  */
 define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTracking) {
     const CHECK_INTERVAL_MS = 120;
-    const PASS_HOLD_MS = 1500;
+    const PASS_HOLD_MS = 800;
+    const CAPTURE_COUNTDOWN_SEC = 3;
     const FACE_MIN_HEIGHT = 0.12;
     const LIGHT_MIN = 55;
     const LIGHT_MAX = 230;
@@ -20,6 +21,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let lastProcessAt = 0;
     let allPassSince = null;
     let captureRequested = false;
+    let countdownActive = false;
+    let countdownStartedAt = null;
+    let countdownLastShown = null;
     let stopped = true;
     let videoEl = null;
     let stream = null;
@@ -569,13 +573,103 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             if (!allPassSince) {
                 allPassSince = now;
             }
-            if (!captureRequested && (now - allPassSince) >= PASS_HOLD_MS &&
+            if (!captureRequested && !countdownActive &&
+                    (now - allPassSince) >= PASS_HOLD_MS &&
                     typeof onReadyCapture === 'function') {
-                captureRequested = true;
-                onReadyCapture({faceCount: lastFaceCount});
+                startCaptureCountdown(now);
+            }
+            if (countdownActive && !captureRequested) {
+                tickCaptureCountdown(now);
             }
         } else {
             allPassSince = null;
+            cancelCaptureCountdown();
+        }
+    }
+
+    /**
+     * Show "Image capture in N" under the consent checkbox.
+     *
+     * @param {number} seconds
+     * @return {void}
+     */
+    function showCaptureCountdown(seconds) {
+        var el = document.getElementById('qp-preflight-capture-countdown');
+        if (!el) {
+            return;
+        }
+        el.textContent = M.util.get_string('setupcheckcapturein', 'quizaccess_quizproctoring', seconds);
+        el.style.display = '';
+    }
+
+    /**
+     * Hide the capture countdown text.
+     *
+     * @return {void}
+     */
+    function hideCaptureCountdown() {
+        var el = document.getElementById('qp-preflight-capture-countdown');
+        if (el) {
+            el.style.display = 'none';
+            el.textContent = '';
+        }
+    }
+
+    /**
+     * Begin the visible 3-2-1 countdown.
+     *
+     * @param {number} now performance.now()
+     * @return {void}
+     */
+    function startCaptureCountdown(now) {
+        countdownActive = true;
+        countdownStartedAt = now;
+        countdownLastShown = CAPTURE_COUNTDOWN_SEC;
+        showCaptureCountdown(CAPTURE_COUNTDOWN_SEC);
+    }
+
+    /**
+     * Cancel countdown if checks fail mid-count.
+     *
+     * @return {void}
+     */
+    function cancelCaptureCountdown() {
+        if (!countdownActive && countdownStartedAt === null) {
+            hideCaptureCountdown();
+            return;
+        }
+        countdownActive = false;
+        countdownStartedAt = null;
+        countdownLastShown = null;
+        hideCaptureCountdown();
+    }
+
+    /**
+     * Advance 3 → 2 → 1 → capture.
+     *
+     * @param {number} now performance.now()
+     * @return {void}
+     */
+    function tickCaptureCountdown(now) {
+        if (!countdownActive || captureRequested || countdownStartedAt === null) {
+            return;
+        }
+        var elapsed = now - countdownStartedAt;
+        var remaining = CAPTURE_COUNTDOWN_SEC - Math.floor(elapsed / 1000);
+        if (remaining > 0) {
+            if (remaining !== countdownLastShown) {
+                countdownLastShown = remaining;
+                showCaptureCountdown(remaining);
+            }
+            return;
+        }
+        countdownActive = false;
+        countdownStartedAt = null;
+        countdownLastShown = null;
+        // Keep "Image capture in 1" visible until store succeeds (stop/hide).
+        captureRequested = true;
+        if (typeof onReadyCapture === 'function') {
+            onReadyCapture({faceCount: lastFaceCount});
         }
     }
 
@@ -641,6 +735,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
             stopped = false;
             captureRequested = false;
+            cancelCaptureCountdown();
             allPassSince = null;
             noseHistory = [];
             micLatched = false;
@@ -689,6 +784,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         resetCaptureGate: function() {
             captureRequested = false;
             allPassSince = null;
+            cancelCaptureCountdown();
         },
 
         /**
@@ -708,6 +804,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 rafId = null;
             }
             teardownMicAnalyser();
+            cancelCaptureCountdown();
             videoEl = null;
             stream = null;
             onReadyCapture = null;
