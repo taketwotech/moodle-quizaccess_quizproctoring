@@ -1754,6 +1754,8 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         'screensharewindowrejected',
         'screensharenotsupported',
         'screensharefailed',
+        'attemptopenedelsewhere',
+        'attemptopenedelsewheretitle',
     ], 'quizaccess_quizproctoring');
 }
 

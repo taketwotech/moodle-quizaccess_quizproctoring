@@ -2195,6 +2195,15 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var LIVE_STREAM_OWNER_KEY = 'proctorlinkLiveStreamOwner';
     var liveStreamOwnerId = null;
     var liveStreamHeartbeatTimer = null;
+    // One browsing context may proctor a given attempt. Pasting the attempt
+    // URL into a second tab used to skip camera, screen share, and tab-switch
+    // watches (especially while live streaming was already claimed elsewhere).
+    var ATTEMPT_PROCTOR_OWNER_KEY = 'proctorlinkAttemptProctorOwner';
+    var attemptProctorOwnerId = null;
+    var attemptProctorQuizId = null;
+    var attemptProctorAttemptId = null;
+    var attemptProctorHeartbeatTimer = null;
+    var attemptProctorLost = false;
 
     /**
      * @return {Object|null}
@@ -2202,6 +2211,18 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function readLiveStreamOwner() {
         try {
             var raw = localStorage.getItem(LIVE_STREAM_OWNER_KEY);
+            return raw ? JSON.parse(raw) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * @return {Object|null}
+     */
+    function readAttemptProctorOwner() {
+        try {
+            var raw = localStorage.getItem(ATTEMPT_PROCTOR_OWNER_KEY);
             return raw ? JSON.parse(raw) : null;
         } catch (e) {
             return null;
@@ -2270,6 +2291,204 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 if (liveStreamHeartbeatTimer) {
                     window.clearInterval(liveStreamHeartbeatTimer);
                     liveStreamHeartbeatTimer = null;
+                }
+            });
+        }
+    }
+
+    /**
+     * Block the quiz UI after another tab took over this attempt.
+     *
+     * @return {void}
+     */
+    function showAttemptOpenedElsewhereGate() {
+        if (document.getElementById('proctorlink-attempt-elsewhere')) {
+            return;
+        }
+        var title = M.util.get_string('attemptopenedelsewheretitle', 'quizaccess_quizproctoring');
+        var body = M.util.get_string('attemptopenedelsewhere', 'quizaccess_quizproctoring');
+        var panel = document.createElement('div');
+        panel.id = 'proctorlink-attempt-elsewhere';
+        panel.className = 'proctorlink-attempt-elsewhere';
+        panel.setAttribute('role', 'alertdialog');
+        panel.setAttribute('aria-modal', 'true');
+        panel.innerHTML = '<div class="proctorlink-attempt-elsewhere-card">' +
+            '<h5>' + title + '</h5>' +
+            '<p>' + body + '</p>' +
+            '</div>';
+        document.body.appendChild(panel);
+        document.body.classList.add('proctorlink-attempt-elsewhere-active');
+        var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        if (iframe) {
+            iframe.style.setProperty('pointer-events', 'none', 'important');
+        }
+    }
+
+    /**
+     * Stop media and lock the page when another tab claims this attempt.
+     *
+     * @return {void}
+     */
+    function onAttemptProctorOwnershipLost() {
+        if (attemptProctorLost) {
+            return;
+        }
+        attemptProctorLost = true;
+        attemptProctorOwnerId = null;
+        if (attemptProctorHeartbeatTimer) {
+            window.clearInterval(attemptProctorHeartbeatTimer);
+            attemptProctorHeartbeatTimer = null;
+        }
+        try {
+            releaseScreenCapture();
+        } catch (e) {
+            // Ignore.
+        }
+        screenShareGranted = false;
+        screenShareRequired = false;
+        hideScreenShareGate();
+        try {
+            disconnectLivePublisherNow();
+        } catch (e2) {
+            // Ignore.
+        }
+        try {
+            stopLiveProctoringMedia();
+        } catch (e3) {
+            // Ignore.
+        }
+        attemptMediaResume = null;
+        showAttemptOpenedElsewhereGate();
+    }
+
+    /**
+     * True when this document is inside any iframe (not a top-level tab).
+     *
+     * The quiz shell iframe shares localStorage with the parent. A claim from
+     * that frame steals ownership and the parent tears down the live camera.
+     *
+     * @return {boolean}
+     */
+    function isEmbeddedBrowsingContext() {
+        try {
+            return window.self !== window.top;
+        } catch (e) {
+            return true;
+        }
+    }
+
+    /**
+     * Claim exclusive proctoring for this attempt in this browsing context.
+     *
+     * A second tab that pastes the attempt URL overwrites the claim so it can
+     * re-run camera, screen share, and tab-switch watches. The previous tab
+     * sees the storage update and locks itself.
+     *
+     * @param {number|string} quizid
+     * @param {number|string} attemptid
+     * @return {void}
+     */
+    function claimAttemptProctorOwnership(quizid, attemptid) {
+        // Only a top-level tab/window may own proctoring. The attempt shell
+        // iframe must never claim — that was killing the parent video stream.
+        if (!quizid || !attemptid || isEmbeddedBrowsingContext()) {
+            return;
+        }
+        attemptProctorLost = false;
+        attemptProctorQuizId = quizid;
+        attemptProctorAttemptId = attemptid;
+        attemptProctorOwnerId = 'w' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+        var write = function() {
+            if (attemptProctorLost || !attemptProctorOwnerId) {
+                return;
+            }
+            try {
+                localStorage.setItem(ATTEMPT_PROCTOR_OWNER_KEY, JSON.stringify({
+                    id: attemptProctorOwnerId,
+                    quizid: attemptProctorQuizId,
+                    attemptid: attemptProctorAttemptId,
+                    ts: Date.now()
+                }));
+            } catch (e) {
+                // Ignore.
+            }
+        };
+        write();
+        // An old tab's heartbeat can overwrite this claim for a moment. Keep
+        // stamping for a few seconds so the new tab wins the race, then the
+        // old tab sees a different owner id and locks itself.
+        var reclaimUntil = Date.now() + 3000;
+        var reclaimTimer = window.setInterval(function() {
+            if (attemptProctorLost || !attemptProctorOwnerId || Date.now() > reclaimUntil) {
+                window.clearInterval(reclaimTimer);
+                return;
+            }
+            write();
+        }, 200);
+        if (attemptProctorHeartbeatTimer) {
+            window.clearInterval(attemptProctorHeartbeatTimer);
+        }
+        attemptProctorHeartbeatTimer = window.setInterval(function() {
+            if (attemptProctorLost || !attemptProctorOwnerId) {
+                return;
+            }
+            var owner = readAttemptProctorOwner();
+            // Any other claim for this attempt wins. Do not write over it.
+            if (owner && owner.id && owner.id !== attemptProctorOwnerId &&
+                    String(owner.quizid) === String(attemptProctorQuizId) &&
+                    String(owner.attemptid) === String(attemptProctorAttemptId)) {
+                onAttemptProctorOwnershipLost();
+                return;
+            }
+            write();
+        }, 2000);
+        if (!window.__proctorlinkAttemptOwnerBound) {
+            window.__proctorlinkAttemptOwnerBound = true;
+            window.addEventListener('storage', function(event) {
+                if (event.key !== ATTEMPT_PROCTOR_OWNER_KEY || attemptProctorLost ||
+                        !attemptProctorOwnerId) {
+                    return;
+                }
+                var owner = null;
+                try {
+                    owner = event.newValue ? JSON.parse(event.newValue) : null;
+                } catch (e) {
+                    return;
+                }
+                if (!owner || !owner.id || owner.id === attemptProctorOwnerId) {
+                    return;
+                }
+                if (String(owner.quizid) !== String(attemptProctorQuizId) ||
+                        String(owner.attemptid) !== String(attemptProctorAttemptId)) {
+                    return;
+                }
+                onAttemptProctorOwnershipLost();
+            });
+            window.addEventListener('pagehide', function(event) {
+                // bfcache / screen-share UI can fire pagehide without leaving
+                // the attempt. Clearing the claim here let the shell iframe
+                // (or another tab) take over and kill the camera mid-quiz.
+                if (event && event.persisted) {
+                    return;
+                }
+                if (attemptProctorLost || !attemptProctorOwnerId) {
+                    return;
+                }
+                if (liveProctoringParentActive &&
+                        document.body.classList.contains('proctorlink-attempt-shell')) {
+                    return;
+                }
+                var owner = readAttemptProctorOwner();
+                if (owner && owner.id === attemptProctorOwnerId) {
+                    try {
+                        localStorage.removeItem(ATTEMPT_PROCTOR_OWNER_KEY);
+                    } catch (e) {
+                        // Ignore.
+                    }
+                }
+                if (attemptProctorHeartbeatTimer) {
+                    window.clearInterval(attemptProctorHeartbeatTimer);
+                    attemptProctorHeartbeatTimer = null;
                 }
             });
         }
@@ -2849,19 +3068,38 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     /**
      * True when the quiz iframe (or this window) is on attempt.php.
      *
+     * An iframe that exists but is still about:blank (shell preparing) or was
+     * left behind after a failed reveal must not disable tab-switch and screen
+     * watches while the student is answering on the parent attempt page.
+     *
      * @return {boolean}
      */
     function isQuizIframeOnAttemptPage() {
+        var topIsAttempt = /\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname || '');
         try {
             var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
             if (iframe && iframe.contentWindow) {
-                var iframePath = iframe.contentWindow.location.pathname || '';
-                return /\/mod\/quiz\/attempt\.php$/i.test(iframePath);
+                var iframePath = '';
+                try {
+                    iframePath = iframe.contentWindow.location.pathname || '';
+                } catch (e2) {
+                    return topIsAttempt ||
+                        document.body.classList.contains('proctorlink-attempt-shell');
+                }
+                if (/\/mod\/quiz\/attempt\.php$/i.test(iframePath)) {
+                    return true;
+                }
+                if (isSummaryPath(iframePath) || isViewPath(iframePath) || isReviewPath(iframePath)) {
+                    return false;
+                }
+                return topIsAttempt ||
+                    document.body.classList.contains('proctorlink-attempt-shell') ||
+                    document.body.classList.contains('proctorlink-shell-preparing');
             }
         } catch (e) {
-            return false;
+            return topIsAttempt;
         }
-        return /\/mod\/quiz\/attempt\.php$/i.test(window.location.pathname || '');
+        return topIsAttempt;
     }
 
     /**
@@ -4015,6 +4253,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             }
         }
         hideAttemptPageChrome();
+        syncQuizLockForScreenShare();
         $('.mod_quiz_preflight_popup').hide();
         if (firstActivate) {
             $('.modal-backdrop, .yui3-widget-mask').remove();
@@ -6859,13 +7098,39 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Block quiz clicks until the whole screen is shared (attempt page too).
+     *
+     * @return {void}
+     */
+    function syncQuizLockForScreenShare() {
+        var iframe = document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+        var lock = Boolean(screenShareRequired && !screenShareGranted) || attemptProctorLost;
+        if (iframe) {
+            if (lock) {
+                iframe.style.setProperty('pointer-events', 'none', 'important');
+            } else if (!document.body.classList.contains('proctorlink-shell-preparing')) {
+                iframe.style.removeProperty('pointer-events');
+            }
+        }
+        if (lock) {
+            document.body.classList.add('proctorlink-screenshare-quiz-locked');
+        } else {
+            document.body.classList.remove('proctorlink-screenshare-quiz-locked');
+        }
+    }
+
+    /**
      * Reveal the share prompt as a centred modal over the quiz.
      *
      * @return {void}
      */
     function showScreenShareGate() {
+        if (attemptProctorLost) {
+            return;
+        }
         if (!screenShareAppliesHere()) {
             screenShareRequired = false;
+            syncQuizLockForScreenShare();
             return;
         }
         buildScreenSharePanel();
@@ -6874,6 +7139,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         document.body.classList.add('proctorlink-screenshare-gating');
+        syncQuizLockForScreenShare();
         // showModal() puts the panel in the browser's top layer, which sits
         // above every z-index on the page. Raising a number cannot work here:
         // Moodle's dialogue picks its own z-index by scanning [role=dialog] and
@@ -6898,6 +7164,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function hideScreenShareGate() {
         document.body.classList.remove('proctorlink-screenshare-gating');
         document.body.classList.remove('proctorlink-screenshare-fallback');
+        syncQuizLockForScreenShare();
         if (!screenSharePanel) {
             return;
         }
@@ -8740,7 +9007,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             });
             return;
         }
-        if (isProctorlinkQuizIframe()) {
+        // Any embedded Moodle frame (named shell iframe or otherwise) must not
+        // start camera / live publish. Parent shell owns the stream. Claiming
+        // ownership from an iframe was wiping the parent video after Start.
+        if (isEmbeddedBrowsingContext()) {
                 installQuizInteractionLocks();
                 window.onbeforeunload = null;
                 require(['core_form/changechecker'], function(FormChangeChecker) {
@@ -8794,11 +9064,22 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 room = `${studenthexstring}_${quizid}_${usergroup}`;
             }
 
+            // One tab owns proctoring. Pasting the attempt URL into another tab
+            // claims ownership here and locks the previous tab so camera, screen
+            // share, and tab-switch cannot be skipped by closing the first tab.
+            if (attemptid) {
+                claimAttemptProctorOwnership(quizid, attemptid);
+            }
             // Live proctoring streams the webcam, so it never runs without one.
+            // Always start (or take over) in this window. Skipping when another
+            // tab held the live stream left a naked quiz page with no watches.
             var liveStudent = Number(onlinestudent) && !screenShareOnly;
-            if (liveStudent && isOtherWindowPublishingLive(quizid, attemptid)) {
-                liveProctoringParentActive = false;
-            } else if (liveStudent) {
+            if (liveStudent) {
+                if (isOtherWindowPublishingLive(quizid, attemptid)) {
+                    // Take over the publisher slot; the other tab loses ownership
+                    // via claimAttemptProctorOwnership and tears itself down.
+                    liveStreamOwnerId = null;
+                }
                 startOnlineStudentLiveSession({
                     cmid: cmid,
                     mainimage: mainimage,
@@ -9776,7 +10057,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      * @return {boolean} Whether alerts apply to the page currently on screen.
      */
     function splitScreenWatchApplies() {
-        if (document.body.classList.contains('proctorlink-on-summary') ||
+        if (attemptProctorLost ||
+            document.body.classList.contains('proctorlink-on-summary') ||
             document.body.classList.contains('proctorlink-on-view') ||
             quizTerminationInProgress ||
             shouldSuppressMediaAlerts()) {
@@ -10070,7 +10352,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function visibilitychange(cmid, attemptid, mainimage) {
         // Only a switch away from the question page counts. The summary page
         // and any page outside the quiz attempt are not recorded.
-        if (!isQuizIframeOnAttemptPage() || shouldSuppressMediaAlerts()) {
+        if (attemptProctorLost ||
+                !isQuizIframeOnAttemptPage() || shouldSuppressMediaAlerts()) {
             return;
         }
 

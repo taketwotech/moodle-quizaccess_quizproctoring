@@ -1552,6 +1552,46 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     flex-grow: 1;
     max-width: 100%;
 }
+
+/* Second tab took over this attempt — lock the old tab completely. */
+body.proctorlink-attempt-elsewhere-active {
+    overflow: hidden;
+}
+
+.proctorlink-attempt-elsewhere {
+    position: fixed;
+    inset: 0;
+    z-index: 10000050;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.85);
+    padding: 24px;
+    box-sizing: border-box;
+}
+
+.proctorlink-attempt-elsewhere-card {
+    max-width: 420px;
+    width: 100%;
+    padding: 24px;
+    border-radius: 8px;
+    background: #fff;
+    color: #1d2125;
+    text-align: center;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+.proctorlink-attempt-elsewhere-card h5 {
+    margin: 0 0 8px;
+    font-size: 1.1rem;
+}
+
+.proctorlink-attempt-elsewhere-card p {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
 /* Screen-share gate. A modal the plugin renders itself, because the screen is
    captured in this document and never published anywhere. The button inside it
    is what calls getDisplayMedia(), which needs the click to land here. */

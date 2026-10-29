@@ -378,6 +378,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'screensharewindowrejected',
                 'screensharenotsupported',
                 'screensharefailed',
+                'attemptopenedelsewhere',
+                'attemptopenedelsewheretitle',
                 'setupcheckmicok',
                 'setupcheckmicspeak',
                 'setupcheckmicmissing',
