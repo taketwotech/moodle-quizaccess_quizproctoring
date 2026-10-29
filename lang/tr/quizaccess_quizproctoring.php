@@ -408,6 +408,7 @@ $string['serviceoption_desc'] = 'Yüzleri eşleştirmek için kullanılacak serv
 $string['sessionoverdraft'] = '{$a} oturum eksi bakiyeden kullanıldı. Bunlar bir sonraki satın alımınızdan düşülecektir.';
 $string['sessionsremaining'] = 'Kalan Oturumlar:';
 $string['sessionsremainingupdatenote'] = 'Not: Kalan oturum sayısı 12 saatte bir güncellenir, bu nedenle son kullanımınız bir gecikmeyle yansıtılabilir.';
+$string['setupcheckcamerarequired'] = 'Kamera gerekli';
 $string['setupcheckface'] = 'Yüz kadrajda';
 $string['setupcheckfacebad'] = 'Yüzünüzün tamamı görünecek şekilde hareket edin';
 $string['setupcheckfacedetail'] = 'Yüzünüzü kameranın ortasına getirin';

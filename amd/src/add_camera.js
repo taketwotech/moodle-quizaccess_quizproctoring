@@ -573,7 +573,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         const wantAudio = ASK_AUDIO;
         // Identity setup checks need a live mic; keep audio on the stream when possible.
         const requireAudio = wantAudio && USE_AUDIO && !cameraInstance.mainimage;
-        const strictAudio = wantAudio && Boolean(cameraInstance.mainimage);
+        // Never treat camera+mic as an all-or-nothing open for identity setup.
+        // A missing mic must not stop the camera — setup checks gate the mic alone.
+        const strictAudio = false;
         beginMediaAcquire(cameraInstance.cmid, cameraInstance.attemptid, cameraInstance.mainimage, requireAudio);
         const mediaPromise = existingStream ?
             ensureStreamIsFrontCamera(existingStream, wantAudio) :
@@ -697,7 +699,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 endMediaAcquire();
                 takePictureButton.prop('disabled', true);
                 if (cameraInstance.mainimage) {
-                    handlePreflightCameraLost(cameraInstance);
+                    // Mic failures must not look like a camera failure. Only show
+                    // the camera-required overlay when video is actually missing.
+                    if (!mediaStreamHasLiveVideo(localMediaStream)) {
+                        handlePreflightCameraLost(cameraInstance);
+                    }
                     return;
                 }
                 if (!shouldDeferMediaDisabledAlert()) {
@@ -771,7 +777,34 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
-     * Camera or microphone dropped during identity preflight: stop checks and warn.
+     * Show "Camera is required" over the identity video preview (no popup).
+     *
+     * @return {void}
+     */
+    function showPreflightCameraRequiredOverlay() {
+        var overlay = document.getElementById('qp-preflight-camera-required');
+        if (overlay) {
+            overlay.style.display = 'flex';
+        }
+        $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
+        $('#qp-setup-checks-note').show();
+    }
+
+    /**
+     * Hide the identity video camera-required overlay.
+     *
+     * @return {void}
+     */
+    function hidePreflightCameraRequiredOverlay() {
+        var overlay = document.getElementById('qp-preflight-camera-required');
+        if (overlay) {
+            overlay.style.display = 'none';
+        }
+    }
+
+    /**
+     * Camera dropped during identity preflight: show in-place message, keep checks live.
+     * Microphone status stays in the setup checklist (no realtime popup).
      *
      * @param {Camera} cameraInstance
      * @return {void}
@@ -783,18 +816,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (preflightHasAcceptedStill(cameraInstance)) {
             return;
         }
-        if (preflightCameraLostWarned) {
-            return;
-        }
-        preflightCameraLostWarned = true;
-        SetupChecks.stop();
         hideStartAttemptUntilReady();
         $('#fitem_id_user_retake, #retake').hide();
         $('#' + (cameraInstance.takepictureid || 'takepicture')).prop('disabled', true);
+        showPreflightCameraRequiredOverlay();
+        preflightCameraLostWarned = true;
         clearMediaDisabledAlertState();
-        var msg = getPreflightMediaDisabledMessage();
-        lastMediaDisabledAlertAt = Date.now();
-        $(document).trigger('popup', msg);
     }
 
     /**
@@ -814,13 +841,22 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 return;
             }
             if (preflightHasAcceptedStill(cameraInstance)) {
+                hidePreflightCameraRequiredOverlay();
                 return;
             }
             if (mediaAcquireInProgress) {
                 return;
             }
             if (mediaStreamHasLiveVideo(localMediaStream)) {
-                preflightCameraLostWarned = false;
+                if (preflightCameraLostWarned) {
+                    preflightCameraLostWarned = false;
+                    hidePreflightCameraRequiredOverlay();
+                    var videoEl = document.getElementById(cameraInstance.videoid) ||
+                        document.getElementById('video');
+                    if (videoEl && localMediaStream) {
+                        startIdentitySetupChecks(cameraInstance, videoEl, localMediaStream);
+                    }
+                }
                 return;
             }
             handlePreflightCameraLost(cameraInstance);
@@ -910,6 +946,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         hideStartAttemptUntilReady();
         $('#fitem_id_user_takepicture, #fitem_id_user_retake, #takepicture, #retake').hide();
+        if (mediaStreamHasLiveVideo(stream || localMediaStream)) {
+            hidePreflightCameraRequiredOverlay();
+            preflightCameraLostWarned = false;
+        } else {
+            showPreflightCameraRequiredOverlay();
+        }
         // Client-side MediaPipe face checks: monitor and verify later only.
         // Verify live still captures here, then store_image → validate API
         // accepts or rejects the identity photo.
@@ -922,6 +964,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             requireFace: useClientFaceModel,
             onReadyCapture: function() {
                 if (useClientFaceModel && SetupChecks.getLastFaceCount() !== 1) {
+                    SetupChecks.resetCaptureGate();
+                    return;
+                }
+                if (!mediaStreamHasLiveVideo(localMediaStream)) {
+                    showPreflightCameraRequiredOverlay();
                     SetupChecks.resetCaptureGate();
                     return;
                 }
@@ -1006,9 +1053,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             $('#' + cameraInstance.takepictureid).hide();
             $('#fitem_id_user_takepicture').hide();
             $('#' + cameraInstance.canvasid).removeClass('hidden').show();
-            // Freeze frame + retake under the preview; checks stop until retake.
-            $('#qp-setup-checks').removeClass('qp-setup-checks-visible').hide();
-            $('#qp-setup-checks-note').hide();
+            hidePreflightCameraRequiredOverlay();
+            // Keep setup checks visible (last pass state) with freeze frame + retake.
+            $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
+            $('#qp-setup-checks-note').show();
             $('#fitem_id_user_retake').show();
             $('#' + cameraInstance.retakeid).show().prop('disabled', false);
         };
@@ -7983,6 +8031,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             el.style.display = 'none';
         });
         stopPreflightMediaWatch();
+        hidePreflightCameraRequiredOverlay();
         SetupChecks.stop();
         $('#takepicture').hide();
         $('#retake').hide();
@@ -9501,14 +9550,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         var now = Date.now();
 
-        // Identity preflight: show immediately with a generic camera/mic message.
-        // The attempt-interval debounce would swallow the first loss in the dialogue.
+        // Identity preflight: no realtime camera/mic popups — camera loss uses the
+        // video overlay; mic status stays in the setup checks checklist.
         if (mainimage) {
-            if (lastMediaDisabledAlertAt && (now - lastMediaDisabledAlertAt) < 2500) {
-                return;
-            }
-            lastMediaDisabledAlertAt = now;
-            $(document).trigger('popup', getPreflightMediaDisabledMessage());
             return;
         }
 

@@ -1696,6 +1696,28 @@ body.proctorlink-screenshare-fallback::before {
 .qp-preflight-canvas-wrap {
     display: block;
     line-height: 0;
+    position: relative;
+}
+
+.qp-preflight-camera-required {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 0.75rem;
+    background: #1a1a1a;
+    color: #fff;
+    text-align: center;
+    border-radius: 8px;
+    z-index: 2;
+}
+
+.qp-preflight-camera-required-text {
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.3;
 }
 
 .qp-preflight-retake-wrap {

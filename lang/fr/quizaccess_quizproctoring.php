@@ -408,6 +408,7 @@ $string['serviceoption_desc'] = 'Service pour comparer les visages';
 $string['sessionoverdraft'] = '{$a} sessions utilisées à découvert. Elles seront déduites de votre prochain achat.';
 $string['sessionsremaining'] = 'Sessions restantes :';
 $string['sessionsremainingupdatenote'] = 'Note : Le nombre de sessions restantes est mis à jour toutes les 12 heures, votre dernière utilisation peut donc être reflétée avec un délai.';
+$string['setupcheckcamerarequired'] = 'La caméra est obligatoire';
 $string['setupcheckface'] = 'Visage dans le cadre';
 $string['setupcheckfacebad'] = 'Déplacez-vous pour que tout le visage soit visible';
 $string['setupcheckfacedetail'] = 'Centrez votre visage dans la caméra';

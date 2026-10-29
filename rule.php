@@ -464,6 +464,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                     'setupcheckrequired' => get_string('setupcheckrequired', 'quizaccess_quizproctoring'),
                     'setupcheckmic' => get_string('setupcheckmic', 'quizaccess_quizproctoring'),
                     'setupcheckmicdetail' => get_string('setupcheckmicdetail', 'quizaccess_quizproctoring'),
+                    'setupcheckcamerarequired' => get_string('setupcheckcamerarequired', 'quizaccess_quizproctoring'),
                     'setupcheckface' => get_string('setupcheckface', 'quizaccess_quizproctoring'),
                     'setupcheckfacedetail' => get_string('setupcheckfacedetail', 'quizaccess_quizproctoring'),
                     'setupchecklight' => get_string('setupchecklight', 'quizaccess_quizproctoring'),
