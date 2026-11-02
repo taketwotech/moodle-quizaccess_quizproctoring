@@ -991,9 +991,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
 
-        const outputWidth = 320;
-        const outputHeight = 240;
-        const targetRatio = outputWidth / outputHeight;
+        // Square center-crop so stored identity matches the preview frame.
+        const outputSize = 240;
+        const targetRatio = 1;
 
         const vw = video.videoWidth || video.clientWidth;
         const vh = video.videoHeight || video.clientHeight;
@@ -1014,11 +1014,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             sy = (vh - sh) / 2;
         }
 
-        canvas.width = outputWidth;
-        canvas.height = outputHeight;
+        canvas.width = outputSize;
+        canvas.height = outputSize;
 
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight);
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputSize, outputSize);
 
         // JPEG for Moodle store and for the S3 identity/reference upload.
         const data = this.mainimage
@@ -1049,15 +1049,21 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     // Ignore.
                 }
             }
+            // Hide live video; frozen still fills the full square frame.
             $('#' + cameraInstance.videoid).hide();
+            $('#' + cameraInstance.canvasid).removeClass('hidden').css({
+                display: 'block',
+                width: '100%',
+                height: '100%'
+            }).show();
             $('#' + cameraInstance.takepictureid).hide();
             $('#fitem_id_user_takepicture').hide();
-            $('#' + cameraInstance.canvasid).removeClass('hidden').show();
             hidePreflightCameraRequiredOverlay();
             $('#qp-preflight-capture-countdown').hide().text('');
-            // Keep setup checks visible (last pass state) with freeze frame + retake.
+            if (typeof SetupChecks.markCaptureComplete === 'function') {
+                SetupChecks.markCaptureComplete(data);
+            }
             $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
-            $('#qp-setup-checks-note').show();
             $('#fitem_id_user_retake').show();
             $('#' + cameraInstance.retakeid).show().prop('disabled', false);
         };
@@ -1808,18 +1814,30 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             var context = this.canvas.getContext('2d');
             context.clearRect(0, 0, this.canvas.width, this.canvas.height);
         }
-        $('#' + this.canvasid).hide();
+        $('#' + this.canvasid).addClass('hidden').hide();
         $('#' + this.retakeid).hide();
+        $('#fitem_id_user_retake').hide();
         $('#' + this.videoid).show();
         $('#' + this.takepictureid).hide();
+        if (typeof SetupChecks.clearCaptureResult === 'function') {
+            SetupChecks.clearCaptureResult();
+        }
         $('#userimageset').val(0);
         $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
+        var videoEl = document.getElementById(this.videoid) || this.video;
+        if (videoEl && typeof videoEl.play === 'function' && localMediaStream) {
+            if (videoEl.srcObject !== localMediaStream) {
+                attachStreamToVideoElement(videoEl, localMediaStream);
+            }
+            var playPromise = videoEl.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(function() {
+                    // Ignore autoplay rejection.
+                });
+            }
+        }
         if (this.mainimage && localMediaStream) {
-            startIdentitySetupChecks(
-                this,
-                document.getElementById(this.videoid) || this.video,
-                localMediaStream
-            );
+            startIdentitySetupChecks(this, videoEl, localMediaStream);
         }
     };
 
@@ -8174,6 +8192,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         $('#' + this.canvasid).addClass('hidden').hide();
         $('#' + this.retakeid).hide();
         $('#fitem_id_user_retake').hide();
+        if (typeof SetupChecks.clearCaptureResult === 'function') {
+            SetupChecks.clearCaptureResult();
+        }
         $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
         hideStartAttemptUntilReady();
         preflightCameraLostWarned = false;

@@ -7,8 +7,7 @@
  */
 define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTracking) {
     const CHECK_INTERVAL_MS = 120;
-    const PASS_HOLD_MS = 800;
-    const CAPTURE_COUNTDOWN_SEC = 3;
+    const PASS_HOLD_MS = 600;
     const FACE_MIN_HEIGHT = 0.12;
     const LIGHT_MIN = 55;
     const LIGHT_MAX = 230;
@@ -21,9 +20,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let lastProcessAt = 0;
     let allPassSince = null;
     let captureRequested = false;
-    let countdownActive = false;
-    let countdownStartedAt = null;
-    let countdownLastShown = null;
     let stopped = true;
     let videoEl = null;
     let stream = null;
@@ -39,13 +35,14 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let landmarkerFailed = false;
     let micAcquirePromise = null;
     let lastFaceCount = 0;
+    let previewStatusMode = '';
     // Mic is mandatory only when live proctoring or audio recording is on.
     let requireMic = false;
     // Face via MediaPipe is for monitor / verify-later only. Verify live uses
     // the server validate API for face acceptance after capture.
     let requireFace = true;
 
-    const CHECK_IDS = ['mic', 'face', 'lighting', 'sharp', 'steady'];
+    const CHECK_IDS = ['camera', 'mic', 'face', 'lighting', 'sharp', 'steady'];
 
     /**
      * @return {string[]}
@@ -60,6 +57,92 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
             return true;
         });
+    }
+
+    /**
+     * @param {string} mode wait|ok|capturing
+     * @return {void}
+     */
+    function setPreviewStatus(mode) {
+        if (mode === previewStatusMode) {
+            return;
+        }
+        previewStatusMode = mode;
+        var bar = document.getElementById('qp-preflight-preview-status');
+        var text = document.getElementById('qp-preflight-preview-status-text');
+        var icon = bar ? bar.querySelector('.qp-preflight-preview-status-icon') : null;
+        if (!bar || !text) {
+            return;
+        }
+        var ok = mode === 'ok' || mode === 'capturing';
+        bar.classList.toggle('qp-preflight-preview-status-ok', ok);
+        bar.classList.toggle('qp-preflight-preview-status-wait', !ok);
+        if (icon) {
+            icon.innerHTML = ok ? '\u2713' : '\u25CB';
+        }
+        if (mode === 'ok') {
+            text.textContent = M.util.get_string('setupcheckstatusok', 'quizaccess_quizproctoring');
+        } else if (mode === 'capturing') {
+            text.textContent = M.util.get_string('setupcheckstatuscapturing', 'quizaccess_quizproctoring');
+        } else {
+            text.textContent = M.util.get_string('setupcheckstatuswait', 'quizaccess_quizproctoring');
+        }
+    }
+
+    /**
+     * Reset the Initial Image Capture row (waiting state).
+     *
+     * @return {void}
+     */
+    function clearCaptureResult() {
+        var row = document.getElementById('qp-setup-check-capture');
+        if (row) {
+            row.classList.remove('qp-setup-check-ok');
+            row.classList.add('qp-setup-check-bad');
+            row.setAttribute('data-ok', '0');
+            var icon = row.querySelector('.qp-setup-check-icon');
+            if (icon) {
+                icon.textContent = '\u25CB';
+            }
+            var detailEl = row.querySelector('.qp-setup-check-detail');
+            if (detailEl) {
+                detailEl.textContent = M.util.get_string('setupcheckcapturedetail', 'quizaccess_quizproctoring');
+            }
+        }
+        var thumb = document.getElementById('qp-setup-capture-thumb');
+        if (thumb) {
+            thumb.removeAttribute('src');
+            thumb.style.display = 'none';
+        }
+    }
+
+    /**
+     * Mark capture complete and show the square thumbnail.
+     *
+     * @param {string} dataUrl JPEG/PNG data URL
+     * @return {void}
+     */
+    function markCaptureComplete(dataUrl) {
+        var row = document.getElementById('qp-setup-check-capture');
+        if (row) {
+            row.classList.add('qp-setup-check-ok');
+            row.classList.remove('qp-setup-check-bad');
+            row.setAttribute('data-ok', '1');
+            var icon = row.querySelector('.qp-setup-check-icon');
+            if (icon) {
+                icon.textContent = '\u2713';
+            }
+            var detailEl = row.querySelector('.qp-setup-check-detail');
+            if (detailEl) {
+                detailEl.textContent = M.util.get_string('setupcheckcaptureok', 'quizaccess_quizproctoring');
+            }
+        }
+        var thumb = document.getElementById('qp-setup-capture-thumb');
+        if (thumb && dataUrl) {
+            thumb.src = dataUrl;
+            thumb.style.display = 'block';
+        }
+        setPreviewStatus('ok');
     }
 
     /**
@@ -566,110 +649,41 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             );
         }
 
-        // Capture when every active check is green. Face count is enforced only
-        // when the client-side face model is in use (monitor / verify later).
+        // Camera access: live video track with real frames.
+        var cameraOk = !!(videoEl && videoEl.videoWidth > 0 && videoEl.videoHeight > 0);
+        if (stream && stream.getVideoTracks) {
+            cameraOk = cameraOk && stream.getVideoTracks().some(function(t) {
+                return t && t.readyState === 'live' && t.enabled !== false;
+            });
+        }
+        setCheckState(
+            'camera',
+            cameraOk,
+            cameraOk ?
+                M.util.get_string('setupcheckcameraok', 'quizaccess_quizproctoring') :
+                M.util.get_string('setupcheckcameradetail', 'quizaccess_quizproctoring')
+        );
+
+        // Capture when every active check is green (no 3-2-1 countdown).
+        // Face count is enforced only when the client-side face model is in use.
         var faceGateOk = !requireFace || lastFaceCount === 1;
         if (allChecksOk() && faceGateOk) {
             if (!allPassSince) {
                 allPassSince = now;
             }
-            if (!captureRequested && !countdownActive &&
+            setPreviewStatus(captureRequested ? 'capturing' : 'ok');
+            if (!captureRequested &&
                     (now - allPassSince) >= PASS_HOLD_MS &&
                     typeof onReadyCapture === 'function') {
-                startCaptureCountdown(now);
-            }
-            if (countdownActive && !captureRequested) {
-                tickCaptureCountdown(now);
+                captureRequested = true;
+                setPreviewStatus('capturing');
+                onReadyCapture({faceCount: lastFaceCount});
             }
         } else {
             allPassSince = null;
-            cancelCaptureCountdown();
-        }
-    }
-
-    /**
-     * Show "Image capture in N" under the consent checkbox.
-     *
-     * @param {number} seconds
-     * @return {void}
-     */
-    function showCaptureCountdown(seconds) {
-        var el = document.getElementById('qp-preflight-capture-countdown');
-        if (!el) {
-            return;
-        }
-        el.textContent = M.util.get_string('setupcheckcapturein', 'quizaccess_quizproctoring', seconds);
-        el.style.display = '';
-    }
-
-    /**
-     * Hide the capture countdown text.
-     *
-     * @return {void}
-     */
-    function hideCaptureCountdown() {
-        var el = document.getElementById('qp-preflight-capture-countdown');
-        if (el) {
-            el.style.display = 'none';
-            el.textContent = '';
-        }
-    }
-
-    /**
-     * Begin the visible 3-2-1 countdown.
-     *
-     * @param {number} now performance.now()
-     * @return {void}
-     */
-    function startCaptureCountdown(now) {
-        countdownActive = true;
-        countdownStartedAt = now;
-        countdownLastShown = CAPTURE_COUNTDOWN_SEC;
-        showCaptureCountdown(CAPTURE_COUNTDOWN_SEC);
-    }
-
-    /**
-     * Cancel countdown if checks fail mid-count.
-     *
-     * @return {void}
-     */
-    function cancelCaptureCountdown() {
-        if (!countdownActive && countdownStartedAt === null) {
-            hideCaptureCountdown();
-            return;
-        }
-        countdownActive = false;
-        countdownStartedAt = null;
-        countdownLastShown = null;
-        hideCaptureCountdown();
-    }
-
-    /**
-     * Advance 3 → 2 → 1 → capture.
-     *
-     * @param {number} now performance.now()
-     * @return {void}
-     */
-    function tickCaptureCountdown(now) {
-        if (!countdownActive || captureRequested || countdownStartedAt === null) {
-            return;
-        }
-        var elapsed = now - countdownStartedAt;
-        var remaining = CAPTURE_COUNTDOWN_SEC - Math.floor(elapsed / 1000);
-        if (remaining > 0) {
-            if (remaining !== countdownLastShown) {
-                countdownLastShown = remaining;
-                showCaptureCountdown(remaining);
+            if (!captureRequested) {
+                setPreviewStatus('wait');
             }
-            return;
-        }
-        countdownActive = false;
-        countdownStartedAt = null;
-        countdownLastShown = null;
-        // Keep "Image capture in 1" visible until store succeeds (stop/hide).
-        captureRequested = true;
-        if (typeof onReadyCapture === 'function') {
-            onReadyCapture({faceCount: lastFaceCount});
         }
     }
 
@@ -698,7 +712,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         $('#fitem_id_user_takepicture, #takepicture').hide();
         $('#fitem_id_user_retake, #retake').hide();
         $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
-        $('#qp-setup-checks-note').show();
         var micRow = document.getElementById('qp-setup-check-mic');
         if (micRow) {
             micRow.style.display = requireMic ? '' : 'none';
@@ -707,6 +720,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         if (faceRow) {
             faceRow.style.display = requireFace ? '' : 'none';
         }
+        clearCaptureResult();
+        previewStatusMode = '';
+        setPreviewStatus('wait');
         activeCheckIds().forEach(function(id) {
             setCheckState(id, false, '');
         });
@@ -735,7 +751,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
             stopped = false;
             captureRequested = false;
-            cancelCaptureCountdown();
             allPassSince = null;
             noseHistory = [];
             micLatched = false;
@@ -784,8 +799,21 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         resetCaptureGate: function() {
             captureRequested = false;
             allPassSince = null;
-            cancelCaptureCountdown();
+            clearCaptureResult();
+            previewStatusMode = '';
+            setPreviewStatus('wait');
         },
+
+        /**
+         * @param {string} dataUrl
+         * @return {void}
+         */
+        markCaptureComplete: markCaptureComplete,
+
+        /**
+         * @return {void}
+         */
+        clearCaptureResult: clearCaptureResult,
 
         /**
          * @return {number} faces seen on the last processed frame
@@ -804,13 +832,13 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 rafId = null;
             }
             teardownMicAnalyser();
-            cancelCaptureCountdown();
             videoEl = null;
             stream = null;
             onReadyCapture = null;
             noseHistory = [];
             allPassSince = null;
             captureRequested = false;
+            previewStatusMode = '';
             landmarkerReady = false;
             landmarkerFailed = false;
             micAcquirePromise = null;

@@ -388,7 +388,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'setupcheckfacecovered',
                 'setupcheckfacemulti',
                 'setupcheckfacedetail',
-                'setupcheckcapturein',
+                'setupcheckcameraok',
+                'setupcheckcameradetail',
+                'setupcheckstatuswait',
+                'setupcheckstatusok',
+                'setupcheckstatuscapturing',
+                'setupcheckcapturedetail',
+                'setupcheckcaptureok',
                 'setupchecklightok',
                 'setupchecklightbad',
                 'setupchecksharpok',
@@ -463,8 +469,12 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $mform->addElement('html', $PAGE->get_renderer('quizaccess_quizproctoring')->render(
                 new \quizaccess_quizproctoring\output\page('quizaccess_quizproctoring/preflight_camera', [
                     'setupchecks' => get_string('setupchecks', 'quizaccess_quizproctoring'),
-                    'setupchecksnote' => get_string('setupchecksnote', 'quizaccess_quizproctoring'),
+                    'setupchecksubtitle' => get_string('setupchecksubtitle', 'quizaccess_quizproctoring'),
+                    'setupcheckstatuswait' => get_string('setupcheckstatuswait', 'quizaccess_quizproctoring'),
+                    'setupcheckstatusok' => get_string('setupcheckstatusok', 'quizaccess_quizproctoring'),
                     'setupcheckrequired' => get_string('setupcheckrequired', 'quizaccess_quizproctoring'),
+                    'setupcheckcamera' => get_string('setupcheckcamera', 'quizaccess_quizproctoring'),
+                    'setupcheckcameradetail' => get_string('setupcheckcameradetail', 'quizaccess_quizproctoring'),
                     'setupcheckmic' => get_string('setupcheckmic', 'quizaccess_quizproctoring'),
                     'setupcheckmicdetail' => get_string('setupcheckmicdetail', 'quizaccess_quizproctoring'),
                     'setupcheckcamerarequired' => get_string('setupcheckcamerarequired', 'quizaccess_quizproctoring'),
@@ -476,6 +486,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                     'setupchecksharpdetail' => get_string('setupchecksharpdetail', 'quizaccess_quizproctoring'),
                     'setupchecksteady' => get_string('setupchecksteady', 'quizaccess_quizproctoring'),
                     'setupchecksteadydetail' => get_string('setupchecksteadydetail', 'quizaccess_quizproctoring'),
+                    'setupcheckcapture' => get_string('setupcheckcapture', 'quizaccess_quizproctoring'),
+                    'setupcheckcapturedetail' => get_string('setupcheckcapturedetail', 'quizaccess_quizproctoring'),
                     'retake' => get_string('retake', 'quizaccess_quizproctoring'),
                 ])
             ));
@@ -495,11 +507,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         );
 
         if (!$screenshareonly) {
-            // Countdown sits under the consent line so it is never covered by the video.
-            $mform->addElement('html',
-                '<p id="qp-preflight-capture-countdown" class="qp-preflight-capture-countdown" ' .
-                'style="display:none;" role="status" aria-live="assertive"></p>'
-            );
             $mform->addElement('html', $PAGE->get_renderer('quizaccess_quizproctoring')->render(
                 new \quizaccess_quizproctoring\output\page('quizaccess_quizproctoring/preflight_actions', [
                     'takepicture' => get_string('takepicture', 'quizaccess_quizproctoring'),

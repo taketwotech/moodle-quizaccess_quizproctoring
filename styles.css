@@ -169,19 +169,20 @@ video.quizaccess_quizproctoring-video:-webkit-full-screen,
 .videohtml #canvas,
 .qp-preflight-setup #canvas {
     /* stylelint-disable declaration-no-important */
-    position: static !important;
-    left: auto !important;
-    top: auto !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
     bottom: auto !important;
     right: auto !important;
-    width: 240px !important;
-    height: 180px !important;
-    max-width: 100% !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
     max-height: none !important;
     pointer-events: none !important;
     /* stylelint-enable declaration-no-important */
     object-fit: cover;
-    border-radius: 8px;
+    object-position: center;
+    border-radius: 0;
     background: #111;
 }
 
@@ -1308,15 +1309,21 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
 /* stylelint-enable declaration-no-important */
 
 /* stylelint-disable declaration-no-important */
-/* Match the live preflight video (240×180); the old 320×240 rule made the
-   frozen capture look larger than the stream. */
-#page-mod-quiz-view #canvas,
-#page-mod-quiz-view .qp-preflight-setup #canvas {
+/* Captured still must fill the square preflight frame (not the old 240×180). */
+#page-mod-quiz-view .qp-preflight-video-frame #canvas:not(.hidden),
+#page-mod-quiz-view .qp-preflight-setup #canvas:not(.hidden),
+.mod_quiz_preflight_popup .qp-preflight-video-frame #canvas:not(.hidden) {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
     object-fit: cover;
-    width: 240px !important;
-    height: 180px !important;
-    max-width: 100% !important;
-    border-radius: 8px;
+    object-position: center;
+    border-radius: 0;
+    z-index: 1;
 }
 /* stylelint-enable declaration-no-important */
 
@@ -1704,7 +1711,7 @@ body.proctorlink-screenshare-fallback::before {
     display: none;
 }
 
-/* Identity preflight: camera left, compact checks right (same row height). */
+/* Identity preflight System Check: square preview + checklist. */
 .qp-preflight-setup {
     width: 100%;
     margin: 0 0 0.75rem;
@@ -1714,7 +1721,7 @@ body.proctorlink-screenshare-fallback::before {
     display: flex;
     flex-wrap: nowrap;
     align-items: stretch;
-    gap: 10px 14px;
+    gap: 12px 16px;
     width: 100%;
 }
 
@@ -1723,6 +1730,7 @@ body.proctorlink-screenshare-fallback::before {
     max-width: 100%;
     display: flex;
     flex-direction: column;
+    gap: 8px;
 }
 
 .qp-preflight-checks-col {
@@ -1730,13 +1738,24 @@ body.proctorlink-screenshare-fallback::before {
     min-width: 0;
     max-width: 100%;
     display: flex;
+    align-items: stretch;
 }
 
-.qp-preflight-video-wrap,
-.qp-preflight-canvas-wrap {
+.qp-preflight-video-wrap {
     display: block;
     line-height: 0;
     position: relative;
+}
+
+.qp-preflight-video-frame {
+    position: relative;
+    width: 240px;
+    height: 240px;
+    max-width: 100%;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #111;
+    line-height: 0;
 }
 
 .qp-preflight-camera-required {
@@ -1750,8 +1769,8 @@ body.proctorlink-screenshare-fallback::before {
     background: #1a1a1a;
     color: #fff;
     text-align: center;
-    border-radius: 8px;
-    z-index: 2;
+    border-radius: 12px;
+    z-index: 3;
 }
 
 .qp-preflight-camera-required-text {
@@ -1760,17 +1779,54 @@ body.proctorlink-screenshare-fallback::before {
     line-height: 1.3;
 }
 
-.qp-preflight-capture-countdown {
-    margin: 0.35rem 0 0.5rem;
-    font-size: 1rem;
+.qp-preflight-preview-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 240px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.8rem;
     font-weight: 600;
-    /* stylelint-disable-next-line declaration-no-important */
-    color: #198754 !important;
-    line-height: 1.4;
+    line-height: 1.3;
+}
+
+.qp-preflight-preview-status-wait {
+    background: #f1f3f5;
+    color: #495057;
+}
+
+.qp-preflight-preview-status-ok {
+    background: #e6f6ea;
+    color: #146c2e;
+}
+
+.qp-preflight-preview-status-icon {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    background: #ced4da;
+    color: #fff;
+}
+
+.qp-preflight-preview-status-ok .qp-preflight-preview-status-icon {
+    background: #28a745;
+}
+
+.qp-preflight-capture-countdown {
+    display: none;
 }
 
 .qp-preflight-retake-wrap {
-    margin-top: 8px;
+    margin-top: 2px;
     text-align: left;
 }
 
@@ -1778,9 +1834,7 @@ body.proctorlink-screenshare-fallback::before {
     min-width: 7.5rem;
 }
 
-/* Do not set display here: #canvas starts with .hidden and must stay
-   invisible until the identity photo is drawn. A display:block rule was
-   overriding .hidden and left an empty black rectangle under the video. */
+/* Encode canvas stays in the frame; hide until still is shown after capture. */
 .qp-preflight-setup #canvas.hidden,
 .videohtml #canvas.hidden,
 .mod_quiz_preflight_popup #canvas.hidden {
@@ -1788,10 +1842,31 @@ body.proctorlink-screenshare-fallback::before {
     display: none !important;
 }
 
+.qp-preflight-setup #canvas:not(.hidden),
+.videohtml #canvas:not(.hidden),
+.mod_quiz_preflight_popup #canvas:not(.hidden),
+.qp-preflight-video-frame #canvas:not(.hidden) {
+    /* stylelint-disable declaration-no-important */
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    /* stylelint-enable declaration-no-important */
+    object-fit: cover;
+    object-position: center;
+    z-index: 1;
+}
+
 .qp-setup-checks {
     width: 100%;
     box-sizing: border-box;
-    min-height: 180px;
+    /* Match video frame + status bar so both columns end on one row. */
+    min-height: 100%;
+    height: 100%;
+    padding: 0 2px;
 }
 
 /* jQuery .show() sets display:block; keep flex so checks match video height. */
@@ -1801,17 +1876,30 @@ body.proctorlink-screenshare-fallback::before {
     display: flex !important;
     flex-direction: column;
     justify-content: space-between;
+    height: 100%;
 }
 
 .qp-setup-checks-heading {
-    margin: 0 0 2px;
-    line-height: 1.2;
+    margin: 0 0 4px;
+    line-height: 1.25;
+    flex: 0 0 auto;
 }
 
 .qp-setup-checks-title {
-    font-weight: 600;
-    font-size: 0.75rem;
+    display: block;
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: #1a2b4a;
     letter-spacing: 0.01em;
+}
+
+.qp-setup-checks-subtitle {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: #6c757d;
+    line-height: 1.3;
 }
 
 .qp-setup-check-list {
@@ -1821,14 +1909,16 @@ body.proctorlink-screenshare-fallback::before {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+    gap: 0;
+    min-height: 0;
 }
 
 .qp-setup-check {
     display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 1px 0;
-    border-bottom: 0;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 2px;
+    border-bottom: 1px solid #e9ecef;
     line-height: 1.2;
 }
 
@@ -1836,18 +1926,59 @@ body.proctorlink-screenshare-fallback::before {
     border-bottom: 0;
 }
 
+.qp-setup-check-typeicon {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #e8f1fb center / 14px 14px no-repeat;
+}
+
+.qp-icon-camera {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M4 8h3l2-3h6l2 3h3v11H4z'/%3E%3Ccircle cx='12' cy='13' r='3.5'/%3E%3C/svg%3E");
+}
+
+.qp-icon-mic {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E");
+}
+
+.qp-icon-face {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Ccircle cx='9' cy='11' r='1' fill='%230f6cbf'/%3E%3Ccircle cx='15' cy='11' r='1' fill='%230f6cbf'/%3E%3Cpath d='M9 15c1 1.2 5 1.2 6 0'/%3E%3C/svg%3E");
+}
+
+.qp-icon-light {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/%3E%3C/svg%3E");
+}
+
+.qp-icon-quality {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Crect x='3' y='6' width='18' height='12' rx='2'/%3E%3Ctext x='12' y='14.5' text-anchor='middle' font-size='7' font-weight='700' fill='%230f6cbf' stroke='none' font-family='Arial,sans-serif'%3EHD%3C/text%3E%3C/svg%3E");
+}
+
+.qp-icon-steady {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M3 12h3l2-5 3 10 3-8 2 3h5'/%3E%3C/svg%3E");
+}
+
 .qp-setup-check-icon {
-    flex: 0 0 14px;
-    width: 14px;
-    height: 14px;
-    line-height: 14px;
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    line-height: 18px;
     text-align: center;
     border-radius: 50%;
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 700;
-    margin-top: 1px;
-    color: #6a737b;
+    color: #adb5bd;
     background: #e9ecef;
+    margin-left: auto;
+}
+
+.qp-setup-check-icon-lead {
+    margin-left: 0;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    line-height: 24px;
+    font-size: 12px;
 }
 
 .qp-setup-check-ok .qp-setup-check-icon {
@@ -1856,7 +1987,7 @@ body.proctorlink-screenshare-fallback::before {
 }
 
 .qp-setup-check-bad .qp-setup-check-icon {
-    color: #6a737b;
+    color: #adb5bd;
     background: #e9ecef;
 }
 
@@ -1864,23 +1995,52 @@ body.proctorlink-screenshare-fallback::before {
     display: flex;
     flex-direction: column;
     min-width: 0;
-    gap: 0;
+    flex: 1 1 auto;
+    gap: 1px;
 }
 
 .qp-setup-check-label {
     font-weight: 600;
-    font-size: 0.7rem;
-    color: #1d2125;
+    font-size: 0.75rem;
+    color: #1a2b4a;
 }
 
 .qp-setup-check-detail {
-    font-size: 0.62rem;
+    font-size: 0.65rem;
     line-height: 1.15;
-    color: #6a737b;
+    color: #6c757d;
 }
 
 .qp-setup-check-ok .qp-setup-check-detail {
     color: #28a745;
+}
+
+.qp-setup-check-capture {
+    margin-top: 2px;
+    padding: 5px 6px;
+    border-radius: 8px;
+    border-bottom: 0;
+}
+
+.qp-setup-check-capture.qp-setup-check-ok {
+    background: #e8f7ec;
+}
+
+.qp-setup-capture-thumb-wrap {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+}
+
+.qp-setup-capture-thumb {
+    width: 40px;
+    height: 40px;
+    object-fit: cover;
+    object-position: center;
+    border-radius: 6px;
+    border: 1px solid #cfe8d5;
+    background: #111;
+    display: block;
 }
 
 .qp-setup-required {
@@ -1893,7 +2053,7 @@ body.proctorlink-screenshare-fallback::before {
 
 .qp-setup-mic-meter-wrap {
     display: block;
-    margin-top: 2px;
+    margin-top: 3px;
     height: 3px;
     width: 100%;
     max-width: 140px;
@@ -1910,12 +2070,6 @@ body.proctorlink-screenshare-fallback::before {
     transition: width 100ms linear;
 }
 
-.qp-setup-checks-note {
-    margin-top: 6px;
-    font-size: 0.7rem;
-    line-height: 1.3;
-}
-
 #id_submitbutton.qp-setup-ready {
     box-shadow: 0 0 0 3px rgba(40, 167, 69, 0.35);
 }
@@ -1929,25 +2083,16 @@ body.proctorlink-screenshare-fallback::before {
 /* iPad / narrow tablet: keep side-by-side when space allows. */
 @media (max-width: 992px) {
     .qp-preflight-setup-grid {
-        gap: 8px 12px;
+        gap: 10px 14px;
     }
 
-    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
-    .mod_quiz_preflight_popup #video,
-    .videohtml #video,
-    .qp-preflight-setup #video,
-    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #canvas,
-    .mod_quiz_preflight_popup #canvas,
-    .videohtml #canvas,
-    .qp-preflight-setup #canvas {
-        /* stylelint-disable declaration-no-important */
-        width: 200px !important;
-        height: 150px !important;
-        /* stylelint-enable declaration-no-important */
+    .qp-preflight-video-frame,
+    .qp-preflight-preview-status {
+        width: 210px;
     }
 
-    .qp-setup-checks {
-        min-height: 150px;
+    .qp-preflight-video-frame {
+        height: 210px;
     }
 }
 
@@ -1965,26 +2110,25 @@ body.proctorlink-screenshare-fallback::before {
         width: 100%;
     }
 
-    .qp-setup-checks {
+    .qp-setup-checks,
+    #qp-setup-checks.qp-setup-checks-visible {
+        height: auto;
         min-height: 0;
     }
 
-    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #video,
-    .mod_quiz_preflight_popup #video,
-    .videohtml #video,
-    .qp-preflight-setup #video,
-    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #canvas:not(.hidden),
-    .mod_quiz_preflight_popup #canvas:not(.hidden),
-    .videohtml #canvas:not(.hidden),
-    .qp-preflight-setup #canvas:not(.hidden) {
-        /* stylelint-disable declaration-no-important */
-        width: 100% !important;
-        height: auto !important;
-        aspect-ratio: 4 / 3;
-        max-width: 280px !important;
-        /* stylelint-enable declaration-no-important */
-        display: block;
+    .qp-preflight-video-frame,
+    .qp-preflight-preview-status {
+        width: min(280px, 100%);
         margin: 0 auto;
+    }
+
+    .qp-preflight-video-frame {
+        height: auto;
+        aspect-ratio: 1 / 1;
+    }
+
+    .qp-setup-checks {
+        min-height: 0;
     }
 
     .qp-setup-mic-meter-wrap {
