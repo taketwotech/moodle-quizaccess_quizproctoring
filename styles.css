@@ -164,19 +164,22 @@ video.quizaccess_quizproctoring-video:-webkit-full-screen,
 .mod_quiz_preflight_popup #video,
 .videohtml #video,
 .qp-preflight-setup #video,
+.qp-preflight-video-frame #video,
 .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup #canvas,
 .mod_quiz_preflight_popup #canvas,
 .videohtml #canvas,
-.qp-preflight-setup #canvas {
+.qp-preflight-setup #canvas,
+.qp-preflight-video-frame #canvas {
+    /* Same 320×240 stream as main. */
     /* stylelint-disable declaration-no-important */
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
     bottom: auto !important;
     right: auto !important;
-    width: 100% !important;
-    height: 100% !important;
-    max-width: none !important;
+    width: 320px !important;
+    height: 240px !important;
+    max-width: 100% !important;
     max-height: none !important;
     pointer-events: none !important;
     /* stylelint-enable declaration-no-important */
@@ -305,6 +308,45 @@ button.proctoridentity {
 label[for="id_consentcheckbox"] {
     font-size: 12px;
     font-weight: 700;
+}
+
+/* The advcheckbox label column is empty; the sentence sits beside the box.
+   Let that sentence use the full row and wrap instead of overflowing. */
+#fitem_id_consentcheckbox > .col-md-3 {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
+}
+
+#fitem_id_consentcheckbox > .col-md-9 {
+    /* stylelint-disable declaration-no-important */
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    /* stylelint-enable declaration-no-important */
+}
+
+#fitem_id_consentcheckbox .form-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    max-width: 100%;
+    padding-left: 0;
+    margin-bottom: 0;
+}
+
+#fitem_id_consentcheckbox .form-check .form-check-input {
+    float: none;
+    flex: 0 0 auto;
+    margin: 0.15rem 0 0;
+    position: static;
+}
+
+label[for="id_consentcheckbox"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.4;
 }
 
 #loading {
@@ -1443,17 +1485,53 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     }
     /* stylelint-enable declaration-no-important */
 
+    /* Main keeps Moodle's 600px preflight dialogue. Cap it on a phone. */
     /* stylelint-disable declaration-no-important */
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup {
+        width: 600px !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup .moodle-dialogue-wrap,
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup .moodle-dialogue-content,
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup .moodle-dialogue-bd,
+    .mod_quiz_preflight_popup #mod_quiz_preflight_form {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
     .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup .moodle-dialogue-wrap {
-        overflow: scroll !important;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+    }
+
+    .mod_quiz_preflight_popup #mod_quiz_preflight_form .fitem.row {
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+    }
+
+    .mod_quiz_preflight_popup label[for="id_consentcheckbox"] {
+        display: block !important;
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: 100%;
+        white-space: normal !important;
+        overflow-wrap: break-word;
     }
     /* stylelint-enable declaration-no-important */
 
+    /* Full-width labels already stack the field under the label. A 63%
+       field column sits on the right and clips the camera preview. */
     /* stylelint-disable declaration-no-important */
+    .mform.full-width-labels .fitem.row > .col-md-3,
     .mform.full-width-labels .fitem.row > .col-md-9 {
-        flex: 0 0 63% !important;
+        flex: 0 0 100% !important;
         max-width: 100% !important;
-        width: inherit !important;
+        width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
     }
     /* stylelint-enable declaration-no-important */
 }
@@ -1711,7 +1789,15 @@ body.proctorlink-screenshare-fallback::before {
     display: none;
 }
 
-/* Identity preflight System Check: square preview + checklist. */
+/* Identity preflight: same 600px dialogue as main, with the checklist beside the stream. */
+/* stylelint-disable declaration-no-important */
+.moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup {
+    width: 600px !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+/* stylelint-enable declaration-no-important */
+
 .qp-preflight-setup {
     width: 100%;
     margin: 0 0 0.75rem;
@@ -1720,7 +1806,7 @@ body.proctorlink-screenshare-fallback::before {
 .qp-preflight-setup-grid {
     display: flex;
     flex-wrap: nowrap;
-    align-items: stretch;
+    align-items: flex-start;
     gap: 12px 16px;
     width: 100%;
 }
@@ -1739,6 +1825,8 @@ body.proctorlink-screenshare-fallback::before {
     max-width: 100%;
     display: flex;
     align-items: stretch;
+    /* Same height as the 320×240 stream so the last check ends with the video. */
+    height: 240px;
 }
 
 .qp-preflight-video-wrap {
@@ -1749,7 +1837,7 @@ body.proctorlink-screenshare-fallback::before {
 
 .qp-preflight-video-frame {
     position: relative;
-    width: 240px;
+    width: 320px;
     height: 240px;
     max-width: 100%;
     overflow: hidden;
@@ -1779,59 +1867,17 @@ body.proctorlink-screenshare-fallback::before {
     line-height: 1.3;
 }
 
-.qp-preflight-preview-status {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 240px;
-    max-width: 100%;
-    box-sizing: border-box;
-    padding: 8px 12px;
-    border-radius: 8px;
-    font-size: 0.8rem;
-    font-weight: 600;
-    line-height: 1.3;
-}
-
-.qp-preflight-preview-status-wait {
-    background: #f1f3f5;
-    color: #495057;
-}
-
-.qp-preflight-preview-status-ok {
-    background: #e6f6ea;
-    color: #146c2e;
-}
-
-.qp-preflight-preview-status-icon {
-    flex: 0 0 18px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 11px;
-    font-weight: 700;
-    background: #ced4da;
-    color: #fff;
-}
-
-.qp-preflight-preview-status-ok .qp-preflight-preview-status-icon {
-    background: #28a745;
-}
-
-.qp-preflight-capture-countdown {
-    display: none;
-}
-
 .qp-preflight-retake-wrap {
     margin-top: 2px;
+    width: 320px;
+    max-width: 100%;
     text-align: left;
 }
 
+.qp-preflight-retake-wrap #takepicture,
 .qp-preflight-retake-wrap #retake {
-    min-width: 7.5rem;
+    width: 100%;
+    min-width: 0;
 }
 
 /* Encode canvas stays in the frame; hide until still is shown after capture. */
@@ -1863,61 +1909,40 @@ body.proctorlink-screenshare-fallback::before {
 .qp-setup-checks {
     width: 100%;
     box-sizing: border-box;
-    /* Match video frame + status bar so both columns end on one row. */
-    min-height: 100%;
     height: 100%;
+    min-height: 0;
     padding: 0 2px;
 }
 
-/* jQuery .show() sets display:block; keep flex so checks match video height. */
+/* jQuery .show() sets display:block. Fill the video height with even rows. */
 #qp-setup-checks[style*="display: block"],
 #qp-setup-checks.qp-setup-checks-visible {
     /* stylelint-disable-next-line declaration-no-important */
     display: flex !important;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: stretch;
     height: 100%;
-}
-
-.qp-setup-checks-heading {
-    margin: 0 0 4px;
-    line-height: 1.25;
-    flex: 0 0 auto;
-}
-
-.qp-setup-checks-title {
-    display: block;
-    font-weight: 700;
-    font-size: 0.95rem;
-    color: #1a2b4a;
-    letter-spacing: 0.01em;
-}
-
-.qp-setup-checks-subtitle {
-    display: block;
-    margin-top: 2px;
-    font-size: 0.7rem;
-    font-weight: 400;
-    color: #6c757d;
-    line-height: 1.3;
 }
 
 .qp-setup-check-list {
     margin: 0;
     padding: 0;
     flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: stretch;
     gap: 0;
-    min-height: 0;
 }
 
 .qp-setup-check {
     display: flex;
     align-items: center;
+    flex: 1 1 0;
+    min-height: 0;
     gap: 8px;
-    padding: 3px 2px;
+    padding: 0 2px;
     border-bottom: 1px solid #e9ecef;
     line-height: 1.2;
 }
@@ -1950,14 +1975,6 @@ body.proctorlink-screenshare-fallback::before {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/%3E%3C/svg%3E");
 }
 
-.qp-icon-quality {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Crect x='3' y='6' width='18' height='12' rx='2'/%3E%3Ctext x='12' y='14.5' text-anchor='middle' font-size='7' font-weight='700' fill='%230f6cbf' stroke='none' font-family='Arial,sans-serif'%3EHD%3C/text%3E%3C/svg%3E");
-}
-
-.qp-icon-steady {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='%230f6cbf' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='M3 12h3l2-5 3 10 3-8 2 3h5'/%3E%3C/svg%3E");
-}
-
 .qp-setup-check-icon {
     flex: 0 0 18px;
     width: 18px;
@@ -1970,15 +1987,6 @@ body.proctorlink-screenshare-fallback::before {
     color: #adb5bd;
     background: #e9ecef;
     margin-left: auto;
-}
-
-.qp-setup-check-icon-lead {
-    margin-left: 0;
-    flex: 0 0 24px;
-    width: 24px;
-    height: 24px;
-    line-height: 24px;
-    font-size: 12px;
 }
 
 .qp-setup-check-ok .qp-setup-check-icon {
@@ -2013,34 +2021,6 @@ body.proctorlink-screenshare-fallback::before {
 
 .qp-setup-check-ok .qp-setup-check-detail {
     color: #28a745;
-}
-
-.qp-setup-check-capture {
-    margin-top: 2px;
-    padding: 5px 6px;
-    border-radius: 8px;
-    border-bottom: 0;
-}
-
-.qp-setup-check-capture.qp-setup-check-ok {
-    background: #e8f7ec;
-}
-
-.qp-setup-capture-thumb-wrap {
-    flex: 0 0 40px;
-    width: 40px;
-    height: 40px;
-}
-
-.qp-setup-capture-thumb {
-    width: 40px;
-    height: 40px;
-    object-fit: cover;
-    object-position: center;
-    border-radius: 6px;
-    border: 1px solid #cfe8d5;
-    background: #111;
-    display: block;
 }
 
 .qp-setup-required {
@@ -2085,46 +2065,134 @@ body.proctorlink-screenshare-fallback::before {
     .qp-preflight-setup-grid {
         gap: 10px 14px;
     }
-
-    .qp-preflight-video-frame,
-    .qp-preflight-preview-status {
-        width: 210px;
-    }
-
-    .qp-preflight-video-frame {
-        height: 210px;
-    }
 }
 
-/* Phones: stack video above checks, full-width preview. */
+/* Phones: stack video above checks and centre the preview.
+   margin:auto on a column flex item is pushed to the right edge on
+   mobile browsers, which clips the picture. */
 @media (max-width: 767px) {
+    .qp-preflight-setup,
     .qp-preflight-setup-grid {
-        flex-direction: column;
-        flex-wrap: wrap;
-        align-items: stretch;
+        /* stylelint-disable declaration-no-important */
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        /* stylelint-enable declaration-no-important */
+        float: none;
     }
 
-    .qp-preflight-video-col,
+    .qp-preflight-setup-grid {
+        /* stylelint-disable declaration-no-important */
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        /* stylelint-enable declaration-no-important */
+    }
+
+    .qp-preflight-video-col {
+        /* stylelint-disable declaration-no-important */
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        /* stylelint-enable declaration-no-important */
+        float: none;
+    }
+
     .qp-preflight-checks-col {
-        flex: 1 1 auto;
-        width: 100%;
+        /* stylelint-disable declaration-no-important */
+        display: block !important;
+        align-self: stretch !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        /* stylelint-enable declaration-no-important */
     }
 
     .qp-setup-checks,
     #qp-setup-checks.qp-setup-checks-visible {
         height: auto;
         min-height: 0;
+        justify-content: flex-start;
     }
 
-    .qp-preflight-video-frame,
-    .qp-preflight-preview-status {
-        width: min(280px, 100%);
-        margin: 0 auto;
+    .qp-setup-check-list {
+        height: auto;
+        flex: 0 0 auto;
+        justify-content: flex-start;
+        gap: 2px;
+    }
+
+    .qp-setup-check {
+        flex: 0 0 auto;
+        padding: 4px 2px;
+    }
+
+    .qp-preflight-video-wrap,
+    .qp-preflight-video-frame {
+        /* Stay inside the page. Do not use margin:auto; mobile browsers
+           shove that to the right and clip the preview. */
+        width: min(320px, 100%);
+        max-width: 100%;
+        /* stylelint-disable declaration-no-important */
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        align-self: center !important;
+        /* stylelint-enable declaration-no-important */
+        float: none;
+        box-sizing: border-box;
+    }
+
+    .qp-preflight-retake-wrap {
+        /* stylelint-disable declaration-no-important */
+        align-self: center !important;
+        width: min(320px, 100%) !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        text-align: center !important;
+        /* stylelint-enable declaration-no-important */
     }
 
     .qp-preflight-video-frame {
-        height: auto;
-        aspect-ratio: 1 / 1;
+        /* stylelint-disable declaration-no-important */
+        position: relative !important;
+        left: auto !important;
+        right: auto !important;
+        width: 320px !important;
+        height: 240px !important;
+        max-width: 100% !important;
+        overflow: hidden !important;
+        aspect-ratio: auto !important;
+        /* stylelint-enable declaration-no-important */
+    }
+
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup .qp-preflight-video-frame #video,
+    .moodle-dialogue-base .moodle-dialogue.mod_quiz_preflight_popup .qp-preflight-video-frame #canvas,
+    .mod_quiz_preflight_popup .qp-preflight-video-frame #video,
+    .mod_quiz_preflight_popup .qp-preflight-video-frame #canvas {
+        /* stylelint-disable declaration-no-important */
+        position: static !important;
+        left: auto !important;
+        top: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        width: 320px !important;
+        height: 240px !important;
+        max-width: 100% !important;
+        max-height: none !important;
+        transform: none !important;
+        margin: 0 !important;
+        /* stylelint-enable declaration-no-important */
+        object-fit: cover;
+        object-position: center center;
     }
 
     .qp-setup-checks {

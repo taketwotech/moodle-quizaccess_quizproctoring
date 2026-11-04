@@ -1,5 +1,5 @@
 /**
- * Identity preflight setup checks (face, lighting, sharpness, steadiness, mic).
+ * Identity preflight setup checks (camera, microphone, face, lighting).
  *
  * @module     quizaccess_quizproctoring/setup_checks
  * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
@@ -7,27 +7,40 @@
  */
 define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTracking) {
     const CHECK_INTERVAL_MS = 120;
-    const PASS_HOLD_MS = 600;
     const FACE_MIN_HEIGHT = 0.12;
+    // Saved identity photo is a 320×240 center crop. Landmarks are judged in that crop.
+    const PREVIEW_RATIO = 320 / 240;
+    const FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
+        397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132,
+        93, 234, 127, 162, 21, 54, 103, 67, 109];
+    // Nose, both eyes (corners and lids), forehead, chin, cheeks, mouth corners.
+    const FACE_FEATURES = [1, 10, 33, 61, 133, 145, 152, 158, 159, 234, 263, 291, 362, 374, 385, 386, 454];
+    const HAND_NEAR_FACE = [3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20];
+    const EYE_EAR_MIN = 0.17;
+    const EYE_EAR_RATIO_MIN = 0.62;
+    const EYE_WIDTH_RATIO_MIN = 0.70;
+    const NOSE_YAW_MIN = 0.33;
+    const NOSE_YAW_MAX = 0.67;
+    const EYE_FACE_RATIO_MIN = 0.28;
+    const EYE_RANGE_HI_MIN = 40;
+    const EYE_RANGE_RATIO_MIN = 0.40;
+    const NOSE_CHROMA_MAX = 0.55;
+    const VIS_MIN = 0.5;
+    const FACE_GOOD_FRAMES = 2;
     const LIGHT_MIN = 55;
     const LIGHT_MAX = 230;
-    const SHARP_MIN = 12;
-    const STEADY_MAX_JITTER = 0.03;
-    const STEADY_SAMPLES = 12;
     const MIC_RMS_MIN = 0.004;
 
     let rafId = null;
     let lastProcessAt = 0;
-    let allPassSince = null;
+    // True while a student-clicked picture is being stored. Blocks a second click.
     let captureRequested = false;
     let stopped = true;
     let videoEl = null;
     let stream = null;
-    let onReadyCapture = null;
     let audioCtx = null;
     let analyser = null;
     let micData = null;
-    let noseHistory = [];
     let workCanvas = null;
     let workCtx = null;
     let micLatched = false;
@@ -35,14 +48,14 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let landmarkerFailed = false;
     let micAcquirePromise = null;
     let lastFaceCount = 0;
-    let previewStatusMode = '';
+    let lastFaceBox = null;
+    let faceGoodStreak = 0;
     // Mic is mandatory only when live proctoring or audio recording is on.
     let requireMic = false;
-    // Face via MediaPipe is for monitor / verify-later only. Verify live uses
-    // the server validate API for face acceptance after capture.
+    // Face check: both eyes, the nose, and the full face must be in the preview.
     let requireFace = true;
 
-    const CHECK_IDS = ['camera', 'mic', 'face', 'lighting', 'sharp', 'steady'];
+    const CHECK_IDS = ['camera', 'mic', 'face', 'lighting'];
 
     /**
      * @return {string[]}
@@ -60,89 +73,34 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
-     * @param {string} mode wait|ok|capturing
+     * Take picture stays disabled until the visible checks are green.
+     *
      * @return {void}
      */
-    function setPreviewStatus(mode) {
-        if (mode === previewStatusMode) {
+    function syncTakePictureButton() {
+        var button = document.getElementById('takepicture');
+        var wrap = document.getElementById('fitem_id_user_takepicture');
+        if (wrap) {
+            wrap.style.display = '';
+        }
+        if (!button) {
             return;
         }
-        previewStatusMode = mode;
-        var bar = document.getElementById('qp-preflight-preview-status');
-        var text = document.getElementById('qp-preflight-preview-status-text');
-        var icon = bar ? bar.querySelector('.qp-preflight-preview-status-icon') : null;
-        if (!bar || !text) {
+        button.style.display = '';
+        if (captureRequested) {
+            button.disabled = true;
             return;
         }
-        var ok = mode === 'ok' || mode === 'capturing';
-        bar.classList.toggle('qp-preflight-preview-status-ok', ok);
-        bar.classList.toggle('qp-preflight-preview-status-wait', !ok);
-        if (icon) {
-            icon.innerHTML = ok ? '\u2713' : '\u25CB';
-        }
-        if (mode === 'ok') {
-            text.textContent = M.util.get_string('setupcheckstatusok', 'quizaccess_quizproctoring');
-        } else if (mode === 'capturing') {
-            text.textContent = M.util.get_string('setupcheckstatuscapturing', 'quizaccess_quizproctoring');
-        } else {
-            text.textContent = M.util.get_string('setupcheckstatuswait', 'quizaccess_quizproctoring');
-        }
+        var faceGateOk = !requireFace || lastFaceCount === 1;
+        button.disabled = !(allChecksOk() && faceGateOk);
     }
 
     /**
-     * Reset the Initial Image Capture row (waiting state).
-     *
      * @return {void}
      */
     function clearCaptureResult() {
-        var row = document.getElementById('qp-setup-check-capture');
-        if (row) {
-            row.classList.remove('qp-setup-check-ok');
-            row.classList.add('qp-setup-check-bad');
-            row.setAttribute('data-ok', '0');
-            var icon = row.querySelector('.qp-setup-check-icon');
-            if (icon) {
-                icon.textContent = '\u25CB';
-            }
-            var detailEl = row.querySelector('.qp-setup-check-detail');
-            if (detailEl) {
-                detailEl.textContent = M.util.get_string('setupcheckcapturedetail', 'quizaccess_quizproctoring');
-            }
-        }
-        var thumb = document.getElementById('qp-setup-capture-thumb');
-        if (thumb) {
-            thumb.removeAttribute('src');
-            thumb.style.display = 'none';
-        }
-    }
-
-    /**
-     * Mark capture complete and show the square thumbnail.
-     *
-     * @param {string} dataUrl JPEG/PNG data URL
-     * @return {void}
-     */
-    function markCaptureComplete(dataUrl) {
-        var row = document.getElementById('qp-setup-check-capture');
-        if (row) {
-            row.classList.add('qp-setup-check-ok');
-            row.classList.remove('qp-setup-check-bad');
-            row.setAttribute('data-ok', '1');
-            var icon = row.querySelector('.qp-setup-check-icon');
-            if (icon) {
-                icon.textContent = '\u2713';
-            }
-            var detailEl = row.querySelector('.qp-setup-check-detail');
-            if (detailEl) {
-                detailEl.textContent = M.util.get_string('setupcheckcaptureok', 'quizaccess_quizproctoring');
-            }
-        }
-        var thumb = document.getElementById('qp-setup-capture-thumb');
-        if (thumb && dataUrl) {
-            thumb.src = dataUrl;
-            thumb.style.display = 'block';
-        }
-        setPreviewStatus('ok');
+        captureRequested = false;
+        syncTakePictureButton();
     }
 
     /**
@@ -417,62 +375,649 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
-     * @param {ImageData} imageData
-     * @return {{mean:number, sharp:number}}
+     * @param {number} vw
+     * @param {number} vh
+     * @return {{vw:number,vh:number,sx:number,sy:number,sw:number,sh:number}|null}
      */
-    function lumaAndSharpness(imageData) {
-        var data = imageData.data;
-        var w = imageData.width;
-        var h = imageData.height;
-        var gray = new Float32Array(w * h);
-        var sum = 0;
-        for (var i = 0, g = 0; i < data.length; i += 4, g++) {
-            var y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-            gray[g] = y;
-            sum += y;
+    function previewCrop(vw, vh) {
+        if (!vw || !vh) {
+            return null;
         }
-        var mean = sum / gray.length;
-        var lapSum = 0;
-        var lapCount = 0;
-        for (var row = 1; row < h - 1; row++) {
-            for (var col = 1; col < w - 1; col++) {
-                var idx = row * w + col;
-                var lap = gray[idx - w] + gray[idx + w] + gray[idx - 1] + gray[idx + 1] - 4 * gray[idx];
-                lapSum += lap * lap;
-                lapCount++;
-            }
+        var sw;
+        var sh;
+        var sx;
+        var sy;
+        if ((vw / vh) > PREVIEW_RATIO) {
+            sh = vh;
+            sw = vh * PREVIEW_RATIO;
+            sx = (vw - sw) / 2;
+            sy = 0;
+        } else {
+            sw = vw;
+            sh = vw / PREVIEW_RATIO;
+            sx = 0;
+            sy = (vh - sh) / 2;
         }
-        return {mean: mean, sharp: lapCount ? (lapSum / lapCount) : 0};
+        if (!(sw > 1) || !(sh > 1)) {
+            return null;
+        }
+        return {vw: vw, vh: vh, sx: sx, sy: sy, sw: sw, sh: sh};
     }
 
     /**
-     * @param {number} nx
-     * @param {number} ny
-     * @return {number} jitter
+     * @param {Array} landmarks
+     * @param {{vw:number,vh:number,sx:number,sy:number,sw:number,sh:number}} crop
+     * @return {Array}
      */
-    function pushNoseSample(nx, ny) {
-        noseHistory.push({x: nx, y: ny});
-        if (noseHistory.length > STEADY_SAMPLES) {
-            noseHistory.shift();
+    function mapLandmarks(landmarks, crop) {
+        var out = new Array(landmarks.length);
+        for (var i = 0; i < landmarks.length; i++) {
+            var p = landmarks[i];
+            if (!p) {
+                out[i] = null;
+                continue;
+            }
+            out[i] = {
+                x: (p.x * crop.vw - crop.sx) / crop.sw,
+                y: (p.y * crop.vh - crop.sy) / crop.sh,
+                z: p.z || 0,
+                visibility: p.visibility
+            };
         }
-        if (noseHistory.length < 6) {
-            return 1;
+        return out;
+    }
+
+    /**
+     * @param {Array} hands
+     * @param {{vw:number,vh:number,sx:number,sy:number,sw:number,sh:number}} crop
+     * @return {Array}
+     */
+    function mapHands(hands, crop) {
+        var out = [];
+        if (!hands) {
+            return out;
         }
-        var mx = 0;
-        var my = 0;
-        for (var i = 0; i < noseHistory.length; i++) {
-            mx += noseHistory[i].x;
-            my += noseHistory[i].y;
+        for (var h = 0; h < hands.length; h++) {
+            if (hands[h] && hands[h].length) {
+                out.push(mapLandmarks(hands[h], crop));
+            }
         }
-        mx /= noseHistory.length;
-        my /= noseHistory.length;
-        var varSum = 0;
-        for (var j = 0; j < noseHistory.length; j++) {
-            var dx = noseHistory[j].x - mx;
-            var dy = noseHistory[j].y - my;
-            varSum += dx * dx + dy * dy;
+        return out;
+    }
+
+    /**
+     * @param {{x:number,y:number}} a
+     * @param {{x:number,y:number}} b
+     * @return {number}
+     */
+    function pointDist(a, b) {
+        var dx = a.x - b.x;
+        var dy = a.y - b.y;
+        return Math.sqrt((dx * dx) + (dy * dy));
+    }
+
+    /**
+     * @param {{x:number,y:number}} a
+     * @param {{x:number,y:number}} b
+     * @param {number} vw
+     * @param {number} vh
+     * @return {number}
+     */
+    function pointDistPx(a, b, vw, vh) {
+        var dx = (a.x - b.x) * vw;
+        var dy = (a.y - b.y) * vh;
+        return Math.sqrt((dx * dx) + (dy * dy));
+    }
+
+    /**
+     * @param {{x:number,y:number}} a
+     * @param {{x:number,y:number}} b
+     * @return {{x:number,y:number}}
+     */
+    function midpoint(a, b) {
+        return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+    }
+
+    /**
+     * Where p sits on the line through a and b. 0 is a, 1 is b.
+     *
+     * @param {{x:number,y:number}} p
+     * @param {{x:number,y:number}} a
+     * @param {{x:number,y:number}} b
+     * @return {number}
+     */
+    function projectT(p, a, b) {
+        var dx = b.x - a.x;
+        var dy = b.y - a.y;
+        var len2 = (dx * dx) + (dy * dy);
+        if (len2 < 1e-8) {
+            return 0.5;
         }
-        return Math.sqrt(varSum / noseHistory.length);
+        return (((p.x - a.x) * dx) + ((p.y - a.y) * dy)) / len2;
+    }
+
+    /**
+     * @param {Array} landmarks
+     * @param {number[]} indexes
+     * @param {number} margin
+     * @return {boolean}
+     */
+    function pointsInFrame(landmarks, indexes, margin) {
+        for (var i = 0; i < indexes.length; i++) {
+            var p = landmarks[indexes[i]];
+            if (!p || p.x < margin || p.y < margin || p.x > (1 - margin) || p.y > (1 - margin)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @param {Array} lm
+     * @param {number} vw
+     * @param {number} vh
+     * @param {number} outer
+     * @param {number} inner
+     * @param {number} up1
+     * @param {number} low1
+     * @param {number} up2
+     * @param {number} low2
+     * @return {number}
+     */
+    function eyeAspect(lm, vw, vh, outer, inner, up1, low1, up2, low2) {
+        var width = pointDistPx(lm[outer], lm[inner], vw, vh);
+        if (width < 1) {
+            return 0;
+        }
+        var open = pointDistPx(lm[up1], lm[low1], vw, vh) + pointDistPx(lm[up2], lm[low2], vw, vh);
+        return open / (2 * width);
+    }
+
+    /**
+     * @param {Array} lm
+     * @param {number} irisIndex
+     * @param {number} outer
+     * @param {number} inner
+     * @return {boolean}
+     */
+    function irisInEye(lm, irisIndex, outer, inner) {
+        var iris = lm[irisIndex];
+        var a = lm[outer];
+        var b = lm[inner];
+        if (!iris || !a || !b) {
+            return false;
+        }
+        var eye = pointDist(a, b);
+        if (!(eye > 0.005)) {
+            return false;
+        }
+        return pointDist(iris, midpoint(a, b)) <= (eye * 0.7);
+    }
+
+    /**
+     * @param {Array} lm
+     * @param {number[]} indexes
+     * @return {number}
+     */
+    function meanVisibility(lm, indexes) {
+        var sum = 0;
+        var n = 0;
+        for (var i = 0; i < indexes.length; i++) {
+            var p = lm[indexes[i]];
+            if (p && typeof p.visibility === 'number') {
+                sum += p.visibility;
+                n++;
+            }
+        }
+        return n ? (sum / n) : 0;
+    }
+
+    /**
+     * MediaPipe often leaves visibility at 0. Use it only when the model filled it in.
+     *
+     * @param {Array} lm
+     * @return {boolean} true when an eye or the nose is marked occluded
+     */
+    function visibilityBlocks(lm) {
+        var watched = [1, 33, 133, 145, 159, 263, 362, 374, 386];
+        var max = 0;
+        var i;
+        for (i = 0; i < watched.length; i++) {
+            var p = lm[watched[i]];
+            if (p && typeof p.visibility === 'number' && p.visibility > max) {
+                max = p.visibility;
+            }
+        }
+        if (max < 0.35) {
+            return false;
+        }
+        var left = meanVisibility(lm, [33, 133, 145, 153, 158, 159]);
+        var right = meanVisibility(lm, [263, 362, 374, 380, 385, 386]);
+        var nose = lm[1] && typeof lm[1].visibility === 'number' ? lm[1].visibility : 0;
+        return left < VIS_MIN || right < VIS_MIN || nose < VIS_MIN;
+    }
+
+    /**
+     * Closed eye, turned face, or nose/eye cropped out of the picture.
+     *
+     * @param {Array} lm raw video landmarks
+     * @param {number} vw
+     * @param {number} vh
+     * @return {boolean}
+     */
+    function eyesOrNoseHidden(lm, vw, vh) {
+        var leftEar = eyeAspect(lm, vw, vh, 33, 133, 159, 145, 158, 153);
+        var rightEar = eyeAspect(lm, vw, vh, 263, 362, 386, 374, 385, 380);
+        if (leftEar < EYE_EAR_MIN || rightEar < EYE_EAR_MIN) {
+            return true;
+        }
+        var earHi = Math.max(leftEar, rightEar);
+        if (Math.min(leftEar, rightEar) < (earHi * EYE_EAR_RATIO_MIN)) {
+            return true;
+        }
+        var leftW = pointDistPx(lm[33], lm[133], vw, vh);
+        var rightW = pointDistPx(lm[263], lm[362], vw, vh);
+        var widthHi = Math.max(leftW, rightW);
+        if (widthHi < 4 || Math.min(leftW, rightW) < (widthHi * EYE_WIDTH_RATIO_MIN)) {
+            return true;
+        }
+        var leftC = midpoint(lm[33], lm[133]);
+        var rightC = midpoint(lm[263], lm[362]);
+        var nose = lm[1];
+        if (!nose) {
+            return true;
+        }
+        var along = projectT(nose, leftC, rightC);
+        if (along < NOSE_YAW_MIN || along > NOSE_YAW_MAX) {
+            return true;
+        }
+        var eyeDist = pointDist(leftC, rightC);
+        var faceW = pointDist(lm[234], lm[454]);
+        if (!(faceW > 0.02) || (eyeDist / faceW) < EYE_FACE_RATIO_MIN) {
+            return true;
+        }
+        var leftZ = ((lm[33].z || 0) + (lm[133].z || 0)) / 2;
+        var rightZ = ((lm[263].z || 0) + (lm[362].z || 0)) / 2;
+        if (eyeDist > 0.01 && Math.abs(leftZ - rightZ) > (eyeDist * 0.75)) {
+            return true;
+        }
+        var eyeZ = (leftZ + rightZ) / 2;
+        if ((nose.z || 0) > (eyeZ + (eyeDist * 0.35))) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Fingertip or finger joint on an eye or the nose.
+     *
+     * @param {Array} hands crop-space hand landmarks
+     * @param {Array} landmarks crop-space face landmarks
+     * @return {boolean}
+     */
+    function handsHideEyesOrNose(hands, landmarks) {
+        if (!landmarks || !landmarks[33] || !landmarks[133] || !landmarks[263] || !landmarks[362] || !landmarks[1]) {
+            return true;
+        }
+        var left = midpoint(landmarks[33], landmarks[133]);
+        var right = midpoint(landmarks[263], landmarks[362]);
+        var nose = landmarks[1];
+        var eyeDist = pointDist(left, right);
+        if (!(eyeDist > 0.01)) {
+            return true;
+        }
+        if (!hands || !hands.length) {
+            return false;
+        }
+        var eyeR2 = Math.pow(eyeDist * 0.42, 2);
+        var noseR2 = Math.pow(eyeDist * 0.34, 2);
+        for (var h = 0; h < hands.length; h++) {
+            var lm = hands[h];
+            if (!lm) {
+                continue;
+            }
+            for (var i = 0; i < HAND_NEAR_FACE.length; i++) {
+                var p = lm[HAND_NEAR_FACE[i]];
+                if (!p) {
+                    continue;
+                }
+                var dlx = p.x - left.x;
+                var dly = p.y - left.y;
+                var drx = p.x - right.x;
+                var dry = p.y - right.y;
+                var dnx = p.x - nose.x;
+                var dny = p.y - nose.y;
+                if (((dlx * dlx) + (dly * dly)) <= eyeR2 ||
+                        ((drx * drx) + (dry * dry)) <= eyeR2 ||
+                        ((dnx * dnx) + (dny * dny)) <= noseR2) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reject a face that is cropped, turned, or missing an eye or the nose.
+     * null means this frame may be accepted.
+     *
+     * @param {Array} landmarks raw MediaPipe face landmarks
+     * @param {Array} hands raw MediaPipe hand landmark arrays
+     * @param {number} vw
+     * @param {number} vh
+     * @return {string|null}
+     */
+    function faceVisibilityIssue(landmarks, hands, vw, vh) {
+        if (!landmarks || landmarks.length < 468 || !vw || !vh) {
+            return 'partial';
+        }
+        var crop = previewCrop(vw, vh);
+        if (!crop) {
+            return 'partial';
+        }
+        var mapped = mapLandmarks(landmarks, crop);
+        if (!pointsInFrame(mapped, FACE_OVAL, -0.008) || !pointsInFrame(mapped, FACE_FEATURES, 0.015)) {
+            return 'partial';
+        }
+        if (mapped.length > 473) {
+            if (!pointsInFrame(mapped, [468, 473], 0.02) ||
+                    !irisInEye(mapped, 468, 33, 133) ||
+                    !irisInEye(mapped, 473, 263, 362)) {
+                return 'partial';
+            }
+        }
+        if (eyesOrNoseHidden(landmarks, vw, vh) || visibilityBlocks(landmarks)) {
+            return 'partial';
+        }
+        if (handsHideEyesOrNose(mapHands(hands, crop), mapped)) {
+            return 'hands';
+        }
+        return null;
+    }
+
+    /**
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {number} width
+     * @param {number} height
+     * @param {{x:number,y:number,w:number,h:number}} rect
+     * @return {{range:number,r:number,g:number,b:number}|null}
+     */
+    function patchStats(ctx, width, height, rect) {
+        var x = Math.floor(rect.x);
+        var y = Math.floor(rect.y);
+        var w = Math.floor(rect.w);
+        var h = Math.floor(rect.h);
+        if (x < 0) {
+            w += x;
+            x = 0;
+        }
+        if (y < 0) {
+            h += y;
+            y = 0;
+        }
+        if ((x + w) > width) {
+            w = width - x;
+        }
+        if ((y + h) > height) {
+            h = height - y;
+        }
+        if (w < 2 || h < 2) {
+            return null;
+        }
+        var data;
+        try {
+            data = ctx.getImageData(x, y, w, h).data;
+        } catch (e) {
+            return null;
+        }
+        var min = 255;
+        var max = 0;
+        var sr = 0;
+        var sg = 0;
+        var sb = 0;
+        var n = 0;
+        for (var i = 0; i < data.length; i += 4) {
+            var luma = (0.299 * data[i]) + (0.587 * data[i + 1]) + (0.114 * data[i + 2]);
+            if (luma < min) {
+                min = luma;
+            }
+            if (luma > max) {
+                max = luma;
+            }
+            sr += data[i];
+            sg += data[i + 1];
+            sb += data[i + 2];
+            n++;
+        }
+        if (!n) {
+            return null;
+        }
+        return {range: max - min, r: sr / n, g: sg / n, b: sb / n};
+    }
+
+    /**
+     * @param {Array} lm
+     * @param {number} outer
+     * @param {number} inner
+     * @param {number} width
+     * @param {number} height
+     * @return {{x:number,y:number,w:number,h:number,px:number}|null}
+     */
+    function eyeSampleBox(lm, outer, inner, width, height) {
+        var ax = lm[outer].x * width;
+        var ay = lm[outer].y * height;
+        var bx = lm[inner].x * width;
+        var by = lm[inner].y * height;
+        var px = Math.sqrt(((ax - bx) * (ax - bx)) + ((ay - by) * (ay - by)));
+        if (px < 4) {
+            return null;
+        }
+        return {
+            x: ((ax + bx) / 2) - (px * 0.48),
+            y: ((ay + by) / 2) - (px * 0.26),
+            w: px * 0.96,
+            h: px * 0.52,
+            px: px
+        };
+    }
+
+    /**
+     * @param {{x:number,y:number}} p
+     * @param {number} sizePx
+     * @param {number} width
+     * @param {number} height
+     * @return {{x:number,y:number,w:number,h:number}|null}
+     */
+    function featureBox(p, sizePx, width, height) {
+        if (!p || !(sizePx >= 4)) {
+            return null;
+        }
+        return {
+            x: (p.x * width) - (sizePx / 2),
+            y: (p.y * height) - (sizePx / 2),
+            w: sizePx,
+            h: sizePx
+        };
+    }
+
+    /**
+     * Colour difference with brightness removed, so a shiny nose still matches the cheeks.
+     *
+     * @param {{r:number,g:number,b:number}} a
+     * @param {{r:number,g:number,b:number}} b
+     * @return {number}
+     */
+    function chromaDistance(a, b) {
+        var la = ((0.299 * a.r) + (0.587 * a.g) + (0.114 * a.b)) || 1;
+        var lb = ((0.299 * b.r) + (0.587 * b.g) + (0.114 * b.b)) || 1;
+        var dr = (a.r / la) - (b.r / lb);
+        var dg = (a.g / la) - (b.g / lb);
+        var db = (a.b / la) - (b.b / lb);
+        return Math.sqrt((dr * dr) + (dg * dg) + (db * db));
+    }
+
+    /**
+     * @param {{r:number,g:number,b:number}} c
+     * @return {number}
+     */
+    function patchLuma(c) {
+        return (0.299 * c.r) + (0.587 * c.g) + (0.114 * c.b);
+    }
+
+    /**
+     * One eye much flatter than the other, or the nose a different colour from the cheeks.
+     *
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {Array} lm raw landmarks
+     * @param {number} width
+     * @param {number} height
+     * @return {string|null}
+     */
+    function eyeNoseOcclusion(ctx, lm, width, height) {
+        if (!ctx || !lm || lm.length < 468 || !width || !height || !lm[33] || !lm[1]) {
+            return null;
+        }
+        var leftBox = eyeSampleBox(lm, 33, 133, width, height);
+        var rightBox = eyeSampleBox(lm, 263, 362, width, height);
+        var leftStats = leftBox ? patchStats(ctx, width, height, leftBox) : null;
+        var rightStats = rightBox ? patchStats(ctx, width, height, rightBox) : null;
+        if (!leftStats || !rightStats) {
+            if (!leftStats && !rightStats) {
+                return null;
+            }
+            return 'partial';
+        }
+        var lo = Math.min(leftStats.range, rightStats.range);
+        var hi = Math.max(leftStats.range, rightStats.range);
+        if (hi >= EYE_RANGE_HI_MIN && lo < (hi * EYE_RANGE_RATIO_MIN)) {
+            return 'partial';
+        }
+        var noseBox = featureBox(lm[1], leftBox.px * 0.45, width, height);
+        var noseStats = noseBox ? patchStats(ctx, width, height, noseBox) : null;
+        if (!noseStats) {
+            return 'partial';
+        }
+        var cheekL = featureBox(lm[50], leftBox.px * 0.5, width, height);
+        var cheekR = featureBox(lm[280], leftBox.px * 0.5, width, height);
+        var cheekLs = cheekL ? patchStats(ctx, width, height, cheekL) : null;
+        var cheekRs = cheekR ? patchStats(ctx, width, height, cheekR) : null;
+        if (cheekLs && cheekRs) {
+            var cheek = {
+                r: (cheekLs.r + cheekRs.r) / 2,
+                g: (cheekLs.g + cheekRs.g) / 2,
+                b: (cheekLs.b + cheekRs.b) / 2
+            };
+            var noseLuma = patchLuma(noseStats);
+            var cheekLuma = patchLuma(cheek);
+            if (chromaDistance(noseStats, cheek) > NOSE_CHROMA_MAX) {
+                return 'partial';
+            }
+            // Flat cover (paper, cloth) does not match the cheek brightness.
+            if (noseStats.range < 18 && Math.abs(noseLuma - cheekLuma) > 35) {
+                return 'partial';
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param {string} issue
+     * @return {string}
+     */
+    function faceDetailString(issue) {
+        if (issue === 'hands') {
+            return M.util.get_string('setupcheckfacecovered', 'quizaccess_quizproctoring');
+        }
+        if (issue === 'multi') {
+            return M.util.get_string('setupcheckfacemulti', 'quizaccess_quizproctoring');
+        }
+        if (issue === 'modelfail') {
+            return M.util.get_string('setupcheckmodelfail', 'quizaccess_quizproctoring');
+        }
+        if (issue === 'loading') {
+            return M.util.get_string('setupcheckfacedetail', 'quizaccess_quizproctoring');
+        }
+        if (issue === 'partial') {
+            return M.util.get_string('setupcheckfacepartial', 'quizaccess_quizproctoring');
+        }
+        return M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring');
+    }
+
+    /**
+     * @param {number} now
+     * @param {{canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D}|null} surface
+     * @return {boolean}
+     */
+    function updateFaceCheck(now, surface) {
+        lastFaceBox = null;
+        if (!requireFace) {
+            lastFaceCount = 1;
+            return true;
+        }
+        if (landmarkerFailed) {
+            lastFaceCount = 0;
+            faceGoodStreak = 0;
+            setCheckState('face', false, faceDetailString('modelfail'));
+            return false;
+        }
+        if (!landmarkerReady) {
+            lastFaceCount = 0;
+            faceGoodStreak = 0;
+            setCheckState('face', false, faceDetailString('loading'));
+            return false;
+        }
+        var result = EyeTracking.detectForVideo(videoEl, now);
+        var faceCount = result && result.faceLandmarks ? result.faceLandmarks.length : 0;
+        lastFaceCount = faceCount;
+        var landmarks = faceCount > 0 ? result.faceLandmarks[0] : null;
+        lastFaceBox = faceBoxFromLandmarks(landmarks);
+        var issue;
+        if (faceCount > 1) {
+            issue = 'multi';
+        } else if (faceCount !== 1 || !lastFaceBox || lastFaceBox.h < FACE_MIN_HEIGHT) {
+            issue = 'missing';
+        } else {
+            var handResult = EyeTracking.detectHandsForVideo(videoEl, now);
+            var hands = handResult && handResult.landmarks ? handResult.landmarks : null;
+            issue = faceVisibilityIssue(landmarks, hands, videoEl.videoWidth, videoEl.videoHeight);
+            if (!issue && handsCoverFace(hands, lastFaceBox)) {
+                issue = 'hands';
+            }
+            if (!issue && surface) {
+                var occlusion = eyeNoseOcclusion(surface.ctx, landmarks, surface.canvas.width, surface.canvas.height);
+                if (occlusion) {
+                    issue = occlusion;
+                }
+            }
+        }
+        if (issue) {
+            faceGoodStreak = 0;
+            setCheckState('face', false, faceDetailString(issue));
+            return false;
+        }
+        faceGoodStreak++;
+        if (faceGoodStreak < FACE_GOOD_FRAMES) {
+            return false;
+        }
+        setCheckState('face', true, M.util.get_string('setupcheckfaceok', 'quizaccess_quizproctoring'));
+        return true;
+    }
+
+    /**
+     * Average brightness, 0 (black) to 255 (white).
+     *
+     * @param {ImageData} imageData
+     * @return {number}
+     */
+    function meanLuma(imageData) {
+        var data = imageData.data;
+        var sum = 0;
+        var count = 0;
+        for (var i = 0; i < data.length; i += 4) {
+            sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            count++;
+        }
+        return count ? (sum / count) : 0;
     }
 
     /**
@@ -513,72 +1058,14 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
         }
 
-        var landmarks = null;
-        var box = null;
-        var faceOk = !requireFace;
-        lastFaceCount = requireFace ? lastFaceCount : 1;
-        if (requireFace) {
-            if (landmarkerFailed) {
-                setCheckState('face', false, M.util.get_string('setupcheckmodelfail', 'quizaccess_quizproctoring'));
-            } else if (!landmarkerReady) {
-                setCheckState('face', false, M.util.get_string('setupcheckfacedetail', 'quizaccess_quizproctoring'));
-            } else {
-                var result = EyeTracking.detectForVideo(videoEl, now);
-                var faceCount = result && result.faceLandmarks ? result.faceLandmarks.length : 0;
-                lastFaceCount = faceCount;
-                landmarks = faceCount > 0 ? result.faceLandmarks[0] : null;
-                box = faceBoxFromLandmarks(landmarks);
-                // Main-image capture requires exactly one face — never auto-capture
-                // while a second person is in frame.
-                if (faceCount > 1) {
-                    faceOk = false;
-                    setCheckState(
-                        'face',
-                        false,
-                        M.util.get_string('setupcheckfacemulti', 'quizaccess_quizproctoring')
-                    );
-                } else if (faceCount === 1 && box) {
-                    faceOk = box.h >= FACE_MIN_HEIGHT &&
-                        box.x >= -0.05 &&
-                        box.y >= -0.05 &&
-                        (box.x + box.w) <= 1.05 &&
-                        (box.y + box.h) <= 1.05;
-                    if (faceOk) {
-                        var handResult = EyeTracking.detectHandsForVideo(videoEl, now);
-                        var hands = handResult && handResult.landmarks ? handResult.landmarks : null;
-                        if (handsCoverFace(hands, box)) {
-                            faceOk = false;
-                            setCheckState(
-                                'face',
-                                false,
-                                M.util.get_string('setupcheckfacecovered', 'quizaccess_quizproctoring')
-                            );
-                        } else {
-                            setCheckState(
-                                'face',
-                                true,
-                                M.util.get_string('setupcheckfaceok', 'quizaccess_quizproctoring')
-                            );
-                        }
-                    } else {
-                        setCheckState(
-                            'face',
-                            false,
-                            M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring')
-                        );
-                    }
-                } else {
-                    faceOk = false;
-                    setCheckState(
-                        'face',
-                        false,
-                        M.util.get_string('setupcheckfacebad', 'quizaccess_quizproctoring')
-                    );
-                }
-            }
-        }
-
         surface.ctx.drawImage(videoEl, 0, 0, surface.canvas.width, surface.canvas.height);
+        var box = null;
+        if (requireFace) {
+            updateFaceCheck(now, surface);
+            box = lastFaceBox;
+        } else {
+            lastFaceCount = 1;
+        }
         var sx = 0;
         var sy = 0;
         var sw = surface.canvas.width;
@@ -596,9 +1083,8 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
         }
         var sample = surface.ctx.getImageData(sx, sy, Math.max(1, sw), Math.max(1, sh));
-        var metrics = lumaAndSharpness(sample);
-        var lightOk = metrics.mean >= LIGHT_MIN && metrics.mean <= LIGHT_MAX;
-        var sharpOk = metrics.sharp >= SHARP_MIN;
+        var mean = meanLuma(sample);
+        var lightOk = mean >= LIGHT_MIN && mean <= LIGHT_MAX;
         setCheckState(
             'lighting',
             lightOk,
@@ -606,48 +1092,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 M.util.get_string('setupchecklightok', 'quizaccess_quizproctoring') :
                 M.util.get_string('setupchecklightbad', 'quizaccess_quizproctoring')
         );
-        setCheckState(
-            'sharp',
-            sharpOk,
-            sharpOk ?
-                M.util.get_string('setupchecksharpok', 'quizaccess_quizproctoring') :
-                M.util.get_string('setupchecksharpbad', 'quizaccess_quizproctoring')
-        );
-
-        var jitter = 1;
-        if (requireFace) {
-            if (landmarks && landmarks[1]) {
-                jitter = pushNoseSample(landmarks[1].x, landmarks[1].y);
-            } else {
-                noseHistory = [];
-            }
-            var steadyOk = faceOk && jitter <= STEADY_MAX_JITTER;
-            if (!landmarkerReady && !landmarkerFailed) {
-                setCheckState('steady', false, M.util.get_string('setupchecksteadydetail', 'quizaccess_quizproctoring'));
-            } else {
-                setCheckState(
-                    'steady',
-                    steadyOk,
-                    steadyOk ?
-                        M.util.get_string('setupchecksteadyok', 'quizaccess_quizproctoring') :
-                        M.util.get_string('setupchecksteadybad', 'quizaccess_quizproctoring')
-                );
-            }
-        } else {
-            // Verify live: no MediaPipe face gate. Use full-frame brightness
-            // drift as a simple steadiness signal; face acceptance is the
-            // validate API response after capture.
-            var cx = metrics.mean / 255;
-            jitter = pushNoseSample(cx, metrics.sharp / 100);
-            var steadyOkNoFace = jitter <= STEADY_MAX_JITTER && noseHistory.length >= Math.min(6, STEADY_SAMPLES);
-            setCheckState(
-                'steady',
-                steadyOkNoFace,
-                steadyOkNoFace ?
-                    M.util.get_string('setupchecksteadyok', 'quizaccess_quizproctoring') :
-                    M.util.get_string('setupchecksteadybad', 'quizaccess_quizproctoring')
-            );
-        }
 
         // Camera access: live video track with real frames.
         var cameraOk = !!(videoEl && videoEl.videoWidth > 0 && videoEl.videoHeight > 0);
@@ -664,27 +1108,8 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 M.util.get_string('setupcheckcameradetail', 'quizaccess_quizproctoring')
         );
 
-        // Capture when every active check is green (no 3-2-1 countdown).
-        // Face count is enforced only when the client-side face model is in use.
-        var faceGateOk = !requireFace || lastFaceCount === 1;
-        if (allChecksOk() && faceGateOk) {
-            if (!allPassSince) {
-                allPassSince = now;
-            }
-            setPreviewStatus(captureRequested ? 'capturing' : 'ok');
-            if (!captureRequested &&
-                    (now - allPassSince) >= PASS_HOLD_MS &&
-                    typeof onReadyCapture === 'function') {
-                captureRequested = true;
-                setPreviewStatus('capturing');
-                onReadyCapture({faceCount: lastFaceCount});
-            }
-        } else {
-            allPassSince = null;
-            if (!captureRequested) {
-                setPreviewStatus('wait');
-            }
-        }
+        // The student takes the picture. Nothing is captured from this loop.
+        syncTakePictureButton();
     }
 
     /**
@@ -709,8 +1134,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * Hide take/retake controls; show checklist.
      */
     function prepareUi() {
-        $('#fitem_id_user_takepicture, #takepicture').hide();
         $('#fitem_id_user_retake, #retake').hide();
+        $('#fitem_id_user_takepicture, #takepicture').show();
+        $('#takepicture').prop('disabled', true);
         $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
         var micRow = document.getElementById('qp-setup-check-mic');
         if (micRow) {
@@ -721,11 +1147,10 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             faceRow.style.display = requireFace ? '' : 'none';
         }
         clearCaptureResult();
-        previewStatusMode = '';
-        setPreviewStatus('wait');
         activeCheckIds().forEach(function(id) {
             setCheckState(id, false, '');
         });
+        syncTakePictureButton();
     }
 
     return {
@@ -737,13 +1162,11 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
          * @param {MediaStream} options.stream
          * @param {boolean} [options.requireMic] mic required when live or record-audio
          * @param {boolean} [options.requireFace] MediaPipe face gate (monitor / verify later)
-         * @param {Function} options.onReadyCapture called once when all checks hold
          */
         start: function(options) {
             this.stop();
             videoEl = options && options.video;
             stream = options && options.stream;
-            onReadyCapture = options && options.onReadyCapture;
             requireMic = !!(options && options.requireMic);
             requireFace = !(options && options.requireFace === false);
             if (!videoEl) {
@@ -751,12 +1174,12 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
             stopped = false;
             captureRequested = false;
-            allPassSince = null;
-            noseHistory = [];
             micLatched = false;
             landmarkerReady = !requireFace;
             landmarkerFailed = false;
             lastFaceCount = requireFace ? 0 : 1;
+            lastFaceBox = null;
+            faceGoodStreak = 0;
             lastProcessAt = 0;
             prepareUi();
             if (requireMic) {
@@ -794,21 +1217,48 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         },
 
         /**
-         * Allow another auto-capture if the previous store failed.
+         * Student clicked Take picture. Ignore further clicks until this finishes.
+         *
+         * @return {void}
          */
-        resetCaptureGate: function() {
-            captureRequested = false;
-            allPassSince = null;
-            clearCaptureResult();
-            previewStatusMode = '';
-            setPreviewStatus('wait');
+        beginCapture: function() {
+            captureRequested = true;
+            syncTakePictureButton();
         },
 
         /**
-         * @param {string} dataUrl
-         * @return {void}
+         * True when the visible checks are green and a click may store a picture.
+         *
+         * @return {boolean}
          */
-        markCaptureComplete: markCaptureComplete,
+        readyToCapture: function() {
+            if (captureRequested) {
+                return false;
+            }
+            if (requireFace && videoEl && videoEl.readyState >= 2 && landmarkerReady && !landmarkerFailed) {
+                try {
+                    var surface = ensureWorkCanvas(videoEl);
+                    if (surface) {
+                        surface.ctx.drawImage(videoEl, 0, 0, surface.canvas.width, surface.canvas.height);
+                    }
+                    updateFaceCheck(performance.now(), surface);
+                } catch (e) {
+                    faceGoodStreak = 0;
+                    setCheckState('face', false, faceDetailString('partial'));
+                    syncTakePictureButton();
+                    return false;
+                }
+            }
+            syncTakePictureButton();
+            return allChecksOk() && (!requireFace || lastFaceCount === 1);
+        },
+
+        /**
+         * Allow another click if the previous store failed.
+         */
+        resetCaptureGate: function() {
+            clearCaptureResult();
+        },
 
         /**
          * @return {void}
@@ -834,14 +1284,12 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             teardownMicAnalyser();
             videoEl = null;
             stream = null;
-            onReadyCapture = null;
-            noseHistory = [];
-            allPassSince = null;
             captureRequested = false;
-            previewStatusMode = '';
             landmarkerReady = false;
             landmarkerFailed = false;
             micAcquirePromise = null;
+            lastFaceBox = null;
+            faceGoodStreak = 0;
             requireMic = false;
             requireFace = true;
         },

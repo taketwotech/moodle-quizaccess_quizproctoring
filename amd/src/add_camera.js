@@ -933,7 +933,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
-     * Start identity setup checks and auto-capture when all checks hold.
+     * Start identity setup checks. The student clicks Take picture; nothing is stored
+     * until that click, and only after the visible checks are green.
      *
      * @param {Camera} cameraInstance
      * @param {HTMLVideoElement} videoElement
@@ -945,35 +946,24 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         hideStartAttemptUntilReady();
-        $('#fitem_id_user_takepicture, #fitem_id_user_retake, #takepicture, #retake').hide();
+        $('#fitem_id_user_retake, #retake').hide();
+        $('#fitem_id_user_takepicture, #' + (cameraInstance.takepictureid || 'takepicture'))
+            .show()
+            .prop('disabled', true);
         if (mediaStreamHasLiveVideo(stream || localMediaStream)) {
             hidePreflightCameraRequiredOverlay();
             preflightCameraLostWarned = false;
         } else {
             showPreflightCameraRequiredOverlay();
         }
-        // Client-side MediaPipe face checks: monitor and verify later only.
-        // Verify live still captures here, then store_image → validate API
-        // accepts or rejects the identity photo.
-        var useClientFaceModel = sessionMode === 'monitor' || sessionMode === 'verify_later';
+        // Face Detection stays in the checklist for every mode. Verify live
+        // still sends the picture to the validate API after the student clicks.
         SetupChecks.start({
             video: videoElement,
             stream: stream,
             // Mic check is mandatory for live proctoring or audio recording only.
             requireMic: ASK_AUDIO,
-            requireFace: useClientFaceModel,
-            onReadyCapture: function() {
-                if (useClientFaceModel && SetupChecks.getLastFaceCount() !== 1) {
-                    SetupChecks.resetCaptureGate();
-                    return;
-                }
-                if (!mediaStreamHasLiveVideo(localMediaStream)) {
-                    showPreflightCameraRequiredOverlay();
-                    SetupChecks.resetCaptureGate();
-                    return;
-                }
-                cameraInstance.takepicture({auto: true});
-            }
+            requireFace: true,
         });
     }
 
@@ -991,9 +981,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
 
-        // Square center-crop so stored identity matches the preview frame.
-        const outputSize = 240;
-        const targetRatio = 1;
+        // 320×240 center-crop so the stored identity matches the preview frame.
+        const outputWidth = 320;
+        const outputHeight = 240;
+        const targetRatio = outputWidth / outputHeight;
 
         const vw = video.videoWidth || video.clientWidth;
         const vh = video.videoHeight || video.clientHeight;
@@ -1014,11 +1005,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             sy = (vh - sh) / 2;
         }
 
-        canvas.width = outputSize;
-        canvas.height = outputSize;
+        canvas.width = outputWidth;
+        canvas.height = outputHeight;
 
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputSize, outputSize);
+        ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight);
 
         // JPEG for Moodle store and for the S3 identity/reference upload.
         const data = this.mainimage
@@ -1028,6 +1019,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         // Stay on the live camera until the server answers. Start stays disabled
         // for that whole wait, until store_image returns.
         $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
+        if (typeof SetupChecks.beginCapture === 'function') {
+            SetupChecks.beginCapture();
+        }
         $('#' + this.takepictureid).prop('disabled', true);
 
         let requestData = {
@@ -1059,10 +1053,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             $('#' + cameraInstance.takepictureid).hide();
             $('#fitem_id_user_takepicture').hide();
             hidePreflightCameraRequiredOverlay();
-            $('#qp-preflight-capture-countdown').hide().text('');
-            if (typeof SetupChecks.markCaptureComplete === 'function') {
-                SetupChecks.markCaptureComplete(data);
-            }
             $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
             $('#fitem_id_user_retake').show();
             $('#' + cameraInstance.retakeid).show().prop('disabled', false);
@@ -1087,7 +1077,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         stopPreflightMediaWatch();
                     }
                     enableStartAttemptIfReady();
-                    if (autoCapture && cameraInstance.mainimage) {
+                    if (cameraInstance.mainimage) {
                         SetupChecks.stop();
                     }
                 } else if (requestData.mainimage) {
@@ -8357,6 +8347,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             });
         $('#' + camera.takepictureid).on('click', function(e) {
             e.preventDefault();
+            if ($(this).prop('disabled')) {
+                return;
+            }
+            if (typeof SetupChecks.readyToCapture === 'function' && !SetupChecks.readyToCapture()) {
+                return;
+            }
             camera.takepicture();
         });
         $('#' + camera.retakeid).on('click', function(e) {

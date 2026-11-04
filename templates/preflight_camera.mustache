@@ -4,26 +4,17 @@
     Identity preflight System Check: square preview (left) and checklist (right).
 
     Context variables required for this template:
-    * setupchecks - System Check heading
-    * setupchecksubtitle - Instruction under heading
-    * setupcheckstatuswait - Status under video while checks run
-    * setupcheckstatusok - Status under video when ready
     * setupcheckcamera - Camera Access label
     * setupcheckcameradetail - Camera Access detail default
-    * setupcheckmic - Working mic label
+    * setupcheckmic - Microphone Access label
     * setupcheckmicdetail - Mic detail default
     * setupcheckface - Face Detection label
     * setupcheckfacedetail - Face detail default
     * setupchecklight - Lighting Check label
     * setupchecklightdetail - Lighting detail default
-    * setupchecksharp - Camera Quality label
-    * setupchecksharpdetail - Sharpness detail default
-    * setupchecksteady - Camera Stability label
-    * setupchecksteadydetail - Steady detail default
-    * setupcheckcapture - Initial Image Capture label
-    * setupcheckcapturedetail - Capture waiting detail
     * setupcheckcamerarequired - Camera required overlay text
     * setupcheckrequired - Required badge
+    * takepicture - Take picture button
     * retake - Retake picture label
 }}
 <div class="qp-preflight-setup">
@@ -31,16 +22,15 @@
         <div class="qp-preflight-video-col">
             <div id="fitem_id_user_video" class="qp-preflight-video-wrap videohtml">
                 <div class="qp-preflight-video-frame">
-                    <video id="video" width="240" height="240" autoplay="autoplay" draggable="false" playsinline="playsinline"></video>
-                    <canvas id="canvas" width="240" height="240" class="hidden"></canvas>
+                    <video id="video" width="320" height="240" autoplay="autoplay" draggable="false" playsinline="playsinline"></video>
+                    <canvas id="canvas" width="320" height="240" class="hidden"></canvas>
                     <div id="qp-preflight-camera-required" class="qp-preflight-camera-required" style="display:none;" role="status" aria-live="polite">
                         <span class="qp-preflight-camera-required-text">{{setupcheckcamerarequired}}</span>
                     </div>
                 </div>
             </div>
-            <div id="qp-preflight-preview-status" class="qp-preflight-preview-status qp-preflight-preview-status-wait" role="status" aria-live="polite">
-                <span class="qp-preflight-preview-status-icon" aria-hidden="true">&#9675;</span>
-                <span id="qp-preflight-preview-status-text" class="qp-preflight-preview-status-text">{{setupcheckstatuswait}}</span>
+            <div id="fitem_id_user_takepicture" class="qp-preflight-retake-wrap">
+                <button class="btn btn-primary btn-sm" id="takepicture" type="button" disabled>{{takepicture}}</button>
             </div>
             <div id="fitem_id_user_retake" class="qp-preflight-retake-wrap" style="display:none;">
                 <button class="btn btn-secondary btn-sm" id="retake" type="button">{{retake}}</button>
@@ -48,9 +38,6 @@
         </div>
         <div class="qp-preflight-checks-col">
             <div id="qp-setup-checks" class="qp-setup-checks" style="display:none;">
-                <div class="qp-setup-checks-heading">
-                    <span class="qp-setup-checks-title">{{setupchecks}}</span>
-                </div>
                 <ul class="qp-setup-check-list list-unstyled mb-0">
                     <li id="qp-setup-check-camera" class="qp-setup-check qp-setup-check-bad" data-ok="0">
                         <span class="qp-setup-check-typeicon qp-icon-camera" aria-hidden="true"></span>
@@ -89,32 +76,6 @@
                             <span class="qp-setup-check-detail">{{setupchecklightdetail}}</span>
                         </span>
                         <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
-                    </li>
-                    <li id="qp-setup-check-sharp" class="qp-setup-check qp-setup-check-bad" data-ok="0">
-                        <span class="qp-setup-check-typeicon qp-icon-quality" aria-hidden="true"></span>
-                        <span class="qp-setup-check-body">
-                            <span class="qp-setup-check-label">{{setupchecksharp}}</span>
-                            <span class="qp-setup-check-detail">{{setupchecksharpdetail}}</span>
-                        </span>
-                        <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
-                    </li>
-                    <li id="qp-setup-check-steady" class="qp-setup-check qp-setup-check-bad" data-ok="0">
-                        <span class="qp-setup-check-typeicon qp-icon-steady" aria-hidden="true"></span>
-                        <span class="qp-setup-check-body">
-                            <span class="qp-setup-check-label">{{setupchecksteady}}</span>
-                            <span class="qp-setup-check-detail">{{setupchecksteadydetail}}</span>
-                        </span>
-                        <span class="qp-setup-check-icon" aria-hidden="true">&#9675;</span>
-                    </li>
-                    <li id="qp-setup-check-capture" class="qp-setup-check qp-setup-check-capture qp-setup-check-bad" data-ok="0">
-                        <span class="qp-setup-check-icon qp-setup-check-icon-lead" aria-hidden="true">&#9675;</span>
-                        <span class="qp-setup-check-body">
-                            <span class="qp-setup-check-label">{{setupcheckcapture}}</span>
-                            <span class="qp-setup-check-detail">{{setupcheckcapturedetail}}</span>
-                        </span>
-                        <span class="qp-setup-capture-thumb-wrap">
-                            <img id="qp-setup-capture-thumb" class="qp-setup-capture-thumb" alt="" width="48" height="48" style="display:none;" />
-                        </span>
                     </li>
                 </ul>
             </div>
