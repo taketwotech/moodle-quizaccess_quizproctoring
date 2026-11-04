@@ -865,6 +865,49 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {number} width
+     * @param {number} height
+     * @param {{x:number,y:number,w:number,h:number}|null} box
+     * @return {{range:number,r:number,g:number,b:number}|null}
+     */
+    function boxStats(ctx, width, height, box) {
+        return box ? patchStats(ctx, width, height, box) : null;
+    }
+
+    /**
+     * The nose patch does not look like skin next to it (hand, paper, mask).
+     *
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {Array} lm raw landmarks
+     * @param {number} width
+     * @param {number} height
+     * @param {number} eyePx eye width in pixels, used to size the patches
+     * @return {boolean}
+     */
+    function noseLooksCovered(ctx, lm, width, height, eyePx) {
+        var noseStats = boxStats(ctx, width, height, featureBox(lm[1], eyePx * 0.45, width, height));
+        if (!noseStats) {
+            return true;
+        }
+        var cheekLs = boxStats(ctx, width, height, featureBox(lm[50], eyePx * 0.5, width, height));
+        var cheekRs = boxStats(ctx, width, height, featureBox(lm[280], eyePx * 0.5, width, height));
+        if (!cheekLs || !cheekRs) {
+            return false;
+        }
+        var cheek = {
+            r: (cheekLs.r + cheekRs.r) / 2,
+            g: (cheekLs.g + cheekRs.g) / 2,
+            b: (cheekLs.b + cheekRs.b) / 2
+        };
+        if (chromaDistance(noseStats, cheek) > NOSE_CHROMA_MAX) {
+            return true;
+        }
+        // Flat cover (paper, cloth) does not match the cheek brightness.
+        return noseStats.range < 18 && Math.abs(patchLuma(noseStats) - patchLuma(cheek)) > 35;
+    }
+
+    /**
      * One eye much flatter than the other, or the nose a different colour from the cheeks.
      *
      * @param {CanvasRenderingContext2D} ctx
@@ -878,46 +921,17 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             return null;
         }
         var leftBox = eyeSampleBox(lm, 33, 133, width, height);
-        var rightBox = eyeSampleBox(lm, 263, 362, width, height);
-        var leftStats = leftBox ? patchStats(ctx, width, height, leftBox) : null;
-        var rightStats = rightBox ? patchStats(ctx, width, height, rightBox) : null;
+        var leftStats = boxStats(ctx, width, height, leftBox);
+        var rightStats = boxStats(ctx, width, height, eyeSampleBox(lm, 263, 362, width, height));
         if (!leftStats || !rightStats) {
-            if (!leftStats && !rightStats) {
-                return null;
-            }
-            return 'partial';
+            return (!leftStats && !rightStats) ? null : 'partial';
         }
         var lo = Math.min(leftStats.range, rightStats.range);
         var hi = Math.max(leftStats.range, rightStats.range);
         if (hi >= EYE_RANGE_HI_MIN && lo < (hi * EYE_RANGE_RATIO_MIN)) {
             return 'partial';
         }
-        var noseBox = featureBox(lm[1], leftBox.px * 0.45, width, height);
-        var noseStats = noseBox ? patchStats(ctx, width, height, noseBox) : null;
-        if (!noseStats) {
-            return 'partial';
-        }
-        var cheekL = featureBox(lm[50], leftBox.px * 0.5, width, height);
-        var cheekR = featureBox(lm[280], leftBox.px * 0.5, width, height);
-        var cheekLs = cheekL ? patchStats(ctx, width, height, cheekL) : null;
-        var cheekRs = cheekR ? patchStats(ctx, width, height, cheekR) : null;
-        if (cheekLs && cheekRs) {
-            var cheek = {
-                r: (cheekLs.r + cheekRs.r) / 2,
-                g: (cheekLs.g + cheekRs.g) / 2,
-                b: (cheekLs.b + cheekRs.b) / 2
-            };
-            var noseLuma = patchLuma(noseStats);
-            var cheekLuma = patchLuma(cheek);
-            if (chromaDistance(noseStats, cheek) > NOSE_CHROMA_MAX) {
-                return 'partial';
-            }
-            // Flat cover (paper, cloth) does not match the cheek brightness.
-            if (noseStats.range < 18 && Math.abs(noseLuma - cheekLuma) > 35) {
-                return 'partial';
-            }
-        }
-        return null;
+        return noseLooksCovered(ctx, lm, width, height, leftBox.px) ? 'partial' : null;
     }
 
     /**
@@ -1021,68 +1035,53 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
-     * @param {number} now
+     * Microphone row: a live audio track that has heard the student once.
+     *
+     * @param {MediaStream|null} liveStream
+     * @return {void}
      */
-    function processFrame(now) {
-        if (stopped || !videoEl || videoEl.readyState < 2) {
+    function updateMicCheck(liveStream) {
+        if (streamHasLiveAudio(liveStream) && !analyser) {
+            setupMicAnalyser(liveStream);
+        }
+        var micRms = readMicRms();
+        updateMicMeter(micRms);
+        var hasMicTrack = streamHasLiveAudio(liveStream);
+        if (!hasMicTrack) {
+            setCheckState('mic', false, M.util.get_string('setupcheckmicmissing', 'quizaccess_quizproctoring'));
+            ensureMicrophone(liveStream);
             return;
         }
-        var surface = ensureWorkCanvas(videoEl);
-        if (!surface) {
-            return;
+        if (micRms >= MIC_RMS_MIN) {
+            micLatched = true;
         }
+        setCheckState(
+            'mic',
+            micLatched,
+            micLatched ?
+                M.util.get_string('setupcheckmicok', 'quizaccess_quizproctoring') :
+                M.util.get_string('setupcheckmicspeak', 'quizaccess_quizproctoring')
+        );
+    }
 
-        var liveStream = activeStream();
-        if (requireMic) {
-            if (streamHasLiveAudio(liveStream) && !analyser) {
-                setupMicAnalyser(liveStream);
-            }
-            var micRms = readMicRms();
-            updateMicMeter(micRms);
-            var hasMicTrack = streamHasLiveAudio(liveStream);
-            if (hasMicTrack && micRms >= MIC_RMS_MIN) {
-                micLatched = true;
-            }
-            var micOk = hasMicTrack && micLatched;
-            if (!hasMicTrack) {
-                setCheckState('mic', false, M.util.get_string('setupcheckmicmissing', 'quizaccess_quizproctoring'));
-                ensureMicrophone(liveStream);
-            } else {
-                setCheckState(
-                    'mic',
-                    micOk,
-                    micOk ?
-                        M.util.get_string('setupcheckmicok', 'quizaccess_quizproctoring') :
-                        M.util.get_string('setupcheckmicspeak', 'quizaccess_quizproctoring')
-                );
-            }
-        }
-
-        surface.ctx.drawImage(videoEl, 0, 0, surface.canvas.width, surface.canvas.height);
-        var box = null;
-        if (requireFace) {
-            updateFaceCheck(now, surface);
-            box = lastFaceBox;
-        } else {
-            lastFaceCount = 1;
-        }
-        var sx = 0;
-        var sy = 0;
-        var sw = surface.canvas.width;
-        var sh = surface.canvas.height;
+    /**
+     * Lighting row: average brightness of the face (or the whole frame).
+     *
+     * @param {{canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D}} surface
+     * @param {{x:number,y:number,w:number,h:number}|null} box normalized face box
+     * @return {void}
+     */
+    function updateLightingCheck(surface, box) {
+        var width = surface.canvas.width;
+        var height = surface.canvas.height;
+        var rect = {x: 0, y: 0, w: width, h: height};
         if (box) {
-            sx = Math.max(0, Math.floor(box.x * sw));
-            sy = Math.max(0, Math.floor(box.y * sh));
-            sw = Math.max(8, Math.floor(box.w * surface.canvas.width));
-            sh = Math.max(8, Math.floor(box.h * surface.canvas.height));
-            if (sx + sw > surface.canvas.width) {
-                sw = surface.canvas.width - sx;
-            }
-            if (sy + sh > surface.canvas.height) {
-                sh = surface.canvas.height - sy;
-            }
+            rect.x = Math.max(0, Math.floor(box.x * width));
+            rect.y = Math.max(0, Math.floor(box.y * height));
+            rect.w = Math.min(width - rect.x, Math.max(8, Math.floor(box.w * width)));
+            rect.h = Math.min(height - rect.y, Math.max(8, Math.floor(box.h * height)));
         }
-        var sample = surface.ctx.getImageData(sx, sy, Math.max(1, sw), Math.max(1, sh));
+        var sample = surface.ctx.getImageData(rect.x, rect.y, Math.max(1, rect.w), Math.max(1, rect.h));
         var mean = meanLuma(sample);
         var lightOk = mean >= LIGHT_MIN && mean <= LIGHT_MAX;
         setCheckState(
@@ -1092,8 +1091,14 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 M.util.get_string('setupchecklightok', 'quizaccess_quizproctoring') :
                 M.util.get_string('setupchecklightbad', 'quizaccess_quizproctoring')
         );
+    }
 
-        // Camera access: live video track with real frames.
+    /**
+     * Camera row: a live video track that is delivering frames.
+     *
+     * @return {void}
+     */
+    function updateCameraCheck() {
         var cameraOk = !!(videoEl && videoEl.videoWidth > 0 && videoEl.videoHeight > 0);
         if (stream && stream.getVideoTracks) {
             cameraOk = cameraOk && stream.getVideoTracks().some(function(t) {
@@ -1107,7 +1112,32 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 M.util.get_string('setupcheckcameraok', 'quizaccess_quizproctoring') :
                 M.util.get_string('setupcheckcameradetail', 'quizaccess_quizproctoring')
         );
+    }
 
+    /**
+     * @param {number} now
+     */
+    function processFrame(now) {
+        if (stopped || !videoEl || videoEl.readyState < 2) {
+            return;
+        }
+        var surface = ensureWorkCanvas(videoEl);
+        if (!surface) {
+            return;
+        }
+        if (requireMic) {
+            updateMicCheck(activeStream());
+        }
+        surface.ctx.drawImage(videoEl, 0, 0, surface.canvas.width, surface.canvas.height);
+        var box = null;
+        if (requireFace) {
+            updateFaceCheck(now, surface);
+            box = lastFaceBox;
+        } else {
+            lastFaceCount = 1;
+        }
+        updateLightingCheck(surface, box);
+        updateCameraCheck();
         // The student takes the picture. Nothing is captured from this loop.
         syncTakePictureButton();
     }
@@ -1254,23 +1284,11 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         },
 
         /**
-         * Allow another click if the previous store failed.
-         */
-        resetCaptureGate: function() {
-            clearCaptureResult();
-        },
-
-        /**
+         * Allow another click after a failed store or a retake.
+         *
          * @return {void}
          */
         clearCaptureResult: clearCaptureResult,
-
-        /**
-         * @return {number} faces seen on the last processed frame
-         */
-        getLastFaceCount: function() {
-            return lastFaceCount;
-        },
 
         /**
          * Stop the check loop.

@@ -351,7 +351,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 $uploadsessionid,
                 $uploadtoken,
                 $directframes,
-                quizaccess_quizproctoring_session_mode($proctoringdata),
             ]
         );
         $PAGE->requires->strings_for_js(

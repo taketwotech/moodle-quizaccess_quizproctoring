@@ -768,15 +768,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
-     * Generic camera/mic warning for identity preflight (do not guess which device).
-     *
-     * @return {string}
-     */
-    function getPreflightMediaDisabledMessage() {
-        return M.util.get_string('nocameradetectedm', 'quizaccess_quizproctoring', '');
-    }
-
-    /**
      * Show "Camera is required" over the identity video preview (no popup).
      *
      * @return {void}
@@ -787,7 +778,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             overlay.style.display = 'flex';
         }
         $('#qp-setup-checks').addClass('qp-setup-checks-visible').show();
-        $('#qp-setup-checks-note').show();
     }
 
     /**
@@ -967,17 +957,18 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         });
     }
 
-    Camera.prototype.takepicture = function(options) {
+    /**
+     * Store the identity picture the student just clicked for.
+     *
+     * @return {void}
+     */
+    Camera.prototype.takepicture = function() {
         const cameraInstance = this;
-        const autoCapture = !!(options && options.auto);
         this.video = document.getElementById(this.videoid) || this.video;
         this.canvas = document.getElementById(this.canvasid) || this.canvas;
         const video = this.video;
         const canvas = this.canvas;
         if (!video || !canvas) {
-            if (autoCapture) {
-                SetupChecks.resetCaptureGate();
-            }
             return;
         }
 
@@ -1043,7 +1034,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     // Ignore.
                 }
             }
-            // Hide live video; frozen still fills the full square frame.
+            // Hide live video; frozen still fills the 320×240 frame.
             $('#' + cameraInstance.videoid).hide();
             $('#' + cameraInstance.canvasid).removeClass('hidden').css({
                 display: 'block',
@@ -1063,9 +1054,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 if (response && response.errorcode) {
                     $('#userimageset').val(0);
                     showPluginErrorPopup(response);
-                    if (autoCapture) {
-                        SetupChecks.resetCaptureGate();
-                    }
                     revertPreflightCapture(cameraInstance);
                 } else if (response && (response.status === true || response.status === 'true')) {
                     showAcceptedStill();
@@ -1084,9 +1072,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     const unavailablemsg = (response && response.message) ? response.message :
                         M.util.get_string('verificationunavailable', 'quizaccess_quizproctoring');
                     $(document).trigger('popup', unavailablemsg);
-                    if (autoCapture) {
-                        SetupChecks.resetCaptureGate();
-                    }
                     revertPreflightCapture(cameraInstance);
                 } else {
                     showAcceptedStill();
@@ -1095,9 +1080,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             }).catch(function() {
                 $('#' + cameraInstance.takepictureid).prop('disabled', false);
                 if (requestData.mainimage) {
-                    if (autoCapture) {
-                        SetupChecks.resetCaptureGate();
-                    }
                     $(document).trigger('popup',
                         M.util.get_string('verificationunavailable', 'quizaccess_quizproctoring'));
                     revertPreflightCapture(cameraInstance);
@@ -1236,7 +1218,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var uploadDraining = false;
     var uploadRetryTimer = null;
     var uploadSent = 0;
-    var uploadDropped = 0;
 
     /**
      * Frames held while the network is away.
@@ -1282,7 +1263,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return dataurl;
         }
         try {
-            var img = document.createElement('img');
             // Synchronous path via canvas when the source is already a data URL
             // we just drew — rebuild from an Image only if needed.
             var canvas = document.createElement('canvas');
@@ -1503,7 +1483,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         if (uploadQueue.length >= UPLOAD_MAX_QUEUE) {
             uploadQueue.shift();
-            uploadDropped++;
         }
         uploadSeq++;
         uploadQueue.push({
@@ -1623,22 +1602,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 drainUploadQueue();
             }, gap);
         });
-    }
-
-    /**
-     * What the attempt uploaded, for the seal at submit.
-     *
-     * Sent with end-session so the report can say "57 of 60 frames" rather
-     * than scoring an attempt on whatever happened to arrive.
-     *
-     * @return {Object} sent, queued and dropped counts
-     */
-    function frameUploadStats() {
-        return {
-            sent: uploadSent,
-            queued: uploadQueue.length,
-            dropped: uploadDropped
-        };
     }
 
     /**
@@ -1927,9 +1890,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var localMediaStream = null;
     var USE_AUDIO = true;
     var ASK_AUDIO = true;
-    // monitor | verify_later | verify_live — face gate uses MediaPipe only for
-    // monitor / verify_later; verify_live relies on the validate API response.
-    var sessionMode = 'monitor';
     var mobileAudioPermissionSettled = true;
     var mobileAudioAcquireInFlight = false;
     var userAudioHookStarted = false;
@@ -8315,7 +8275,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         $('#takepicture').hide();
         $('#retake').hide();
         $('#qp-setup-checks').removeClass('qp-setup-checks-visible').hide();
-        $('#qp-setup-checks-note').hide();
         $('#userimageset').val(0);
         $('#id_submitbutton').prop('disabled', true).removeClass('qp-setup-ready');
         enableQuizStartButton();
@@ -8923,20 +8882,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         warnings = 0, userid = null, usergroup = '', detectionval = null, warningEmailThreshold = 0,
         storeallimages = 0, enablescreenshare = 0, screenshareonly = 0,
         warnontabswitch = 1, warnonfacetrack = 1, screenokinterval = 0,
-        uploadbase = '', uploadsessionid = '', uploadtoken = '', directframes = 0,
-        proctoringmode = '') {
+        uploadbase = '', uploadsessionid = '', uploadtoken = '', directframes = 0) {
         screenShareOnly = Boolean(Number(screenshareonly));
         directFrameUpload = Boolean(Number(directframes));
-        if (proctoringmode === 'monitor' || proctoringmode === 'verify_later' ||
-                proctoringmode === 'verify_live') {
-            sessionMode = proctoringmode;
-        } else if (directFrameUpload) {
-            sessionMode = 'verify_later';
-        } else if (Number(onlinestudent) || Number(warnonfacetrack)) {
-            sessionMode = 'verify_live';
-        } else {
-            sessionMode = 'monitor';
-        }
         uploadCmid = cmid || 0;
         uploadAttemptId = attemptid || 0;
         // Empty unless Monitor or Verify later was issued a ticket. Verify

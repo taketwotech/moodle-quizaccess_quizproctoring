@@ -1351,7 +1351,7 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
 /* stylelint-enable declaration-no-important */
 
 /* stylelint-disable declaration-no-important */
-/* Captured still must fill the square preflight frame (not the old 240×180). */
+/* Captured still must fill the 320×240 preflight frame. */
 #page-mod-quiz-view .qp-preflight-video-frame #canvas:not(.hidden),
 #page-mod-quiz-view .qp-preflight-setup #canvas:not(.hidden),
 .mod_quiz_preflight_popup .qp-preflight-video-frame #canvas:not(.hidden) {
@@ -2054,7 +2054,7 @@ body.proctorlink-screenshare-fallback::before {
     box-shadow: 0 0 0 3px rgba(40, 167, 69, 0.35);
 }
 
-/* Hidden until a single-face identity photo has been auto-captured. */
+/* Hidden until the student's identity photo has been stored. */
 #id_submitbutton.qp-setup-start-hidden {
     /* stylelint-disable-next-line declaration-no-important */
     display: none !important;
