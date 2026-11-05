@@ -13,18 +13,17 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     const FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288,
         397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132,
         93, 234, 127, 162, 21, 54, 103, 67, 109];
-    // Nose, both eyes (corners and lids), forehead, chin, cheeks, mouth corners.
-    const FACE_FEATURES = [1, 10, 33, 61, 133, 145, 152, 158, 159, 234, 263, 291, 362, 374, 385, 386, 454];
+    // Both eyes (corners and lids), forehead, chin, cheeks, mouth corners.
+    const FACE_FEATURES = [10, 33, 61, 133, 145, 152, 158, 159, 234, 263, 291, 362, 374, 385, 386, 454];
     const HAND_NEAR_FACE = [3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20];
     const EYE_EAR_MIN = 0.17;
     const EYE_EAR_RATIO_MIN = 0.62;
+    // A blink is ~100–400ms. Closed lids only fail Face Detection after this hold.
+    const EYE_CLOSED_HOLD_MS = 2000;
     const EYE_WIDTH_RATIO_MIN = 0.70;
-    const NOSE_YAW_MIN = 0.33;
-    const NOSE_YAW_MAX = 0.67;
     const EYE_FACE_RATIO_MIN = 0.28;
     const EYE_RANGE_HI_MIN = 40;
     const EYE_RANGE_RATIO_MIN = 0.40;
-    const NOSE_CHROMA_MAX = 0.55;
     const VIS_MIN = 0.5;
     const FACE_GOOD_FRAMES = 2;
     const LIGHT_MIN = 55;
@@ -50,9 +49,10 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let lastFaceCount = 0;
     let lastFaceBox = null;
     let faceGoodStreak = 0;
+    let eyesClosedSince = null;
     // Mic is mandatory only when live proctoring or audio recording is on.
     let requireMic = false;
-    // Face check: both eyes, the nose, and the full face must be in the preview.
+    // Face check: both eyes and the full face must be in the preview.
     let requireFace = true;
 
     const CHECK_IDS = ['camera', 'mic', 'face', 'lighting'];
@@ -479,24 +479,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
-     * Where p sits on the line through a and b. 0 is a, 1 is b.
-     *
-     * @param {{x:number,y:number}} p
-     * @param {{x:number,y:number}} a
-     * @param {{x:number,y:number}} b
-     * @return {number}
-     */
-    function projectT(p, a, b) {
-        var dx = b.x - a.x;
-        var dy = b.y - a.y;
-        var len2 = (dx * dx) + (dy * dy);
-        if (len2 < 1e-8) {
-            return 0.5;
-        }
-        return (((p.x - a.x) * dx) + ((p.y - a.y) * dy)) / len2;
-    }
-
-    /**
      * @param {Array} landmarks
      * @param {number[]} indexes
      * @param {number} margin
@@ -576,10 +558,10 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * MediaPipe often leaves visibility at 0. Use it only when the model filled it in.
      *
      * @param {Array} lm
-     * @return {boolean} true when an eye or the nose is marked occluded
+     * @return {boolean} true when an eye is marked occluded
      */
     function visibilityBlocks(lm) {
-        var watched = [1, 33, 133, 145, 159, 263, 362, 374, 386];
+        var watched = [33, 133, 145, 159, 263, 362, 374, 386];
         var max = 0;
         var i;
         for (i = 0; i < watched.length; i++) {
@@ -593,28 +575,40 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         }
         var left = meanVisibility(lm, [33, 133, 145, 153, 158, 159]);
         var right = meanVisibility(lm, [263, 362, 374, 380, 385, 386]);
-        var nose = lm[1] && typeof lm[1].visibility === 'number' ? lm[1].visibility : 0;
-        return left < VIS_MIN || right < VIS_MIN || nose < VIS_MIN;
+        return left < VIS_MIN || right < VIS_MIN;
     }
 
     /**
-     * Closed eye, turned face, or nose/eye cropped out of the picture.
+     * Lids shut on one or both eyes (a blink, a wink, or eyes held closed).
      *
      * @param {Array} lm raw video landmarks
      * @param {number} vw
      * @param {number} vh
      * @return {boolean}
      */
-    function eyesOrNoseHidden(lm, vw, vh) {
+    function eyesLookClosed(lm, vw, vh) {
+        if (!lm || !lm[33] || !lm[263]) {
+            return false;
+        }
         var leftEar = eyeAspect(lm, vw, vh, 33, 133, 159, 145, 158, 153);
         var rightEar = eyeAspect(lm, vw, vh, 263, 362, 386, 374, 385, 380);
         if (leftEar < EYE_EAR_MIN || rightEar < EYE_EAR_MIN) {
             return true;
         }
         var earHi = Math.max(leftEar, rightEar);
-        if (Math.min(leftEar, rightEar) < (earHi * EYE_EAR_RATIO_MIN)) {
-            return true;
-        }
+        return Math.min(leftEar, rightEar) < (earHi * EYE_EAR_RATIO_MIN);
+    }
+
+    /**
+     * Face turned so one eye shrinks, or an eye cropped out of the picture.
+     * Closed lids are handled separately so a blink is not treated as hidden.
+     *
+     * @param {Array} lm raw video landmarks
+     * @param {number} vw
+     * @param {number} vh
+     * @return {boolean}
+     */
+    function eyesHidden(lm, vw, vh) {
         var leftW = pointDistPx(lm[33], lm[133], vw, vh);
         var rightW = pointDistPx(lm[263], lm[362], vw, vh);
         var widthHi = Math.max(leftW, rightW);
@@ -623,14 +617,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         }
         var leftC = midpoint(lm[33], lm[133]);
         var rightC = midpoint(lm[263], lm[362]);
-        var nose = lm[1];
-        if (!nose) {
-            return true;
-        }
-        var along = projectT(nose, leftC, rightC);
-        if (along < NOSE_YAW_MIN || along > NOSE_YAW_MAX) {
-            return true;
-        }
         var eyeDist = pointDist(leftC, rightC);
         var faceW = pointDist(lm[234], lm[454]);
         if (!(faceW > 0.02) || (eyeDist / faceW) < EYE_FACE_RATIO_MIN) {
@@ -638,30 +624,22 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         }
         var leftZ = ((lm[33].z || 0) + (lm[133].z || 0)) / 2;
         var rightZ = ((lm[263].z || 0) + (lm[362].z || 0)) / 2;
-        if (eyeDist > 0.01 && Math.abs(leftZ - rightZ) > (eyeDist * 0.75)) {
-            return true;
-        }
-        var eyeZ = (leftZ + rightZ) / 2;
-        if ((nose.z || 0) > (eyeZ + (eyeDist * 0.35))) {
-            return true;
-        }
-        return false;
+        return eyeDist > 0.01 && Math.abs(leftZ - rightZ) > (eyeDist * 0.75);
     }
 
     /**
-     * Fingertip or finger joint on an eye or the nose.
+     * Fingertip or finger joint on an eye.
      *
      * @param {Array} hands crop-space hand landmarks
      * @param {Array} landmarks crop-space face landmarks
      * @return {boolean}
      */
-    function handsHideEyesOrNose(hands, landmarks) {
-        if (!landmarks || !landmarks[33] || !landmarks[133] || !landmarks[263] || !landmarks[362] || !landmarks[1]) {
+    function handsHideEyes(hands, landmarks) {
+        if (!landmarks || !landmarks[33] || !landmarks[133] || !landmarks[263] || !landmarks[362]) {
             return true;
         }
         var left = midpoint(landmarks[33], landmarks[133]);
         var right = midpoint(landmarks[263], landmarks[362]);
-        var nose = landmarks[1];
         var eyeDist = pointDist(left, right);
         if (!(eyeDist > 0.01)) {
             return true;
@@ -670,7 +648,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             return false;
         }
         var eyeR2 = Math.pow(eyeDist * 0.42, 2);
-        var noseR2 = Math.pow(eyeDist * 0.34, 2);
         for (var h = 0; h < hands.length; h++) {
             var lm = hands[h];
             if (!lm) {
@@ -685,11 +662,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 var dly = p.y - left.y;
                 var drx = p.x - right.x;
                 var dry = p.y - right.y;
-                var dnx = p.x - nose.x;
-                var dny = p.y - nose.y;
-                if (((dlx * dlx) + (dly * dly)) <= eyeR2 ||
-                        ((drx * drx) + (dry * dry)) <= eyeR2 ||
-                        ((dnx * dnx) + (dny * dny)) <= noseR2) {
+                if (((dlx * dlx) + (dly * dly)) <= eyeR2 || ((drx * drx) + (dry * dry)) <= eyeR2) {
                     return true;
                 }
             }
@@ -698,7 +671,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
-     * Reject a face that is cropped, turned, or missing an eye or the nose.
+     * Reject a face that is cropped, turned, or missing an eye.
      * null means this frame may be accepted.
      *
      * @param {Array} landmarks raw MediaPipe face landmarks
@@ -719,17 +692,24 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         if (!pointsInFrame(mapped, FACE_OVAL, -0.008) || !pointsInFrame(mapped, FACE_FEATURES, 0.015)) {
             return 'partial';
         }
+        var closed = eyesLookClosed(landmarks, vw, vh);
         if (mapped.length > 473) {
-            if (!pointsInFrame(mapped, [468, 473], 0.02) ||
-                    !irisInEye(mapped, 468, 33, 133) ||
-                    !irisInEye(mapped, 473, 263, 362)) {
+            if (!pointsInFrame(mapped, [468, 473], 0.02)) {
+                return 'partial';
+            }
+            // Closed lids hide the iris. Skip that test for a blink.
+            if (!closed &&
+                    (!irisInEye(mapped, 468, 33, 133) || !irisInEye(mapped, 473, 263, 362))) {
                 return 'partial';
             }
         }
-        if (eyesOrNoseHidden(landmarks, vw, vh) || visibilityBlocks(landmarks)) {
+        if (eyesHidden(landmarks, vw, vh)) {
             return 'partial';
         }
-        if (handsHideEyesOrNose(mapHands(hands, crop), mapped)) {
+        if (!closed && visibilityBlocks(landmarks)) {
+            return 'partial';
+        }
+        if (handsHideEyes(mapHands(hands, crop), mapped)) {
             return 'hands';
         }
         return null;
@@ -822,49 +802,6 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
-     * @param {{x:number,y:number}} p
-     * @param {number} sizePx
-     * @param {number} width
-     * @param {number} height
-     * @return {{x:number,y:number,w:number,h:number}|null}
-     */
-    function featureBox(p, sizePx, width, height) {
-        if (!p || !(sizePx >= 4)) {
-            return null;
-        }
-        return {
-            x: (p.x * width) - (sizePx / 2),
-            y: (p.y * height) - (sizePx / 2),
-            w: sizePx,
-            h: sizePx
-        };
-    }
-
-    /**
-     * Colour difference with brightness removed, so a shiny nose still matches the cheeks.
-     *
-     * @param {{r:number,g:number,b:number}} a
-     * @param {{r:number,g:number,b:number}} b
-     * @return {number}
-     */
-    function chromaDistance(a, b) {
-        var la = ((0.299 * a.r) + (0.587 * a.g) + (0.114 * a.b)) || 1;
-        var lb = ((0.299 * b.r) + (0.587 * b.g) + (0.114 * b.b)) || 1;
-        var dr = (a.r / la) - (b.r / lb);
-        var dg = (a.g / la) - (b.g / lb);
-        var db = (a.b / la) - (b.b / lb);
-        return Math.sqrt((dr * dr) + (dg * dg) + (db * db));
-    }
-
-    /**
-     * @param {{r:number,g:number,b:number}} c
-     * @return {number}
-     */
-    function patchLuma(c) {
-        return (0.299 * c.r) + (0.587 * c.g) + (0.114 * c.b);
-    }
-
-    /**
      * @param {CanvasRenderingContext2D} ctx
      * @param {number} width
      * @param {number} height
@@ -876,39 +813,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
-     * The nose patch does not look like skin next to it (hand, paper, mask).
-     *
-     * @param {CanvasRenderingContext2D} ctx
-     * @param {Array} lm raw landmarks
-     * @param {number} width
-     * @param {number} height
-     * @param {number} eyePx eye width in pixels, used to size the patches
-     * @return {boolean}
-     */
-    function noseLooksCovered(ctx, lm, width, height, eyePx) {
-        var noseStats = boxStats(ctx, width, height, featureBox(lm[1], eyePx * 0.45, width, height));
-        if (!noseStats) {
-            return true;
-        }
-        var cheekLs = boxStats(ctx, width, height, featureBox(lm[50], eyePx * 0.5, width, height));
-        var cheekRs = boxStats(ctx, width, height, featureBox(lm[280], eyePx * 0.5, width, height));
-        if (!cheekLs || !cheekRs) {
-            return false;
-        }
-        var cheek = {
-            r: (cheekLs.r + cheekRs.r) / 2,
-            g: (cheekLs.g + cheekRs.g) / 2,
-            b: (cheekLs.b + cheekRs.b) / 2
-        };
-        if (chromaDistance(noseStats, cheek) > NOSE_CHROMA_MAX) {
-            return true;
-        }
-        // Flat cover (paper, cloth) does not match the cheek brightness.
-        return noseStats.range < 18 && Math.abs(patchLuma(noseStats) - patchLuma(cheek)) > 35;
-    }
-
-    /**
-     * One eye much flatter than the other, or the nose a different colour from the cheeks.
+     * One eye much flatter than the other: something is sitting over it.
      *
      * @param {CanvasRenderingContext2D} ctx
      * @param {Array} lm raw landmarks
@@ -916,12 +821,11 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * @param {number} height
      * @return {string|null}
      */
-    function eyeNoseOcclusion(ctx, lm, width, height) {
-        if (!ctx || !lm || lm.length < 468 || !width || !height || !lm[33] || !lm[1]) {
+    function eyeOcclusion(ctx, lm, width, height) {
+        if (!ctx || !lm || lm.length < 468 || !width || !height || !lm[33] || !lm[263]) {
             return null;
         }
-        var leftBox = eyeSampleBox(lm, 33, 133, width, height);
-        var leftStats = boxStats(ctx, width, height, leftBox);
+        var leftStats = boxStats(ctx, width, height, eyeSampleBox(lm, 33, 133, width, height));
         var rightStats = boxStats(ctx, width, height, eyeSampleBox(lm, 263, 362, width, height));
         if (!leftStats || !rightStats) {
             return (!leftStats && !rightStats) ? null : 'partial';
@@ -931,7 +835,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         if (hi >= EYE_RANGE_HI_MIN && lo < (hi * EYE_RANGE_RATIO_MIN)) {
             return 'partial';
         }
-        return noseLooksCovered(ctx, lm, width, height, leftBox.px) ? 'partial' : null;
+        return null;
     }
 
     /**
@@ -958,6 +862,57 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
+     * Immediate face issues for this frame. Closed lids are reported separately.
+     *
+     * @param {number} now
+     * @param {{canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D}|null} surface
+     * @return {{issue: string|null, closed: boolean}}
+     */
+    function inspectFaceFrame(now, surface) {
+        var result = EyeTracking.detectForVideo(videoEl, now);
+        var faceCount = result && result.faceLandmarks ? result.faceLandmarks.length : 0;
+        lastFaceCount = faceCount;
+        var landmarks = faceCount > 0 ? result.faceLandmarks[0] : null;
+        lastFaceBox = faceBoxFromLandmarks(landmarks);
+        if (faceCount > 1) {
+            return {issue: 'multi', closed: false};
+        }
+        if (faceCount !== 1 || !lastFaceBox || lastFaceBox.h < FACE_MIN_HEIGHT) {
+            return {issue: 'missing', closed: false};
+        }
+        var closed = eyesLookClosed(landmarks, videoEl.videoWidth, videoEl.videoHeight);
+        var handResult = EyeTracking.detectHandsForVideo(videoEl, now);
+        var hands = handResult && handResult.landmarks ? handResult.landmarks : null;
+        var issue = faceVisibilityIssue(landmarks, hands, videoEl.videoWidth, videoEl.videoHeight);
+        if (!issue && handsCoverFace(hands, lastFaceBox)) {
+            issue = 'hands';
+        }
+        // Closed lids look like occlusion. Skip that test during a blink.
+        if (!issue && !closed && surface) {
+            issue = eyeOcclusion(surface.ctx, landmarks, surface.canvas.width, surface.canvas.height);
+        }
+        return {issue: issue, closed: closed};
+    }
+
+    /**
+     * A blink is ignored. Eyes held shut longer than EYE_CLOSED_HOLD_MS fail.
+     *
+     * @param {number} now
+     * @param {boolean} closed
+     * @return {boolean} true when closed lids have been held too long
+     */
+    function closedEyesHeldTooLong(now, closed) {
+        if (!closed) {
+            eyesClosedSince = null;
+            return false;
+        }
+        if (eyesClosedSince === null) {
+            eyesClosedSince = now;
+        }
+        return (now - eyesClosedSince) >= EYE_CLOSED_HOLD_MS;
+    }
+
+    /**
      * @param {number} now
      * @param {{canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D}|null} surface
      * @return {boolean}
@@ -971,42 +926,27 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         if (landmarkerFailed) {
             lastFaceCount = 0;
             faceGoodStreak = 0;
+            eyesClosedSince = null;
             setCheckState('face', false, faceDetailString('modelfail'));
             return false;
         }
         if (!landmarkerReady) {
             lastFaceCount = 0;
             faceGoodStreak = 0;
+            eyesClosedSince = null;
             setCheckState('face', false, faceDetailString('loading'));
             return false;
         }
-        var result = EyeTracking.detectForVideo(videoEl, now);
-        var faceCount = result && result.faceLandmarks ? result.faceLandmarks.length : 0;
-        lastFaceCount = faceCount;
-        var landmarks = faceCount > 0 ? result.faceLandmarks[0] : null;
-        lastFaceBox = faceBoxFromLandmarks(landmarks);
-        var issue;
-        if (faceCount > 1) {
-            issue = 'multi';
-        } else if (faceCount !== 1 || !lastFaceBox || lastFaceBox.h < FACE_MIN_HEIGHT) {
-            issue = 'missing';
-        } else {
-            var handResult = EyeTracking.detectHandsForVideo(videoEl, now);
-            var hands = handResult && handResult.landmarks ? handResult.landmarks : null;
-            issue = faceVisibilityIssue(landmarks, hands, videoEl.videoWidth, videoEl.videoHeight);
-            if (!issue && handsCoverFace(hands, lastFaceBox)) {
-                issue = 'hands';
-            }
-            if (!issue && surface) {
-                var occlusion = eyeNoseOcclusion(surface.ctx, landmarks, surface.canvas.width, surface.canvas.height);
-                if (occlusion) {
-                    issue = occlusion;
-                }
-            }
-        }
-        if (issue) {
+        var seen = inspectFaceFrame(now, surface);
+        if (seen.issue) {
+            eyesClosedSince = null;
             faceGoodStreak = 0;
-            setCheckState('face', false, faceDetailString(issue));
+            setCheckState('face', false, faceDetailString(seen.issue));
+            return false;
+        }
+        if (closedEyesHeldTooLong(now, seen.closed)) {
+            faceGoodStreak = 0;
+            setCheckState('face', false, faceDetailString('partial'));
             return false;
         }
         faceGoodStreak++;
@@ -1210,6 +1150,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             lastFaceCount = requireFace ? 0 : 1;
             lastFaceBox = null;
             faceGoodStreak = 0;
+            eyesClosedSince = null;
             lastProcessAt = 0;
             prepareUi();
             if (requireMic) {
@@ -1274,6 +1215,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                     updateFaceCheck(performance.now(), surface);
                 } catch (e) {
                     faceGoodStreak = 0;
+                    eyesClosedSince = null;
                     setCheckState('face', false, faceDetailString('partial'));
                     syncTakePictureButton();
                     return false;
@@ -1308,6 +1250,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             micAcquirePromise = null;
             lastFaceBox = null;
             faceGoodStreak = 0;
+            eyesClosedSince = null;
             requireMic = false;
             requireFace = true;
         },

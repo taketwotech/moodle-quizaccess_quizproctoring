@@ -30,6 +30,9 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
     const EYE_TRACKING_WARNING_GAP_MS = 3000;
     const HEAD_TILT_HOLD_MS = 2000;
     const HEAD_TILT_THRESHOLD = 0.30;
+    const EYE_CLOSED_HOLD_MS = 2000;
+    const EYE_EAR_MIN = 0.17;
+    const EYE_EAR_RATIO_MIN = 0.62;
     const EYE_TRACKING_CALIBRATION_SAMPLES = 15;
     const EYE_TRACKING_PROCESS_INTERVAL_MS = 100;
     const EYE_FOCUS_WARN_WINDOW_MS = 30000;
@@ -52,6 +55,7 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
     let calibrationSamples = [];
     let tiltDirection = null;
     let tiltStartedAt = null;
+    let eyesClosedStartedAt = null;
     let focusWarningTimestamps = [];
     let autoDisableRequested = false;
     let teacherPollId = null;
@@ -201,6 +205,84 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
         calibrationSamples = [];
         tiltDirection = null;
         tiltStartedAt = null;
+        eyesClosedStartedAt = null;
+    }
+
+    /**
+     * @param {{x: number, y: number}|null} a
+     * @param {{x: number, y: number}|null} b
+     * @return {number}
+     */
+    function pointDistNorm(a, b) {
+        if (!a || !b) {
+            return 0;
+        }
+        return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    /**
+     * Eye aspect ratio from lid landmarks. Lower means the lids are closer.
+     *
+     * @param {Array} lm face landmarks
+     * @param {number} outer
+     * @param {number} inner
+     * @param {number} up1
+     * @param {number} low1
+     * @param {number} up2
+     * @param {number} low2
+     * @return {number}
+     */
+    function eyeAspectRatio(lm, outer, inner, up1, low1, up2, low2) {
+        var width = pointDistNorm(lm[outer], lm[inner]);
+        if (width < 0.001) {
+            return 0;
+        }
+        var open = pointDistNorm(lm[up1], lm[low1]) + pointDistNorm(lm[up2], lm[low2]);
+        return open / (2 * width);
+    }
+
+    /**
+     * True when one or both eyelids look shut on this frame (includes a blink).
+     *
+     * @param {Array} landmarks face landmarks
+     * @return {boolean}
+     */
+    function eyesLookClosed(landmarks) {
+        if (!landmarks || landmarks.length < 387) {
+            return false;
+        }
+        var leftEar = eyeAspectRatio(landmarks, 33, 133, 159, 145, 158, 153);
+        var rightEar = eyeAspectRatio(landmarks, 263, 362, 386, 374, 385, 380);
+        if (leftEar < EYE_EAR_MIN || rightEar < EYE_EAR_MIN) {
+            return true;
+        }
+        var earHi = Math.max(leftEar, rightEar);
+        return Math.min(leftEar, rightEar) < (earHi * EYE_EAR_RATIO_MIN);
+    }
+
+    /**
+     * Capture a frame and raise the eyes-not-focused alert, honouring the gap.
+     *
+     * @param {number} now current timestamp (ms)
+     * @param {Object} ctx runtime context
+     * @return {boolean} true when an alert was sent
+     */
+    function fireEyesNotOpenAlert(now, ctx) {
+        if ((now - lastAlertAt) < EYE_TRACKING_WARNING_GAP_MS) {
+            return false;
+        }
+        if (typeof config.captureFrame !== 'function' || typeof config.onTiltAlert !== 'function') {
+            return false;
+        }
+        const imageData = config.captureFrame(ctx.videoEl, ctx.canvasEl);
+        if (!imageData) {
+            return false;
+        }
+        lastAlertAt = now;
+        tiltDirection = null;
+        tiltStartedAt = null;
+        config.onTiltAlert(ctx.cmid, ctx.attemptid, ctx.mainimage, imageData);
+        return true;
     }
 
     /**
@@ -263,22 +345,7 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
         if (!tiltStartedAt || (now - tiltStartedAt) < HEAD_TILT_HOLD_MS) {
             return;
         }
-        if ((now - lastAlertAt) < EYE_TRACKING_WARNING_GAP_MS) {
-            return;
-        }
-        if (typeof config.captureFrame !== 'function' || typeof config.onTiltAlert !== 'function') {
-            return;
-        }
-
-        const imageData = config.captureFrame(ctx.videoEl, ctx.canvasEl);
-        if (!imageData) {
-            return;
-        }
-
-        lastAlertAt = now;
-        tiltDirection = null;
-        tiltStartedAt = null;
-        config.onTiltAlert(ctx.cmid, ctx.attemptid, ctx.mainimage, imageData);
+        fireEyesNotOpenAlert(now, ctx);
     }
 
     /**
@@ -302,15 +369,28 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
             if (!landmarks) {
                 tiltDirection = null;
                 tiltStartedAt = null;
+                eyesClosedStartedAt = null;
                 return;
             }
+
+            const now = Date.now();
+            if (eyesLookClosed(landmarks)) {
+                tiltDirection = null;
+                tiltStartedAt = null;
+                if (!eyesClosedStartedAt) {
+                    eyesClosedStartedAt = now;
+                }
+                if ((now - eyesClosedStartedAt) >= EYE_CLOSED_HOLD_MS) {
+                    fireEyesNotOpenAlert(now, ctx);
+                }
+                return;
+            }
+            eyesClosedStartedAt = null;
 
             const offset = estimateHeadYawOffset(landmarks);
             if (offset === null) {
                 return;
             }
-
-            const now = Date.now();
             if (baselineOffset === null) {
                 calibrationSamples.push(offset);
                 if (calibrationSamples.length < EYE_TRACKING_CALIBRATION_SAMPLES) {
