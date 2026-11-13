@@ -2170,7 +2170,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var attemptProctorOwnerId = null;
     var attemptProctorQuizId = null;
     var attemptProctorAttemptId = null;
+    var attemptProctorClaimedAt = 0;
     var attemptProctorHeartbeatTimer = null;
+    var attemptProctorReclaimTimer = null;
     var attemptProctorLost = false;
 
     /**
@@ -2303,6 +2305,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         attemptProctorLost = true;
         attemptProctorOwnerId = null;
+        if (attemptProctorReclaimTimer) {
+            window.clearInterval(attemptProctorReclaimTimer);
+            attemptProctorReclaimTimer = null;
+        }
         if (attemptProctorHeartbeatTimer) {
             window.clearInterval(attemptProctorHeartbeatTimer);
             attemptProctorHeartbeatTimer = null;
@@ -2346,6 +2352,34 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * True when another tab's claim should replace this one.
+     *
+     * Newest claim wins. Older reclaim/heartbeat stamps must not lock the
+     * winning tab (that left every open tab showing "opened elsewhere").
+     *
+     * @param {Object|null} owner
+     * @return {boolean}
+     */
+    function shouldYieldAttemptProctorOwnership(owner) {
+        if (!owner || !owner.id || !attemptProctorOwnerId || owner.id === attemptProctorOwnerId) {
+            return false;
+        }
+        if (String(owner.quizid) !== String(attemptProctorQuizId) ||
+                String(owner.attemptid) !== String(attemptProctorAttemptId)) {
+            return false;
+        }
+        var theirAt = Number(owner.claimedAt || 0);
+        if (theirAt > attemptProctorClaimedAt) {
+            return true;
+        }
+        if (theirAt < attemptProctorClaimedAt) {
+            return false;
+        }
+        // Same claim time: stable tie-break so exactly one tab remains active.
+        return String(owner.id) > String(attemptProctorOwnerId);
+    }
+
+    /**
      * Claim exclusive proctoring for this attempt in this browsing context.
      *
      * A second tab that pastes the attempt URL overwrites the claim so it can
@@ -2366,8 +2400,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         attemptProctorQuizId = quizid;
         attemptProctorAttemptId = attemptid;
         attemptProctorOwnerId = 'w' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+        attemptProctorClaimedAt = Date.now();
         var write = function() {
             if (attemptProctorLost || !attemptProctorOwnerId) {
+                return;
+            }
+            var current = readAttemptProctorOwner();
+            // Never stomp a newer claim. Old reclaim loops used to overwrite the
+            // winner, and the winner then locked itself on the storage event.
+            if (shouldYieldAttemptProctorOwnership(current)) {
+                onAttemptProctorOwnershipLost();
                 return;
             }
             try {
@@ -2375,6 +2417,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     id: attemptProctorOwnerId,
                     quizid: attemptProctorQuizId,
                     attemptid: attemptProctorAttemptId,
+                    claimedAt: attemptProctorClaimedAt,
                     ts: Date.now()
                 }));
             } catch (e) {
@@ -2382,13 +2425,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             }
         };
         write();
-        // An old tab's heartbeat can overwrite this claim for a moment. Keep
-        // stamping for a few seconds so the new tab wins the race, then the
-        // old tab sees a different owner id and locks itself.
+        // Keep stamping briefly so a lagging old heartbeat cannot stay owner,
+        // but stop as soon as a newer claim appears.
+        if (attemptProctorReclaimTimer) {
+            window.clearInterval(attemptProctorReclaimTimer);
+        }
         var reclaimUntil = Date.now() + 3000;
-        var reclaimTimer = window.setInterval(function() {
+        attemptProctorReclaimTimer = window.setInterval(function() {
             if (attemptProctorLost || !attemptProctorOwnerId || Date.now() > reclaimUntil) {
-                window.clearInterval(reclaimTimer);
+                window.clearInterval(attemptProctorReclaimTimer);
+                attemptProctorReclaimTimer = null;
                 return;
             }
             write();
@@ -2401,10 +2447,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 return;
             }
             var owner = readAttemptProctorOwner();
-            // Any other claim for this attempt wins. Do not write over it.
-            if (owner && owner.id && owner.id !== attemptProctorOwnerId &&
-                    String(owner.quizid) === String(attemptProctorQuizId) &&
-                    String(owner.attemptid) === String(attemptProctorAttemptId)) {
+            if (shouldYieldAttemptProctorOwnership(owner)) {
                 onAttemptProctorOwnershipLost();
                 return;
             }
@@ -2423,14 +2466,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 } catch (e) {
                     return;
                 }
-                if (!owner || !owner.id || owner.id === attemptProctorOwnerId) {
-                    return;
+                if (shouldYieldAttemptProctorOwnership(owner)) {
+                    onAttemptProctorOwnershipLost();
                 }
-                if (String(owner.quizid) !== String(attemptProctorQuizId) ||
-                        String(owner.attemptid) !== String(attemptProctorAttemptId)) {
-                    return;
-                }
-                onAttemptProctorOwnershipLost();
             });
             window.addEventListener('pagehide', function(event) {
                 // bfcache / screen-share UI can fire pagehide without leaving
@@ -2453,6 +2491,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     } catch (e) {
                         // Ignore.
                     }
+                }
+                if (attemptProctorReclaimTimer) {
+                    window.clearInterval(attemptProctorReclaimTimer);
+                    attemptProctorReclaimTimer = null;
                 }
                 if (attemptProctorHeartbeatTimer) {
                     window.clearInterval(attemptProctorHeartbeatTimer);
