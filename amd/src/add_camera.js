@@ -1021,9 +1021,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             attemptid: this.attemptid ? this.attemptid : 0,
             mainimage: this.mainimage
         };
-        if (this.mainimage) {
-            requestData.deviceinfo = detectDeviceInfo();
-        }
 
         const showAcceptedStill = () => {
             var videoEl = document.getElementById(cameraInstance.videoid);
@@ -1049,7 +1046,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             $('#' + cameraInstance.retakeid).show().prop('disabled', false);
         };
 
-        Service.call('store_image', requestData).then(function(response) {
+        const sendCapture = function() {
+            Service.call('store_image', requestData).then(function(response) {
                 $('#' + cameraInstance.takepictureid).prop('disabled', false);
                 if (response && response.errorcode) {
                     $('#userimageset').val(0);
@@ -1085,6 +1083,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     revertPreflightCapture(cameraInstance);
                 }
             });
+        };
+
+        if (this.mainimage) {
+            detectDeviceInfoDetailed().then(function(info) {
+                requestData.deviceinfo = info;
+                sendCapture();
+            });
+        } else {
+            sendCapture();
+        }
     };
 
     /**
@@ -9359,57 +9367,428 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
-     * Detect device information from user agent string.
+     * Keep the first numeric segments of a version and drop trailing zeros.
      *
-     * @returns {string} Device type (Windows, Mac, Tablet, Mobile, or Unknown)
+     * @param {string} version Raw version
+     * @returns {string}
      */
-    function detectDeviceInfo() {
-        const useragent = navigator.userAgent || '';
-        if (!useragent) {
+    function shortVersion(version) {
+        if (!version) {
+            return '';
+        }
+        var parts = String(version).split('.');
+        var kept = [];
+        var i;
+        for (i = 0; i < parts.length && kept.length < 3; i++) {
+            if (!/^\d+$/.test(parts[i])) {
+                break;
+            }
+            kept.push(parts[i]);
+        }
+        while (kept.length > 1 && kept[kept.length - 1] === '0') {
+            kept.pop();
+        }
+        return kept.join('.');
+    }
+
+    /**
+     * @param {string} name Browser brand from the user agent or client hints
+     * @returns {string}
+     */
+    function tidyBrowserName(name) {
+        var key = String(name || '').toLowerCase();
+        var names = {
+            'google chrome': 'Chrome',
+            'microsoft edge': 'Edge',
+            'chrome': 'Chrome',
+            'edge': 'Edge',
+            'firefox': 'Firefox',
+            'safari': 'Safari',
+            'opera': 'Opera',
+            'samsung internet': 'Samsung Internet'
+        };
+        return names[key] || name;
+    }
+
+    /**
+     * Browser name and version.
+     *
+     * @param {string} ua User agent
+     * @param {Object|null} hints High-entropy client hints, when the browser provides them
+     * @returns {string}
+     */
+    function browserLabel(ua, hints) {
+        var name = '';
+        var version = '';
+        var brands = hints && hints.fullVersionList;
+        if (brands && brands.length) {
+            brands.forEach(function(brand) {
+                var label = String(brand && brand.brand || '');
+                var key = label.toLowerCase();
+                if (!label || key === 'chromium' || key.indexOf('not') === 0) {
+                    return;
+                }
+                name = label;
+                version = brand.version || version;
+            });
+        }
+        if (!name) {
+            var matchers = [
+                [/Edg(?:e|A|iOS)?\/([\d.]+)/, 'Edge'],
+                [/OPR\/([\d.]+)/, 'Opera'],
+                [/SamsungBrowser\/([\d.]+)/, 'Samsung Internet'],
+                [/CriOS\/([\d.]+)/, 'Chrome'],
+                [/FxiOS\/([\d.]+)/, 'Firefox'],
+                [/Firefox\/([\d.]+)/, 'Firefox'],
+                [/Chrome\/([\d.]+)/, 'Chrome'],
+                [/Version\/([\d.]+).*Safari/, 'Safari']
+            ];
+            matchers.some(function(matcher) {
+                var found = ua.match(matcher[0]);
+                if (!found) {
+                    return false;
+                }
+                name = matcher[1];
+                version = found[1];
+                return true;
+            });
+        }
+        if (!name && /Safari/i.test(ua)) {
+            name = 'Safari';
+        }
+        name = tidyBrowserName(name || 'Unknown browser');
+        version = shortVersion(version);
+        return version ? (name + ' ' + version) : name;
+    }
+
+    /**
+     * Safe Exam Browser or LockDown Browser, when the user agent says so.
+     *
+     * @param {string} ua User agent
+     * @returns {string}
+     */
+    function lockedBrowserLabel(ua) {
+        var seb = ua.match(/\bSEB\/([\d.]+)/i);
+        if (seb) {
+            var sebversion = shortVersion(seb[1]);
+            return sebversion ? ('Safe Exam Browser ' + sebversion) : 'Safe Exam Browser';
+        }
+        if (/LockDown Browser/i.test(ua)) {
+            return 'LockDown Browser';
+        }
+        return '';
+    }
+
+    /**
+     * Marketing name for a few common Samsung model codes. Other codes stay as-is.
+     *
+     * @param {string} model Raw model
+     * @returns {string}
+     */
+    function tidyModel(model) {
+        model = String(model || '').replace(/\s+/g, ' ').trim();
+        if (!model || model.length < 2 || /^(mobile|linux|wv|k)$/i.test(model)) {
+            return '';
+        }
+        var samsung = {
+            'SM-S931': 'Galaxy S25',
+            'SM-S936': 'Galaxy S25+',
+            'SM-S938': 'Galaxy S25 Ultra',
+            'SM-S921': 'Galaxy S24',
+            'SM-S926': 'Galaxy S24+',
+            'SM-S928': 'Galaxy S24 Ultra',
+            'SM-S911': 'Galaxy S23',
+            'SM-S916': 'Galaxy S23+',
+            'SM-S918': 'Galaxy S23 Ultra',
+            'SM-S901': 'Galaxy S22',
+            'SM-S906': 'Galaxy S22+',
+            'SM-S908': 'Galaxy S22 Ultra',
+            'SM-G991': 'Galaxy S21',
+            'SM-G996': 'Galaxy S21+',
+            'SM-G998': 'Galaxy S21 Ultra',
+            'SM-A155': 'Galaxy A15',
+            'SM-A156': 'Galaxy A15',
+            'SM-A356': 'Galaxy A35',
+            'SM-A546': 'Galaxy A54',
+            'SM-A556': 'Galaxy A55',
+            'SM-F741': 'Galaxy Z Flip6',
+            'SM-F956': 'Galaxy Z Fold6',
+            'SM-F731': 'Galaxy Z Flip5',
+            'SM-F946': 'Galaxy Z Fold5'
+        };
+        var code = model.toUpperCase().match(/SM-[A-Z]\d{3}/);
+        if (code && samsung[code[0]]) {
+            return 'Samsung ' + samsung[code[0]];
+        }
+        if (/^sm-|gt-|sch-/i.test(model) && !/samsung/i.test(model)) {
+            return 'Samsung ' + model;
+        }
+        if (/^pixel\b/i.test(model) && !/google/i.test(model)) {
+            return 'Google ' + model;
+        }
+        if (/^(redmi|poco)\b/i.test(model) && !/xiaomi/i.test(model)) {
+            return 'Xiaomi ' + model;
+        }
+        return model;
+    }
+
+    /**
+     * Android model buried in the user agent.
+     *
+     * @param {string} ua User agent
+     * @returns {string}
+     */
+    function androidModel(ua) {
+        var match = ua.match(/Android [\d.]+;\s*([^;)]+?)(?:\s+Build\/|[;)])/i);
+        if (!match) {
+            return '';
+        }
+        return tidyModel(match[1]);
+    }
+
+    /**
+     * @param {string} ua User agent
+     * @returns {string}
+     */
+    function iosVersion(ua) {
+        var match = ua.match(/(?:iPhone|iPad|CPU) OS ([\d_]+)/i);
+        return match ? shortVersion(match[1].replace(/_/g, '.')) : '';
+    }
+
+    /**
+     * @param {string} ua User agent
+     * @param {Object|null} hints Client hints
+     * @returns {string}
+     */
+    function windowsLabel(ua, hints) {
+        var version = hints && hints.platformVersion;
+        if (version) {
+            var pieces = String(version).split('.');
+            var major = parseInt(pieces[0], 10);
+            var minor = parseInt(pieces[1], 10);
+            if (major >= 13) {
+                return 'Windows 11';
+            }
+            if (major >= 1) {
+                return 'Windows 10';
+            }
+            if (major === 0 && minor >= 3) {
+                return 'Windows 8.1';
+            }
+            if (major === 0 && minor === 2) {
+                return 'Windows 8';
+            }
+            if (major === 0 && minor === 1) {
+                return 'Windows 7';
+            }
+        }
+        var nt = ua.match(/Windows NT ([\d.]+)/);
+        if (nt) {
+            var names = {
+                '6.1': 'Windows 7',
+                '6.2': 'Windows 8',
+                '6.3': 'Windows 8.1'
+            };
+            // NT 10.0 is both Windows 10 and 11. The real name needs client hints.
+            return names[nt[1]] || 'Windows';
+        }
+        return 'Windows';
+    }
+
+    /**
+     * @param {string} ua User agent
+     * @param {Object|null} hints Client hints
+     * @returns {string}
+     */
+    function macLabel(ua, hints) {
+        var version = hints && hints.platformVersion ? shortVersion(hints.platformVersion) : '';
+        if (!version) {
+            var match = ua.match(/Mac OS X ([\d_]+)/i);
+            if (match) {
+                version = shortVersion(match[1].replace(/_/g, '.'));
+                // Current Safari and Chrome freeze this value, so it is not the real macOS.
+                if (version === '10.15.7' || version === '10.15.6') {
+                    version = '';
+                }
+            }
+        }
+        return version ? ('macOS ' + version) : 'macOS';
+    }
+
+    /**
+     * @param {Array<string>} parts Labelled pieces
+     * @returns {string}
+     */
+    function joinDeviceInfo(parts) {
+        var text = parts.filter(function(part) {
+            return !!part;
+        }).join(' | ');
+        if (text.length > 255) {
+            text = text.substring(0, 255);
+        }
+        return text || 'Unknown';
+    }
+
+    /**
+     * Full device description: type, model, system and browser.
+     *
+     * A phone or tablet includes the model the browser is willing to reveal.
+     * Apple does not expose iPhone or MacBook model numbers to a web page.
+     *
+     * @param {Object|null} [hints] High-entropy user-agent client hints
+     * @returns {string}
+     */
+    function detectDeviceInfo(hints) {
+        var ua = navigator.userAgent || '';
+        hints = hints || null;
+        if (!ua && !hints) {
             return 'Unknown';
         }
 
-        const ua = useragent.toLowerCase();
-
-        if (/ipad/i.test(ua)) {
-            return 'Mac iPad';
+        var browser = 'Browser: ' + browserLabel(ua, hints);
+        var locked = lockedBrowserLabel(ua);
+        if (locked) {
+            locked = 'App: ' + locked;
         }
 
-        if (/iphone|ipod/i.test(ua)) {
-            return 'Mobile';
+        var platform = hints && hints.platform ? String(hints.platform) : '';
+        var touchMac = (navigator.platform === 'MacIntel' || platform === 'macOS') &&
+            navigator.maxTouchPoints > 1;
+
+        if ((/iPhone|iPod/i.test(ua) || platform === 'iOS') && !/iPad/i.test(ua) && !touchMac) {
+            var iphonemodel = /iPod/i.test(ua) ? 'iPod' : 'iPhone';
+            var ios = iosVersion(ua);
+            return joinDeviceInfo([
+                'Type: Phone',
+                'Model: ' + iphonemodel,
+                ios ? ('System: iOS ' + ios) : 'System: iOS',
+                browser,
+                locked
+            ]);
         }
 
-        if (/macintosh|mac os x|mac_powerpc/i.test(ua)) {
-            return 'Mac Desktop';
+        if (/iPad/i.test(ua) || touchMac) {
+            var ipados = iosVersion(ua);
+            return joinDeviceInfo([
+                'Type: Tablet',
+                'Model: iPad',
+                ipados ? ('System: iPadOS ' + ipados) : 'System: iPadOS',
+                browser,
+                locked
+            ]);
         }
 
-        if ((/android/i.test(ua) && /tablet/i.test(ua)) ||
-            (/android/i.test(ua) && !/mobile/i.test(ua))) {
-            return 'Tablet';
+        if (/Android/i.test(ua) || platform === 'Android') {
+            var model = tidyModel(hints && hints.model) || androidModel(ua);
+            var androidversion = '';
+            if (hints && hints.platformVersion) {
+                androidversion = shortVersion(hints.platformVersion);
+            }
+            if (!androidversion) {
+                var androidmatch = ua.match(/Android ([\d.]+)/i);
+                androidversion = androidmatch ? shortVersion(androidmatch[1]) : '';
+            }
+            var kind = /Mobile/i.test(ua) ? 'Phone' : 'Tablet';
+            return joinDeviceInfo([
+                'Type: ' + kind,
+                model ? ('Model: ' + model) : '',
+                androidversion ? ('System: Android ' + androidversion) : 'System: Android',
+                browser,
+                locked
+            ]);
         }
 
-        if (/blackberry|windows phone|opera mini/i.test(ua) ||
-            (/android/i.test(ua) && /mobile/i.test(ua))) {
-            return 'Mobile';
+        if (/blackberry|windows phone|opera mini/i.test(ua)) {
+            return joinDeviceInfo([
+                'Type: Phone',
+                browser,
+                locked
+            ]);
         }
 
-        if (/windows|win32|win64|wow64/i.test(ua)) {
-            return 'Windows';
+        if (/Macintosh|Mac OS X|Mac_PowerPC/i.test(ua) || platform === 'macOS') {
+            return joinDeviceInfo([
+                'Type: Mac',
+                'System: ' + macLabel(ua, hints),
+                browser,
+                locked
+            ]);
         }
 
-        if (/cros/i.test(ua)) {
-            return 'Chrome OS';
+        if (/Windows|Win32|Win64|WOW64/i.test(ua) || platform === 'Windows') {
+            return joinDeviceInfo([
+                'Type: Desktop',
+                'System: ' + windowsLabel(ua, hints),
+                browser,
+                locked
+            ]);
         }
 
-        if (/linux/i.test(ua) && !/android/i.test(ua)) {
-            return 'Linux';
+        if (/CrOS/i.test(ua) || platform === 'Chrome OS') {
+            var cros = ua.match(/CrOS\s+\S+\s+([\d.]+)/i);
+            var crosversion = cros ? shortVersion(cros[1]) : '';
+            return joinDeviceInfo([
+                'Type: Desktop',
+                crosversion ? ('System: ChromeOS ' + crosversion) : 'System: ChromeOS',
+                browser,
+                locked
+            ]);
         }
 
-        if (/x11|unix|bsd/i.test(ua) && !/android|linux/i.test(ua)) {
-            return 'Unix';
+        if (/Linux/i.test(ua) || platform === 'Linux') {
+            return joinDeviceInfo([
+                'Type: Desktop',
+                'System: Linux',
+                browser,
+                locked
+            ]);
         }
 
-        return 'Unknown';
+        return joinDeviceInfo([
+            'Type: Desktop',
+            browser,
+            locked
+        ]);
+    }
+
+    /**
+     * Same description as detectDeviceInfo, after asking Chromium for the real
+     * model, Windows/macOS version and browser version. Other browsers resolve
+     * immediately with the user-agent result.
+     *
+     * @returns {Promise<string>}
+     */
+    function detectDeviceInfoDetailed() {
+        var fallback = detectDeviceInfo(null);
+        var api = navigator.userAgentData;
+        if (!api || typeof api.getHighEntropyValues !== 'function') {
+            return Promise.resolve(fallback);
+        }
+        return new Promise(function(resolve) {
+            var done = false;
+            var finish = function(value) {
+                if (done) {
+                    return;
+                }
+                done = true;
+                resolve(value || fallback);
+            };
+            var timer = setTimeout(function() {
+                finish(fallback);
+            }, 1200);
+            api.getHighEntropyValues([
+                'model',
+                'platform',
+                'platformVersion',
+                'fullVersionList'
+            ]).then(function(hints) {
+                clearTimeout(timer);
+                finish(detectDeviceInfo(hints));
+            }).catch(function() {
+                clearTimeout(timer);
+                finish(fallback);
+            });
+        });
     }
 
     /**
@@ -9903,14 +10282,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (!cmid || !attemptid) {
             return;
         }
-        Service.call('store_image', {
-            cmid: cmid,
-            attemptid: attemptid,
-            mainimage: false,
-            devicesync: 1,
-            deviceinfo: detectDeviceInfo()
-        }).catch(function() {
-            return null;
+        detectDeviceInfoDetailed().then(function(info) {
+            Service.call('store_image', {
+                cmid: cmid,
+                attemptid: attemptid,
+                mainimage: false,
+                devicesync: 1,
+                deviceinfo: info
+            }).catch(function() {
+                return null;
+            });
         });
     }
 

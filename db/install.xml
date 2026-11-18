@@ -78,7 +78,7 @@
         <FIELD NAME="response" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="iseyecheck" TYPE="int" LENGTH="1" NOTNULL="false" DEFAULT="1" SEQUENCE="false"/>
         <FIELD NAME="iseyedisabledbyteacher" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Track if eye tracking was disabled by teacher"/>
-        <FIELD NAME="deviceinfo" TYPE="char" LENGTH="50" NOTNULL="false" SEQUENCE="false" COMMENT="Device information (Windows, Mac, Mobile, etc.)"/>
+        <FIELD NAME="deviceinfo" TYPE="char" LENGTH="255" NOTNULL="false" SEQUENCE="false" COMMENT="Device type, model, system and browser"/>
         <FIELD NAME="warningemailtriggered" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Indicates if warning email was triggered for this attempt"/>
         <FIELD NAME="proctoringstate" TYPE="char" LENGTH="20" NOTNULL="false" SEQUENCE="false" COMMENT="proctored, overdraft or paused"/>
         <FIELD NAME="proctored" TYPE="int" LENGTH="1" NOTNULL="false" SEQUENCE="false" COMMENT="1 when images should be analysed"/>

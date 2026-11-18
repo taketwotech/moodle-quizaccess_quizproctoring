@@ -1126,13 +1126,22 @@ function($, ModalFactory, Templates, str, notification, Service) {
             $(document).on('click', '.device-info-icon', function(event) {
                 event.preventDefault();
                 event.stopPropagation();
-                var deviceinfo = $(this).data('deviceinfo');
+                var deviceinfo = $(this).attr('data-deviceinfo') || $(this).data('deviceinfo');
                 if (deviceinfo) {
-                    // Escape device info to prevent XSS
-                    var escapedDeviceInfo = $('<div>').text(deviceinfo).html();
+                    // Escape device info to prevent XSS, then show each labelled part on its own line.
+                    var escapedDeviceInfo = $('<div>').text(String(deviceinfo)).html();
+                    var parts = escapedDeviceInfo.split(/\s+\|\s+/);
+                    var inner;
+                    if (parts.length > 1) {
+                        inner = '<ul class="device-info-list">' + parts.map(function(part) {
+                            return '<li>' + part + '</li>';
+                        }).join('') + '</ul>';
+                    } else {
+                        inner = '<p>' + escapedDeviceInfo + '</p>';
+                    }
                     return ModalFactory.create({
                         type: ModalFactory.types.DEFAULT,
-                        body: '<div class="device-info-content"><p>' + escapedDeviceInfo + '</p></div>',
+                        body: '<div class="device-info-content">' + inner + '</div>',
                         title: 'Device Information',
                     }).then(function(modal) {
                         modal.getRoot().on(ModalEvents.hidden, modal.destroy.bind(modal));

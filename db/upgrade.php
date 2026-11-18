@@ -1200,5 +1200,28 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026101400, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026111800) {
+        // Device reports now store type, model, system and browser.
+        $table = new xmldb_table('quizaccess_quizproctoring_ma');
+        if (!$dbman->table_exists($table)) {
+            $table = new xmldb_table('quizaccess_main_proctor');
+        }
+        $field = new xmldb_field(
+            'deviceinfo',
+            XMLDB_TYPE_CHAR,
+            '255',
+            null,
+            null,
+            null,
+            null,
+            'iseyedisabledbyteacher'
+        );
+        if ($dbman->table_exists($table) && $dbman->field_exists($table, $field)) {
+            $dbman->change_field_precision($table, $field);
+        }
+
+        upgrade_plugin_savepoint(true, 2026111800, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

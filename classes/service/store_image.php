@@ -160,6 +160,7 @@ if (!$mainimage) {
 // The identity photo carries the device once. Each later attempt still needs
 // its own copy, because that photo is not taken again.
 if ($devicesync) {
+    $deviceinfo = quizaccess_quizproctoring_clean_deviceinfo($deviceinfo);
     if ($deviceinfo !== '' && !empty($attemptid)) {
         $mainrow = quizaccess_quizproctoring_get_main_proctor($USER->id, $cm->instance, $attemptid);
         if (!$mainrow) {

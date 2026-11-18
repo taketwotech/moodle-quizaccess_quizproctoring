@@ -148,7 +148,7 @@ if (empty($records)) {
     $pdf->Cell(14, 7, get_string('pdf_multiface', 'quizaccess_quizproctoring'), 1, 0, 'C');
     $pdf->Cell(18, 7, get_string('pdf_facemismatch', 'quizaccess_quizproctoring'), 1, 0, 'C');
     $pdf->Cell(14, 7, get_string('pdf_total', 'quizaccess_quizproctoring'), 1, 0, 'C');
-    $pdf->Cell(14, 7, get_string('deviceinfo', 'quizaccess_quizproctoring'), 1, 0, 'C');
+    $pdf->Cell(32, 7, get_string('deviceinfo', 'quizaccess_quizproctoring'), 1, 0, 'C');
     $pdf->Cell(18, 7, get_string('pdf_time', 'quizaccess_quizproctoring'), 1, 0, 'C');
     $pdf->Cell(14, 7, get_string('pdf_photos', 'quizaccess_quizproctoring'), 1, 1, 'C');
 
@@ -178,9 +178,10 @@ if (empty($records)) {
         $wmultiface = 14;
         $wfacemismatch = 18;
         $wtotal = 14;
-        $wdevice = 14;
+        $wdevice = 32;
         $wtime = 18;
         $wphotos = 14;
+        $devicetext = str_replace(' | ', "\n", (string) $r->deviceinfo);
 
         $hstudent = $pdf->getStringHeight($wstudent, $fullname);
         $htabswitch = $pdf->getStringHeight($wtabswitch, $r->minimize_count);
@@ -190,7 +191,7 @@ if (empty($records)) {
         $hmultiface = $pdf->getStringHeight($wmultiface, $r->multifacesdetected);
         $hfacemismatch = $pdf->getStringHeight($wfacemismatch, $r->facesnotmatched);
         $htotal = $pdf->getStringHeight($wtotal, $r->totalwarnings);
-        $hdevice = $pdf->getStringHeight($wdevice, $r->deviceinfo);
+        $hdevice = $pdf->getStringHeight($wdevice, $devicetext);
         $htime = $pdf->getStringHeight($wtime, $timestart);
         $hphotos = $pdf->getStringHeight($wphotos, $linktext);
 
@@ -242,7 +243,7 @@ if (empty($records)) {
             $x + $wstudent + $wtabswitch + $wcamera + $wnoface + $wnoeye + $wmultiface + $wfacemismatch + $wtotal,
             $y
         );
-        $pdf->MultiCell($wdevice, $maxheight, $r->deviceinfo, 1, 'C', false, 0);
+        $pdf->MultiCell($wdevice, $maxheight, $devicetext, 1, 'C', false, 0);
 
         $pdf->SetXY(
             $x + $wstudent + $wtabswitch + $wcamera + $wnoface + $wnoeye +

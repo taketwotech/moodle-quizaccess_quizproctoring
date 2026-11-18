@@ -262,28 +262,8 @@ foreach ($records as $record) {
     $attempttext = s($attempt->attempt);
 
     if (!empty($deviceinfo)) {
-        $deviceinfolower = strtolower(trim($deviceinfo));
-        $deviceiconclass = 'fa-desktop';
-
-        if ($deviceinfolower === 'mobile') {
-            $deviceiconclass = 'fa-mobile-alt';
-        } else if ($deviceinfolower === 'tablet') {
-            $deviceiconclass = 'fa-tablet-alt';
-        } else if ($deviceinfolower === 'mac ipad') {
-            $deviceiconclass = 'fa-tablet-alt';
-        } else if ($deviceinfolower === 'mac desktop') {
-            $deviceiconclass = 'fa-laptop';
-        } else if ($deviceinfolower === 'windows') {
-            $deviceiconclass = 'fa-desktop';
-        } else if ($deviceinfolower === 'linux') {
-            $deviceiconclass = 'fa-desktop';
-        } else if ($deviceinfolower === 'chrome os') {
-            $deviceiconclass = 'fa-laptop';
-        } else if ($deviceinfolower === 'unix') {
-            $deviceiconclass = 'fa-desktop';
-        }
-
-        $devicetitle = 'Device: ' . $deviceinfo;
+        $deviceiconclass = quizaccess_quizproctoring_device_icon_class($deviceinfo);
+        $devicetitle = get_string('deviceinfo', 'quizaccess_quizproctoring') . ': ' . $deviceinfo;
         $deviceicon = ' <i class="icon fa ' . s($deviceiconclass) . ' device-info-icon"
             style="margin-left: 5px; color: #007bff; cursor: pointer; font-size: 0.9em; vertical-align: middle;"
             title="' . s($devicetitle) . '"

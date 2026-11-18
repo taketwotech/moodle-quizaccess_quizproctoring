@@ -2247,6 +2247,52 @@ function quizaccess_quizproctoring_schedule_warning_email(
 }
 
 /**
+ * Trim a device description so it fits the deviceinfo column.
+ *
+ * @param string $deviceinfo Device information string
+ * @return string
+ */
+function quizaccess_quizproctoring_clean_deviceinfo($deviceinfo) {
+    $deviceinfo = trim(preg_replace('/\s+/u', ' ', (string) $deviceinfo));
+    if ($deviceinfo === '') {
+        return '';
+    }
+    if (core_text::strlen($deviceinfo) > 255) {
+        $deviceinfo = core_text::substr($deviceinfo, 0, 255);
+    }
+    return $deviceinfo;
+}
+
+/**
+ * Font Awesome class for a stored device description.
+ *
+ * Older attempts stored a single word such as "Mobile" or "Mac Desktop".
+ * New attempts start with "Type: Phone", "Type: Tablet", "Type: Mac" or "Type: Desktop".
+ *
+ * @param string $deviceinfo Device information string
+ * @return string
+ */
+function quizaccess_quizproctoring_device_icon_class($deviceinfo) {
+    $value = core_text::strtolower(trim((string) $deviceinfo));
+    $prefix = $value;
+    if (preg_match('/type:\s*([^|]+)/u', $value, $match)) {
+        $prefix = trim($match[1]);
+    } else if (preg_match('/^([^|]+)/u', $value, $match)) {
+        $prefix = trim($match[1]);
+    }
+    if ($prefix === 'phone' || $prefix === 'mobile') {
+        return 'fa-mobile-alt';
+    }
+    if ($prefix === 'tablet' || $prefix === 'mac ipad' || $prefix === 'ipad') {
+        return 'fa-tablet-alt';
+    }
+    if ($prefix === 'mac' || $prefix === 'mac desktop' || $prefix === 'chrome os' || $prefix === 'chromeos') {
+        return 'fa-laptop';
+    }
+    return 'fa-desktop';
+}
+
+/**
  * Proctoring images store.
  *
  * @package    quizaccess_quizproctoring
@@ -2328,7 +2374,8 @@ function quizproctoring_storemainimage(
     }
     // Store device information if provided. A replacement of this same attempt
     // keeps the device already recorded when the new photo did not send one.
-    if (!empty($deviceinfo)) {
+    $deviceinfo = quizaccess_quizproctoring_clean_deviceinfo($deviceinfo);
+    if ($deviceinfo !== '') {
         $record->deviceinfo = $deviceinfo;
     } else if ($preserveddevice !== '') {
         $record->deviceinfo = $preserveddevice;

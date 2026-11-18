@@ -160,19 +160,20 @@ $pdf->Ln(5);
 $pdf->SetFont('freeserif', 'B', 10);
 $pdf->Cell(50, 8, get_string('userreport_studentname', 'quizaccess_quizproctoring'), 1, 0, 'C');
 $pdf->Cell(30, 8, get_string('userreport_attemptid', 'quizaccess_quizproctoring'), 1, 0, 'C');
-$pdf->Cell(40, 8, get_string('deviceinfo', 'quizaccess_quizproctoring'), 1, 0, 'C');
-$pdf->Cell(60, 8, get_string('userreport_attempttime', 'quizaccess_quizproctoring'), 1, 1, 'C');
+$pdf->Cell(76, 8, get_string('deviceinfo', 'quizaccess_quizproctoring'), 1, 0, 'C');
+$pdf->Cell(24, 8, get_string('userreport_attempttime', 'quizaccess_quizproctoring'), 1, 1, 'C');
 
 $wname = 50;
 $wattemptid = 30;
-$wdevice = 40;
-$wtimestart = 60;
+$wdevice = 76;
+$wtimestart = 24;
 
 $studentname = $user->firstname . ' ' . $user->lastname;
 $attemptidstr = (string)$attemptid;
 $timestr = $timestart;
 $mainproctor = reset($getmimages);
 $deviceinfo = ($mainproctor && !empty($mainproctor->deviceinfo)) ? $mainproctor->deviceinfo : '-';
+$deviceinfo = str_replace(' | ', "\n", $deviceinfo);
 
 $pdf->SetFont('freeserif', '', 10);
 $hname = $pdf->getStringHeight($wname, $studentname);
