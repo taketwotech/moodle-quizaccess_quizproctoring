@@ -734,6 +734,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var preflightMediaWatchId = null;
     /** @type {boolean} */
     var preflightCameraLostWarned = false;
+    /** @type {Promise|null} */
+    var preflightVideoRestorePromise = null;
+    /** @type {boolean} */
+    var preflightVideoRestoreFailed = false;
+    /** @type {number} */
+    var preflightVideoRestoreAt = 0;
 
     /**
      * Stop polling for a lost camera during identity preflight.
@@ -793,6 +799,86 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Some browsers end the camera when the student turns only the microphone off.
+     * Open the camera again without the microphone so the checklist can report the mic.
+     *
+     * @param {Camera} cameraInstance
+     * @return {void}
+     */
+    function restorePreflightCameraAfterMicLoss(cameraInstance) {
+        if (!cameraInstance || !cameraInstance.mainimage || cameraInstance.preflightCancelled) {
+            return;
+        }
+        if (mediaStreamHasLiveVideo(localMediaStream)) {
+            hidePreflightCameraRequiredOverlay();
+            preflightCameraLostWarned = false;
+            preflightVideoRestoreFailed = false;
+            return;
+        }
+        if (preflightVideoRestorePromise || preflightVideoRestoreFailed) {
+            return;
+        }
+        if (Date.now() - preflightVideoRestoreAt < 4000) {
+            return;
+        }
+        var previous = localMediaStream;
+        preflightVideoRestoreAt = Date.now();
+        if (previous) {
+            stopMediaStream(previous);
+            if (localMediaStream === previous) {
+                localMediaStream = null;
+            }
+        }
+        preflightVideoRestorePromise = waitMs(350).then(function() {
+            return requestPreferredUserMedia(false, false);
+        }).then(function(stream) {
+            preflightVideoRestorePromise = null;
+            if (cameraInstance.preflightCancelled || !stream || !mediaStreamHasLiveVideo(stream)) {
+                if (stream) {
+                    stopMediaStream(stream);
+                }
+                preflightVideoRestoreFailed = true;
+                handlePreflightCameraLost(cameraInstance);
+                return null;
+            }
+            if (previous && previous !== stream) {
+                stopMediaStream(previous);
+            }
+            localMediaStream = stream;
+            preflightVideoRestoreFailed = false;
+            var videoEl = document.getElementById(cameraInstance.videoid) || document.getElementById('video');
+            if (videoEl) {
+                cameraInstance.video = videoEl;
+                attachStreamToVideoElement(videoEl, stream);
+                bindPreflightCameraLostHandlers(cameraInstance, stream, $('#' + cameraInstance.takepictureid));
+                startIdentitySetupChecks(cameraInstance, videoEl, stream);
+            }
+            hidePreflightCameraRequiredOverlay();
+            preflightCameraLostWarned = false;
+            return stream;
+        }).catch(function() {
+            preflightVideoRestorePromise = null;
+            preflightVideoRestoreFailed = true;
+            handlePreflightCameraLost(cameraInstance);
+            return null;
+        });
+    }
+
+    /**
+     * Microphone loss must not be reported as a missing camera.
+     *
+     * @param {Camera} cameraInstance
+     * @return {void}
+     */
+    function handlePreflightVideoGone(cameraInstance) {
+        if (ASK_AUDIO && !mediaStreamHasLiveAudio(localMediaStream)) {
+            restorePreflightCameraAfterMicLoss(cameraInstance);
+            return;
+        }
+        handlePreflightCameraLost(cameraInstance);
+    }
+
+    /**
      * Camera dropped during identity preflight: show in-place message, keep checks live.
      * Microphone status stays in the setup checklist (no realtime popup).
      *
@@ -838,6 +924,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 return;
             }
             if (mediaStreamHasLiveVideo(localMediaStream)) {
+                preflightVideoRestoreFailed = false;
                 if (preflightCameraLostWarned) {
                     preflightCameraLostWarned = false;
                     hidePreflightCameraRequiredOverlay();
@@ -849,7 +936,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 }
                 return;
             }
-            handlePreflightCameraLost(cameraInstance);
+            handlePreflightVideoGone(cameraInstance);
         }, 1000);
     }
 
@@ -877,7 +964,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (takePictureButton && takePictureButton.prop) {
                 takePictureButton.prop('disabled', true);
             }
-            handlePreflightCameraLost(cameraInstance);
+            handlePreflightVideoGone(cameraInstance);
         };
         videoTrack.onended = notify;
         // Some browsers mute the track when the OS camera is toggled off.
@@ -2931,6 +3018,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return false;
         }
         return /Macintosh|Mac OS X/i.test(ua);
+    }
+
+    /**
+     * iPhone, iPad and Mac. Each of these asks again when the LiveKit frame
+     * opens the camera on its own origin.
+     *
+     * @return {boolean}
+     */
+    function isAppleDevice() {
+        return isIosPhone() || isMacDesktop();
     }
 
     /**
@@ -5940,9 +6037,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             stopMediaStream(stream);
             throw new Error('Both camera and microphone are required');
         }
-        if (isIosPhone()) {
+        if (isAppleDevice()) {
             // Combined getUserMedia already asked for the mic. A follow-up
-            // {audio: true, video: false} shows a second iOS prompt.
+            // {audio: true, video: false} shows a second prompt on iPhone and Mac.
             if (mediaStreamHasAudioTrack(stream)) {
                 markAudioPermissionSettled();
             }
@@ -6116,7 +6213,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (stream && mediaStreamHasAudioTrack(stream)) {
             return waitForLiveAudio(stream, getMicrophoneLiveWaitMs());
         }
-        if (isIosPhone()) {
+        if (isAppleDevice()) {
+            // The combined camera+mic request already included the microphone.
             markMicrophoneSettleGrace(8000);
             return waitForLiveAudio(stream, 2500).then(function(ready) {
                 return ready || stream;
@@ -6334,8 +6432,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             mobileAudioPermissionSettled = true;
             return Promise.resolve(null);
         }
-        if (isIosPhone()) {
-            // Mic-only getUserMedia re-prompts on iOS after camera+mic was granted.
+        if (isAppleDevice()) {
+            // Mic-only getUserMedia re-prompts on iPhone and Mac after camera+mic was granted.
             if (mediaStreamHasLiveAudio(localMediaStream) ||
                     mediaStreamHasAudioTrack(localMediaStream)) {
                 enableAudioTracks(localMediaStream);
@@ -8635,8 +8733,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             clearMediaDisabledAlertState();
             return;
         }
-        if (data.type === 'ready') {
-            onLiveStudentIframeReady(state);
+        if (data.type === 'ready' || data.type === 'need-parent-media') {
+            if (data.type === 'ready') {
+                onLiveStudentIframeReady(state);
+            } else {
+                scheduleParentStreamRelay();
+            }
             return;
         }
         if (data.type === 'proctoring_image') {
@@ -8721,7 +8823,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 if (state.iframeMissCount >= 5) {
                     state.iframeMissCount = 0;
                     try {
-                        postStudentIframeInit(pollWin, false);
+                        postStudentIframeInit(pollWin, liveUseParentMedia);
                     } catch (e) {
                         state.iframeReady = false;
                         liveStudentIframeReady = false;
@@ -8746,7 +8848,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         if (pollWin) {
-            postStudentIframeInit(pollWin, false);
+            postStudentIframeInit(pollWin, liveUseParentMedia);
             return;
         }
         state.iframeReady = false;
@@ -8811,23 +8913,32 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             room: args.room,
             parentOrigin: window.location.origin
         });
-        var iframeUrl = `${baseUrl}?${params.toString()}`;
         var useParentLiveStream = !ismobiledevice() || isIosPhone() ||
             mediaStreamHasLiveVideo(localMediaStream);
-        liveUseParentMedia = useParentLiveStream;
+        // iPhone, iPad and Mac prompt again for the LiveKit origin. This page
+        // is the only getUserMedia. The frame publishes clones of that stream.
+        if (isAppleDevice()) {
+            useParentLiveStream = true;
+        }
+        liveUseParentMedia = useParentLiveStream && !isAndroidPhone();
+        if (liveUseParentMedia) {
+            params.set('useParentMedia', '1');
+        }
+        var iframeUrl = `${baseUrl}?${params.toString()}`;
         var iframe = $("<iframe>")
             .attr({
                 'frameborder': '0',
                 'allow': 'camera; microphone; autoplay; fullscreen',
             })
             .on('load', function() {
-                postStudentIframeInit(iframe[0].contentWindow, useParentLiveStream && !isAndroidPhone());
+                postStudentIframeInit(iframe[0].contentWindow, liveUseParentMedia);
             });
         iframeContainer.append(iframe);
         $('body').append(iframeContainer);
         // Off-screen but display:block before navigation, or phones never
-        // start the publisher. Phones set src now so the teacher room gets
-        // the camera first. Desktop opens the usual webcam preview first.
+        // start the publisher. Phones set src now. Apple still does not open
+        // the camera in that frame: useParentMedia tells it to wait for the
+        // tracks this page already allowed.
         hideStudentIframeFromStudent();
         if (ismobiledevice()) {
             iframe.attr('src', iframeUrl);
@@ -8849,16 +8960,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             attemptMediaResume.camera = camera;
         }
         if (useParentLiveStream) {
-            // Desktop keeps the same local webcam preview used for the whole quiz.
-            // Phones leave the lens to the publisher and must not open a second camera.
+            // Desktop and Apple keep one camera in this page. LiveKit publishes
+            // clones of it. Other phones leave the lens to the publisher.
             var desktopCamera = !ismobiledevice();
             whenSecurePopupLayoutReady().then(function() {
-                if (desktopCamera) {
+                if (desktopCamera || liveUseParentMedia) {
                     return null;
                 }
                 return waitForPublisherCamera(4000);
             }).then(function() {
-                if (!desktopCamera && liveIframeImageSeen) {
+                if (!desktopCamera && !liveUseParentMedia && liveIframeImageSeen) {
                     // The student frame already published. Opening the camera
                     // here takes that lens and the teacher room goes blank.
                     liveUseParentMedia = false;

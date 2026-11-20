@@ -46,6 +46,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let landmarkerReady = false;
     let landmarkerFailed = false;
     let micAcquirePromise = null;
+    let micRetryAfter = 0;
     let lastFaceCount = 0;
     let lastFaceBox = null;
     let faceGoodStreak = 0;
@@ -161,7 +162,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     function streamHasLiveAudio(mediaStream) {
         return !!(mediaStream && mediaStream.getAudioTracks &&
             mediaStream.getAudioTracks().some(function(t) {
-                return t && t.readyState === 'live' && t.enabled !== false;
+                return t && t.readyState === 'live' && t.enabled !== false && !t.muted;
             }));
     }
 
@@ -203,17 +204,26 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      */
     function ensureMicrophone(mediaStream) {
         if (streamHasLiveAudio(mediaStream)) {
+            micRetryAfter = 0;
             setupMicAnalyser(mediaStream);
+            return Promise.resolve(mediaStream);
+        }
+        // The student turned this microphone off. Asking again stops the camera
+        // on several browsers and the preview then says the camera is required.
+        if (mediaStream && mediaStream.getAudioTracks && mediaStream.getAudioTracks().some(function(t) {
+            return t && t.readyState === 'live' && t.muted;
+        })) {
             return Promise.resolve(mediaStream);
         }
         if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
             return Promise.resolve(mediaStream);
         }
-        if (micAcquirePromise) {
-            return micAcquirePromise;
+        if (micAcquirePromise || Date.now() < micRetryAfter) {
+            return micAcquirePromise || Promise.resolve(mediaStream);
         }
         micAcquirePromise = navigator.mediaDevices.getUserMedia({audio: true, video: false})
             .then(function(audioStream) {
+                micRetryAfter = 0;
                 var target = activeStream() || mediaStream;
                 if (target && audioStream) {
                     audioStream.getAudioTracks().forEach(function(track) {
@@ -231,7 +241,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                 }
                 return stream || mediaStream;
             })
-            .catch(function() {
+            .catch(function(err) {
+                var name = err && err.name ? err.name : '';
+                micRetryAfter = Date.now() + (name === 'NotAllowedError' || name === 'PermissionDeniedError' ? 15000 : 5000);
                 return mediaStream;
             })
             .then(function(result) {
@@ -1248,6 +1260,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             landmarkerReady = false;
             landmarkerFailed = false;
             micAcquirePromise = null;
+            micRetryAfter = 0;
             lastFaceBox = null;
             faceGoodStreak = 0;
             eyesClosedSince = null;
