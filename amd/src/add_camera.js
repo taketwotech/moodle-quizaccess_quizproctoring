@@ -1045,6 +1045,30 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Show the captured identity still and stop the live preview.
+     *
+     * @param {Camera} cameraInstance
+     * @return {void}
+     */
+    function showPreflightFrozenStill(cameraInstance) {
+        var videoEl = document.getElementById(cameraInstance.videoid);
+        if (videoEl && typeof videoEl.pause === 'function') {
+            try {
+                videoEl.pause();
+            } catch (e) {
+                // Ignore.
+            }
+        }
+        // Hide live video; frozen still fills the 320×240 frame.
+        $('#' + cameraInstance.videoid).hide();
+        $('#' + cameraInstance.canvasid).removeClass('hidden').css({
+            display: 'block',
+            width: '100%',
+            height: '100%'
+        }).show();
+    }
+
+    /**
      * Store the identity picture the student just clicked for.
      *
      * @return {void}
@@ -1094,12 +1118,13 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             ? canvas.toDataURL('image/jpeg', 0.92)
             : canvas.toDataURL('image/png');
 
-        // Stay on the live camera until the server answers. Start stays disabled
-        // for that whole wait, until store_image returns.
+        // Lock the checks and the still at this frame. Movement while the
+        // picture uploads must not clear a check that was already green.
         $("#id_submitbutton").prop("disabled", true).removeClass('qp-setup-ready');
         if (typeof SetupChecks.beginCapture === 'function') {
             SetupChecks.beginCapture();
         }
+        showPreflightFrozenStill(cameraInstance);
         $('#' + this.takepictureid).prop('disabled', true);
 
         let requestData = {
@@ -1110,21 +1135,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         };
 
         const showAcceptedStill = () => {
-            var videoEl = document.getElementById(cameraInstance.videoid);
-            if (videoEl && typeof videoEl.pause === 'function') {
-                try {
-                    videoEl.pause();
-                } catch (e) {
-                    // Ignore.
-                }
-            }
-            // Hide live video; frozen still fills the 320×240 frame.
-            $('#' + cameraInstance.videoid).hide();
-            $('#' + cameraInstance.canvasid).removeClass('hidden').css({
-                display: 'block',
-                width: '100%',
-                height: '100%'
-            }).show();
+            showPreflightFrozenStill(cameraInstance);
             $('#' + cameraInstance.takepictureid).hide();
             $('#fitem_id_user_takepicture').hide();
             hidePreflightCameraRequiredOverlay();

@@ -34,6 +34,8 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let lastProcessAt = 0;
     // True while a student-clicked picture is being stored. Blocks a second click.
     let captureRequested = false;
+    // Checks stay as they were at the click. Later movement must not clear them.
+    let checksFrozen = false;
     let stopped = true;
     let videoEl = null;
     let stream = null;
@@ -101,6 +103,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      */
     function clearCaptureResult() {
         captureRequested = false;
+        checksFrozen = false;
         syncTakePictureButton();
     }
 
@@ -110,6 +113,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * @param {string} [detail]
      */
     function setCheckState(id, ok, detail) {
+        if (checksFrozen) {
+            return;
+        }
         var row = document.getElementById('qp-setup-check-' + id);
         if (!row) {
             return;
@@ -1070,7 +1076,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
      * @param {number} now
      */
     function processFrame(now) {
-        if (stopped || !videoEl || videoEl.readyState < 2) {
+        if (stopped || checksFrozen || !videoEl || videoEl.readyState < 2) {
             return;
         }
         var surface = ensureWorkCanvas(videoEl);
@@ -1156,6 +1162,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
             stopped = false;
             captureRequested = false;
+            checksFrozen = false;
             micLatched = false;
             landmarkerReady = !requireFace;
             landmarkerFailed = false;
@@ -1205,6 +1212,9 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
          * @return {void}
          */
         beginCapture: function() {
+            // The click already required every check to be green. Hold that
+            // result: a move while the picture uploads must not clear a tick.
+            checksFrozen = true;
             captureRequested = true;
             syncTakePictureButton();
         },
@@ -1212,28 +1222,16 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         /**
          * True when the visible checks are green and a click may store a picture.
          *
+         * Does not run another face pass. The button is only enabled while the
+         * checks are green, and a fresh pass at click time was clearing Face
+         * Detection when the student moved as they pressed it.
+         *
          * @return {boolean}
          */
         readyToCapture: function() {
-            if (captureRequested) {
+            if (captureRequested || checksFrozen) {
                 return false;
             }
-            if (requireFace && videoEl && videoEl.readyState >= 2 && landmarkerReady && !landmarkerFailed) {
-                try {
-                    var surface = ensureWorkCanvas(videoEl);
-                    if (surface) {
-                        surface.ctx.drawImage(videoEl, 0, 0, surface.canvas.width, surface.canvas.height);
-                    }
-                    updateFaceCheck(performance.now(), surface);
-                } catch (e) {
-                    faceGoodStreak = 0;
-                    eyesClosedSince = null;
-                    setCheckState('face', false, faceDetailString('partial'));
-                    syncTakePictureButton();
-                    return false;
-                }
-            }
-            syncTakePictureButton();
             return allChecksOk() && (!requireFace || lastFaceCount === 1);
         },
 
@@ -1257,6 +1255,8 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             videoEl = null;
             stream = null;
             captureRequested = false;
+            // Leave the freeze in place. Retake and the next start clear it.
+            // Clearing it here let a late face result uncheck a good picture.
             landmarkerReady = false;
             landmarkerFailed = false;
             micAcquirePromise = null;
