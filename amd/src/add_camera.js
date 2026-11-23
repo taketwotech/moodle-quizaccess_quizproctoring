@@ -2633,6 +2633,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var liveStudentIframeReady = false;
     /** @type {boolean} */
     var liveUseParentMedia = false;
+    // True after the teacher room has accepted a video track from this page.
+    var parentVideoHandedOff = false;
+    var parentMediaRelayTimer = null;
+    var parentMediaWaitSince = 0;
     // Screen-share gate. The stream iframe is display:none for the student in
     // normal operation, so the only way the student can produce the user gesture
     // getDisplayMedia() requires is for us to surface that same iframe as a modal.
@@ -3286,6 +3290,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         liveIframeImageSeen = false;
         lastLiveIframeImageAt = 0;
         liveStudentIframeReady = false;
+        resetParentMediaHandoff();
         onlineWebcamSetupPromise = null;
         userAudioHookStarted = false;
 
@@ -6781,22 +6786,97 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * iPhone, iPad and Safari on Mac. Those browsers will not structured-clone
+     * a MediaStreamTrack; the track has to be transferred or the post fails.
+     *
+     * @return {boolean}
+     */
+    function isWebKitBrowser() {
+        var ua = navigator.userAgent || '';
+        if (isIosPhone()) {
+            return true;
+        }
+        if (/Firefox|FxiOS|Chrome|CriOS|Edg|OPR|Opera/i.test(ua)) {
+            return false;
+        }
+        return /Safari/i.test(ua);
+    }
+
+    /**
+     * Hand cloned camera and microphone tracks to the live student frame.
+     * WebKit throws DataCloneError unless the clones are in the transfer list,
+     * and that error was leaving the teacher room with no picture. Firefox
+     * ends a track placed in the transfer list, so it still clones first.
+     *
+     * @param {Window} targetWindow
+     * @param {MediaStreamTrack[]} clones
+     * @return {void}
+     */
+    function postParentMediaTracks(targetWindow, clones) {
+        var payload = {
+            type: 'parent-media-stream',
+            timestamp: Date.now(),
+            tracks: clones,
+        };
+        if (isWebKitBrowser()) {
+            targetWindow.postMessage(payload, externalserver, clones);
+            return;
+        }
+        try {
+            targetWindow.postMessage(payload, externalserver);
+        } catch (cloneErr) {
+            targetWindow.postMessage(payload, externalserver, clones);
+        }
+    }
+
+    /**
+     * Drop the handoff so the next live camera can be sent again.
+     *
+     * @return {void}
+     */
+    function resetParentMediaHandoff() {
+        parentVideoHandedOff = false;
+        parentMediaWaitSince = 0;
+        if (parentMediaRelayTimer) {
+            window.clearInterval(parentMediaRelayTimer);
+            parentMediaRelayTimer = null;
+        }
+    }
+
+    /**
      * Relay cloned parent webcam/mic tracks to the live student iframe.
      *
      * @return {void}
      */
     function tryRelayParentStreamToStudentIframe() {
-        if (!liveUseParentMedia || !liveStudentIframeReady || !localMediaStream) {
+        if (!liveUseParentMedia || !liveStudentIframeReady || !localMediaStream ||
+                parentVideoHandedOff) {
             return;
         }
         var iframeEl = document.querySelector('.student-iframe-container iframe');
         if (!iframeEl || !iframeEl.contentWindow) {
             return;
         }
+        if (!parentMediaWaitSince) {
+            parentMediaWaitSince = Date.now();
+        }
+        // A muted video track has no frames. Sending it paints a blank tile
+        // for the teacher. Wait briefly for the local preview to start, then
+        // send anyway so a slow camera is not dropped entirely.
+        var allowMutedVideo = (Date.now() - parentMediaWaitSince) > 3000;
         var liveTracks = localMediaStream.getTracks().filter(function(track) {
-            return track.readyState === 'live';
+            if (!track || track.readyState !== 'live' || track.enabled === false) {
+                return false;
+            }
+            if (track.kind === 'video' && track.muted && !allowMutedVideo) {
+                return false;
+            }
+            return track.kind === 'video' || track.kind === 'audio';
         });
-        if (!liveTracks.length) {
+        var hasVideo = liveTracks.some(function(track) {
+            return track.kind === 'video';
+        });
+        if (!hasVideo) {
             return;
         }
         var clones = [];
@@ -6811,13 +6891,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         try {
-            // Structured-clone the tracks. Listing them in the transfer list
-            // ends them in Firefox, so the teacher room gets a dead video.
-            iframeEl.contentWindow.postMessage({
-                type: 'parent-media-stream',
-                timestamp: Date.now(),
-                tracks: clones,
-            }, externalserver);
+            postParentMediaTracks(iframeEl.contentWindow, clones);
         } catch (e) {
             clones.forEach(function(track) {
                 try {
@@ -6826,7 +6900,20 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     // Ignore.
                 }
             });
+            return;
         }
+        // Structured clone leaves these copies running here. Transfer has
+        // already ended them. Either way the quiz keeps the original tracks.
+        clones.forEach(function(track) {
+            if (track.readyState !== 'live') {
+                return;
+            }
+            try {
+                track.stop();
+            } catch (stopErr) {
+                // Ignore.
+            }
+        });
     }
 
     /**
@@ -6874,6 +6961,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      */
     function reloadLiveStudentPublisherIframe(iframeEl, url) {
         liveStudentIframeReady = false;
+        resetParentMediaHandoff();
         iframeEl.setAttribute('allow', 'camera; microphone; autoplay; fullscreen');
         bindStudentPublisherLoad(iframeEl);
         var restorePublisher = function() {
@@ -7984,9 +8072,18 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      */
     function scheduleParentStreamRelay() {
         tryRelayParentStreamToStudentIframe();
-        window.setTimeout(tryRelayParentStreamToStudentIframe, 400);
-        window.setTimeout(tryRelayParentStreamToStudentIframe, 1500);
-        window.setTimeout(tryRelayParentStreamToStudentIframe, 3000);
+        if (parentMediaRelayTimer) {
+            return;
+        }
+        var tries = 0;
+        parentMediaRelayTimer = window.setInterval(function() {
+            tries += 1;
+            tryRelayParentStreamToStudentIframe();
+            if (parentVideoHandedOff || tries >= 20) {
+                window.clearInterval(parentMediaRelayTimer);
+                parentMediaRelayTimer = null;
+            }
+        }, 1000);
     }
 
     /**
@@ -8178,6 +8275,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (fromBfcache) {
                 onlineWebcamSetupPromise = null;
                 liveStudentIframeReady = false;
+                resetParentMediaHandoff();
                 hardMediaRevivePending = true;
             }
             if (localMediaStream &&
@@ -8727,6 +8825,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         var data = event.data;
         if (data.type === 'camera_ready' || data.type === 'video_ready') {
+            parentVideoHandedOff = true;
             liveIframeImageSeen = true;
             lastLiveIframeImageAt = Date.now();
             publisherReconnectGraceUntil = 0;
@@ -8737,6 +8836,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (data.type === 'ready') {
                 onLiveStudentIframeReady(state);
             } else {
+                parentVideoHandedOff = false;
                 scheduleParentStreamRelay();
             }
             return;
