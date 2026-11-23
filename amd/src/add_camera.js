@@ -7546,7 +7546,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
             // JPEG, not PNG: a full desktop as PNG is several megabytes and this
             // rides on a form post.
-            return canvas.toDataURL('image/jpeg', quality || 0.6);
+            return canvas.toDataURL('image/jpeg', quality || 0.82);
         };
 
         var fallback = function() {
@@ -7608,7 +7608,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return Promise.resolve(null);
         }
         var maxwidth = (opts && opts.maxWidth) || 0;
-        var quality = (opts && opts.quality) || 0.6;
+        var quality = (opts && opts.quality) || 0.82;
         return new Promise(function(resolve) {
             var done = false;
             var finish = function(value) {
@@ -7671,8 +7671,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var AWAY_CAPTURE_MAX = 20;
     /** Ceiling on capture attempts per absence, stored or discarded. */
     var AWAY_CAPTURE_ATTEMPTS_MAX = 40;
-    /** Downscale away stills: a window title stays readable at 1280 wide. */
-    var AWAY_CAPTURE_WIDTH = 1280;
+    /** Keep stills near the monitor size so report text stays readable. */
+    var AWAY_CAPTURE_WIDTH = 1920;
     /** Grace before the first away still, so the window switch has landed. */
     var AWAY_FIRST_CAPTURE_DELAY = 700;
     /**
@@ -7754,7 +7754,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     document.visibilityState !== 'visible') {
                 return;
             }
-            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
+            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82})
                 .then(function(img) {
                     return hashScreenStill(img).then(function(hash) {
                         // Only trust a reference taken while still on the exam
@@ -7930,7 +7930,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function captureAwayStill(session, first) {
         // A longer timeout than the foreground path uses: the iframe doing the
         // drawing sits in this same hidden tab, so it is throttled too.
-        requestScreenStill(4000, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
+        requestScreenStill(4000, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82})
             .then(function(img) {
                 if (!img || awayCaptureSession !== session) {
                     return null;
@@ -10704,7 +10704,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
 
         var still = (screenShareGranted && screenCaptureTrack && screenShotDuringAttempt()) ?
-            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55}) :
+            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82}) :
             Promise.resolve('');
         still.then(function(screenimg) {
             Service.call('store_image', {
@@ -10753,7 +10753,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 return;
             }
             taken += 1;
-            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.55})
+            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82})
                 .then(function(img) {
                     if (img) {
                         recordScreenEvent('awayscreenshot', cmid, attemptid, mainimage, img);

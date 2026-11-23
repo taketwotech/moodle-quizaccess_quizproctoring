@@ -1760,6 +1760,26 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
 }
 
 /**
+ * Whether this stored image is a shared-screen still rather than a webcam frame.
+ *
+ * Tab-switch and split-screen warnings carry the same kind of still. So do the
+ * periodic "on the attempt page" captures and the unchanged-screen records.
+ * Those have to stay readable in the report, so they use the screen size as well.
+ *
+ * @param string $status Image status
+ * @return bool
+ */
+function quizaccess_quizproctoring_is_screen_still($status) {
+    return in_array($status, [
+        QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+        QUIZACCESS_QUIZPROCTORING_SCREENOK,
+        QUIZACCESS_QUIZPROCTORING_SCREENSAME,
+        QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED,
+        QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
+    ], true);
+}
+
+/**
  * Compress image data to target size (15-20KB) while preserving quality for proctoring analysis.
  *
  * @package    quizaccess_quizproctoring
@@ -1770,9 +1790,10 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
  * @param int $targetsize Target size in bytes (default 17500 = ~17.5KB)
  * @param int $maxwidth Maximum stored image width in pixels
  * @param int $maxheight Maximum stored image height in pixels
+ * @param int $minquality Lowest JPEG quality to accept before keeping the image over the target size
  * @return string|false Compressed JPEG image data or false on failure
  */
-function quizproctoring_compress_image($imagedata, $targetsize = 17500, $maxwidth = 320, $maxheight = 240) {
+function quizproctoring_compress_image($imagedata, $targetsize = 17500, $maxwidth = 320, $maxheight = 240, $minquality = 40) {
     // Check if GD extension is available.
     if (!function_exists('imagecreatefromstring') || !function_exists('imagejpeg')) {
         return false;
@@ -1811,7 +1832,7 @@ function quizproctoring_compress_image($imagedata, $targetsize = 17500, $maxwidt
     }
 
     // Binary search for optimal quality to hit target size.
-    $minquality = 40;
+    $minquality = max(40, min(85, (int) $minquality));
     $maxquality = 85;
     $bestquality = 70;
     $bestdata = null;
@@ -1844,9 +1865,9 @@ function quizproctoring_compress_image($imagedata, $targetsize = 17500, $maxwidt
         return $bestdata;
     }
 
-    // Fallback: use quality 65.
+    // Fallback: stay at the caller's quality floor when even that is over the target.
     ob_start();
-    imagejpeg($sourceimage, null, 65);
+    imagejpeg($sourceimage, null, $minquality);
     $compressed = ob_get_clean();
     imagedestroy($sourceimage);
     return $compressed;
@@ -2051,8 +2072,14 @@ function quizproctoring_storeimage(
         $base64string = preg_replace('/^data:image\/\w+;base64,/', '', $data);
         $imagedata = base64_decode($base64string);
 
-        // Compress image to target size (15-20KB).
-        $compresseddata = quizproctoring_compress_image($imagedata, 17500);
+        // Webcam frames stay small. A shared-screen still is stored at up to
+        // 1280px and about 100KB. 1920px cannot fit in 100KB without turning
+        // the text into a blur.
+        if (quizaccess_quizproctoring_is_screen_still($status)) {
+            $compresseddata = quizproctoring_compress_image($imagedata, 100000, 1280, 800, 40);
+        } else {
+            $compresseddata = quizproctoring_compress_image($imagedata, 17500);
+        }
         if ($compresseddata === false) {
             // Fallback to original if compression fails.
             $compresseddata = $imagedata;

@@ -63,6 +63,85 @@ function($, ModalFactory, Templates, str, notification, Service) {
     }
 
     /**
+     * Make the lightbox frame match the picture currently in it.
+     *
+     * The picture is given a size of its own. The white frame is a separate
+     * element and stays on the previous image's size unless it is set too, so a
+     * screen capture opened after the main photo spills out of the small frame.
+     *
+     * @return {void}
+     */
+    function syncLightboxFrame() {
+        var image = $('.lightbox .lb-image');
+        var outer = $('.lb-outerContainer');
+        if (!image.length || !outer.length) {
+            return;
+        }
+        var width = Math.round(image.width());
+        var height = Math.round(image.height());
+        if (!width || !height) {
+            return;
+        }
+        var borderX = (parseInt(image.css('border-left-width'), 10) || 0) +
+            (parseInt(image.css('border-right-width'), 10) || 0);
+        var borderY = (parseInt(image.css('border-top-width'), 10) || 0) +
+            (parseInt(image.css('border-bottom-width'), 10) || 0);
+        var frameWidth = width + borderX;
+        var frameHeight = height + borderY;
+        outer.css({width: frameWidth, height: frameHeight});
+        $('.lb-dataContainer').width(frameWidth);
+        $('.lb-prevLink, .lb-nextLink').height(frameHeight);
+    }
+
+    /**
+     * Fit the open lightbox to this image.
+     *
+     * @param {string} src Image URL
+     * @return {void}
+     */
+    function fitOpenLightboxImage(src) {
+        var image = $('.lightbox .lb-image');
+        if (!image.length || !src) {
+            return;
+        }
+        var probe = new Image();
+        probe.onload = function() {
+            var outer = $('.lb-outerContainer');
+            var measured = function(el, property) {
+                return parseInt($(el).css(property), 10) || 0;
+            };
+            var maxWidth = $(window).width() -
+                measured(outer, 'padding-left') - measured(outer, 'padding-right') -
+                measured(image, 'border-left-width') - measured(image, 'border-right-width') - 20;
+            var maxHeight = $(window).height() -
+                measured(outer, 'padding-top') - measured(outer, 'padding-bottom') -
+                measured(image, 'border-top-width') - measured(image, 'border-bottom-width') - 120;
+            var width = probe.width;
+            var height = probe.height;
+            if (!width || !height) {
+                image.css('visibility', '');
+                return;
+            }
+            if (width > maxWidth || height > maxHeight) {
+                if ((width / maxWidth) > (height / maxHeight)) {
+                    height = parseInt(height / (width / maxWidth), 10);
+                    width = maxWidth;
+                } else {
+                    width = parseInt(width / (height / maxHeight), 10);
+                    height = maxHeight;
+                }
+            }
+            image.width(width).height(height).css('visibility', '');
+            syncLightboxFrame();
+        };
+        probe.onerror = function() {
+            image.css('visibility', '');
+        };
+        image.css('visibility', 'hidden').attr('src', src);
+        probe.src = src;
+    }
+
+    /**
      * Reprocess pending images in sequential batches (wait for each batch to finish).
      *
      * @param {object} options Handler options
@@ -791,15 +870,20 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                             lightbox.start($(this));
                                             $('.lb-next, .lb-prev').off('click').on('click', function(event) {
                                                 event.preventDefault();
+                                                event.stopImmediatePropagation();
                                                 if ($(this).hasClass('lb-next')) {
                                                     index = (index + 1) % totalImages;
                                                 } else if ($(this).hasClass('lb-prev')) {
                                                     index = (index - 1 + totalImages) % totalImages;
                                                 }
                                                 var link = imagesInThisModal.eq(index);
-                                                $('.lb-image').attr('src', link.attr('href'));
+                                                fitOpenLightboxImage(link.attr('href'));
                                                 $('.lb-caption').text(link.attr('data-title') || '');
                                                 $('.lb-num').text('Image ' + (index + 1) + ' of ' + totalImages);
+                                                // Lightbox sizes the picture on its own and leaves the
+                                                // frame behind. Catch that after it finishes.
+                                                window.setTimeout(syncLightboxFrame, 50);
+                                                window.setTimeout(syncLightboxFrame, 750);
                                             });
                                         });
                                         $('.image-link').on('lightbox:open', function() {
