@@ -6830,13 +6830,21 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             tracks: clones,
         };
         if (isWebKitBrowser()) {
-            targetWindow.postMessage(payload, externalserver, clones);
-            return;
+            try {
+                targetWindow.postMessage(payload, externalserver, clones);
+                return;
+            } catch (transferErr) {
+                console.warn('[QuizProctoring] Transferring tracks failed in WebKit, trying structured clone:', transferErr);
+            }
         }
         try {
             targetWindow.postMessage(payload, externalserver);
         } catch (cloneErr) {
-            targetWindow.postMessage(payload, externalserver, clones);
+            try {
+                targetWindow.postMessage(payload, externalserver, clones);
+            } catch (err) {
+                console.error('[QuizProctoring] Failed to post parent media tracks:', err);
+            }
         }
     }
 
@@ -6913,18 +6921,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             });
             return;
         }
-        // Structured clone leaves these copies running here. Transfer has
-        // already ended them. Either way the quiz keeps the original tracks.
-        clones.forEach(function(track) {
-            if (track.readyState !== 'live') {
-                return;
-            }
-            try {
-                track.stop();
-            } catch (stopErr) {
-                // Ignore.
-            }
-        });
     }
 
     /**
@@ -9042,6 +9038,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 'allow': 'camera; microphone; autoplay; fullscreen',
             })
             .on('load', function() {
+                if (!iframe.attr('src')) {
+                    return;
+                }
                 postStudentIframeInit(iframe[0].contentWindow, liveUseParentMedia);
             });
         iframeContainer.append(iframe);
