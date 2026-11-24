@@ -169,6 +169,14 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 get_string('viewproctoringreport', 'quizaccess_quizproctoring'),
                 'get'
             );
+            $button .= $OUTPUT->single_button(
+                new moodle_url('/mod/quiz/accessrule/quizproctoring/attemptreport.php', [
+                    'cmid' => $id,
+                    'quizid' => $getquiz->instance,
+                ]),
+                get_string('viewattemptreport', 'quizaccess_quizproctoring'),
+                'get'
+            );
         }
         $isactive = get_config('quizaccess_quizproctoring', 'getuserinfo');
         if ($isactive === '0' && $isadmin) {

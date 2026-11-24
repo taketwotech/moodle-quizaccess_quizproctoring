@@ -1,0 +1,546 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+/**
+ * Attempt proctoring report, rendered with Moodle's table_sql.
+ *
+ * @package    quizaccess_quizproctoring
+ * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+
+namespace quizaccess_quizproctoring\table;
+
+defined('MOODLE_INTERNAL') || die();
+
+global $CFG;
+require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+
+/**
+ * One row per proctored quiz attempt.
+ *
+ * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+class attempt_report extends \table_sql {
+    /** @var int */
+    protected $cmid;
+
+    /** @var int */
+    protected $quizid;
+
+    /** @var \stdClass */
+    protected $quiz;
+
+    /** @var int */
+    protected $courseid;
+
+    /** @var array Proctor alerts for the current page, keyed by attempt id */
+    protected $alertsbyattempt = [];
+
+    /**
+     * @param int $cmid Course module id
+     * @param int $quizid Quiz id
+     * @param int $courseid Course id
+     * @param int $groupid Group filter, 0 for everyone
+     * @param string $scoreband Proctor score filter
+     */
+    public function __construct(int $cmid, int $quizid, int $courseid, int $groupid = 0, string $scoreband = '') {
+        global $DB;
+        parent::__construct('attemptoverviewtable');
+        $this->cmid = $cmid;
+        $this->quizid = $quizid;
+        $this->courseid = $courseid;
+        $this->quiz = $DB->get_record('quiz', ['id' => $quizid], 'id, grade, sumgrades, decimalpoints', MUST_EXIST);
+
+        $this->define_columns([
+            'attempt',
+            'fullname',
+            'score',
+            'sumgrades',
+            'imagecount',
+            'alertcount',
+            'isautosubmit',
+            'report',
+            'deleteimages',
+        ]);
+        $this->define_headers([
+            get_string('attempts', 'quizaccess_quizproctoring'),
+            get_string('fullname', 'quizaccess_quizproctoring'),
+            get_string('attemptreportscore', 'quizaccess_quizproctoring'),
+            get_string('grades', 'quizaccess_quizproctoring'),
+            get_string('proctoringevidence', 'quizaccess_quizproctoring'),
+            get_string('proctoralert', 'quizaccess_quizproctoring'),
+            get_string('isautosubmit', 'quizaccess_quizproctoring'),
+            get_string('generatereport', 'quizaccess_quizproctoring'),
+            get_string('actions', 'quizaccess_quizproctoring'),
+        ]);
+        $this->no_sorting('report');
+        $this->no_sorting('deleteimages');
+        $this->sortable(true, 'attempt', SORT_DESC);
+        $this->collapsible(false);
+        $this->set_attribute('id', 'attemptoverviewtable');
+        $this->set_attribute('class', 'attempt-overview-table generaltable');
+        $this->column_class('fullname', 'attempt-overview-namecell');
+
+        [$fields, $from, $where, $params] = $this->build_sql($quizid, $courseid, $groupid, $scoreband);
+        $this->set_sql($fields, $from, $where, $params);
+    }
+
+    /**
+     * SQL for one page of attempts.
+     *
+     * The user table is not aliased so the core initials bar can filter on firstname and lastname.
+     *
+     * @param int $quizid Quiz id
+     * @param int $courseid Course id
+     * @param int $groupid Group filter
+     * @param string $scoreband Proctor score filter
+     * @return array
+     */
+    protected function build_sql(int $quizid, int $courseid, int $groupid, string $scoreband = ''): array {
+        global $DB;
+
+        $screenin = quizaccess_quizproctoring_screen_evidence_sql('ovscr');
+        $screenout = quizaccess_quizproctoring_screen_evidence_sql('ovnot');
+        $params = [
+            'quizid' => $quizid,
+            'quizidpick' => $quizid,
+            'status' => 'M',
+            'quizidimg' => $quizid,
+            'quizidmimg' => $quizid,
+            'quizidau' => $quizid,
+            'quizidalert' => $quizid,
+        ];
+        $params += $screenin['params'];
+        $params += $screenout['params'];
+
+        $groupjoin = '';
+        if ($groupid > 0 && $DB->record_exists('groups', ['id' => $groupid, 'courseid' => $courseid])) {
+            $groupjoin = " JOIN {groups_members} gm ON gm.userid = {user}.id AND gm.groupid = :groupid ";
+            $params['groupid'] = $groupid;
+        }
+
+        $fields = "qa.id AS attemptid, qa.attempt, qa.userid, qa.sumgrades, qa.timefinish,
+                   {user}.firstname, {user}.lastname, {user}.firstnamephonetic, {user}.lastnamephonetic,
+                   {user}.middlename, {user}.alternatename, {user}.username, {user}.email,
+                   qmp.isautosubmit, sc.score, sc.band,
+                   COALESCE(alc.alertcount, 0) AS alertcount,
+                   COALESCE(img.images, 0) AS images,
+                   COALESCE(img.screens, 0) AS screens,
+                   COALESCE(mimg.mains, 0) AS mains,
+                   COALESCE(au.audios, 0) AS audios,
+                   (COALESCE(img.images, 0) + COALESCE(mimg.mains, 0)) AS imagecount";
+
+        $from = "{quiz_attempts} qa
+            JOIN {user} ON {user}.id = qa.userid
+            JOIN (
+                SELECT attemptid, MAX(id) AS id
+                  FROM {quizaccess_quizproctoring_ma}
+                 WHERE quizid = :quizidpick AND deleted = 0 AND image_status = :status
+              GROUP BY attemptid
+            ) qpick ON qpick.attemptid = qa.id
+            JOIN {quizaccess_quizproctoring_ma} qmp ON qmp.id = qpick.id
+            $groupjoin
+            LEFT JOIN {quizaccess_quizproctoring_sc} sc ON sc.attemptid = qa.id
+            LEFT JOIN (
+                SELECT attemptid,
+                       SUM(CASE WHEN userimg IS NOT NULL AND userimg <> ''
+                                 AND (image_status IS NULL OR image_status <> 'M')
+                                 AND {$screenout['sql_not']}
+                            THEN 1 ELSE 0 END) AS images,
+                       SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND {$screenin['sql_is']}
+                            THEN 1 ELSE 0 END) AS screens
+                  FROM {quizaccess_quizproctoring_da}
+                 WHERE quizid = :quizidimg AND deleted = 0
+              GROUP BY attemptid
+            ) img ON img.attemptid = qa.id
+            LEFT JOIN (
+                SELECT attemptid, COUNT(1) AS mains
+                  FROM {quizaccess_quizproctoring_ma}
+                 WHERE quizid = :quizidmimg AND deleted = 0
+                   AND userimg IS NOT NULL AND userimg <> ''
+              GROUP BY attemptid
+            ) mimg ON mimg.attemptid = qa.id
+            LEFT JOIN (
+                SELECT attemptid, COUNT(1) AS audios
+                  FROM {quizaccess_quizproctoring_au}
+                 WHERE quizid = :quizidau AND deleted = 0
+              GROUP BY attemptid
+            ) au ON au.attemptid = qa.id
+            LEFT JOIN (
+                SELECT attemptid, COUNT(1) AS alertcount
+                  FROM {quizaccess_quizproctoring_al}
+                 WHERE quizid = :quizidalert
+                   AND alertmessage IS NOT NULL AND alertmessage <> ''
+              GROUP BY attemptid
+            ) alc ON alc.attemptid = qa.id";
+
+        $where = 'qa.quiz = :quizid';
+        if ($scoreband === 'gt75') {
+            $where .= ' AND sc.score > 75';
+        } else if ($scoreband === '50to75') {
+            $where .= ' AND sc.score >= 50 AND sc.score <= 75';
+        } else if ($scoreband === '25to50') {
+            $where .= ' AND sc.score > 25 AND sc.score < 50';
+        } else if ($scoreband === 'le25') {
+            $where .= ' AND sc.score <= 25';
+        }
+
+        return [$fields, $from, $where, $params];
+    }
+
+    /**
+     * Load the proctor alerts for the attempts on this page.
+     *
+     * @param int $pagesize Page size
+     * @param bool $useinitialsbar Initials bar
+     */
+    public function query_db($pagesize, $useinitialsbar = true) {
+        global $DB;
+
+        parent::query_db($pagesize, $useinitialsbar);
+        $this->alertsbyattempt = [];
+        if (empty($this->rawdata)) {
+            return;
+        }
+
+        $attemptids = [];
+        foreach ($this->rawdata as $row) {
+            $attemptids[] = (int) $row->attemptid;
+        }
+        [$insql, $params] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
+        $params['quizid'] = $this->quizid;
+        $alerts = $DB->get_records_sql(
+            "SELECT id, attemptid, alertmessage, teacherid, timecreated
+               FROM {quizaccess_quizproctoring_al}
+              WHERE quizid = :quizid AND attemptid $insql
+                AND alertmessage IS NOT NULL AND alertmessage <> ''
+           ORDER BY timecreated ASC",
+            $params
+        );
+
+        $teacherids = [];
+        foreach ($alerts as $alert) {
+            if (!empty($alert->teacherid)) {
+                $teacherids[(int) $alert->teacherid] = (int) $alert->teacherid;
+            }
+        }
+        $teachers = [];
+        if ($teacherids) {
+            [$tinsql, $tparams] = $DB->get_in_or_equal(array_values($teacherids), SQL_PARAMS_NAMED, 'tid');
+            $teacherrecords = $DB->get_records_sql(
+                "SELECT id, firstname, lastname, firstnamephonetic, lastnamephonetic, middlename, alternatename
+                   FROM {user}
+                  WHERE id $tinsql",
+                $tparams
+            );
+            foreach ($teacherrecords as $teacher) {
+                $teachers[$teacher->id] = fullname($teacher);
+            }
+        }
+
+        foreach ($alerts as $alert) {
+            $this->alertsbyattempt[$alert->attemptid][] = [
+                'message' => $alert->alertmessage,
+                'time' => userdate($alert->timecreated, get_string('strftimerecent', 'langconfig')),
+                'timestamp' => (int) $alert->timecreated,
+                'teacher' => $teachers[$alert->teacherid] ?? '',
+            ];
+        }
+    }
+
+    /**
+     * @param string $text Visible label
+     * @param string $tone green, amber, red or muted
+     * @return string
+     */
+    protected function pill(string $text, string $tone): string {
+        $tone = in_array($tone, ['green', 'amber', 'red', 'muted'], true) ? $tone : 'muted';
+        return \html_writer::span($text, 'attempt-overview-pill attempt-overview-pill-' . $tone);
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_attempt($row) {
+        return \html_writer::link('#', (int) $row->attempt, [
+            'class' => 'attempt-overview-attempt',
+            'data-cmid' => $this->cmid,
+            'data-attemptid' => (int) $row->attemptid,
+        ]);
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_fullname($row) {
+        $profileurl = new \moodle_url('/user/view.php', [
+            'id' => $row->userid,
+            'course' => $this->courseid,
+        ]);
+        return \html_writer::link($profileurl, fullname($row), ['class' => 'attempt-overview-name']);
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_score($row) {
+        $journeyurl = new \moodle_url('/mod/quiz/accessrule/quizproctoring/attemptjourney.php', [
+            'cmid' => $this->cmid,
+            'quizid' => $this->quizid,
+            'attemptid' => $row->attemptid,
+        ]);
+        if ($row->score === null || $row->band === null) {
+            $score = \html_writer::span(
+                get_string('scorenotyet', 'quizaccess_quizproctoring'),
+                'attempt-overview-unscored'
+            );
+        } else if ($row->band === 'notassessable') {
+            $score = $this->pill(get_string('scoreband_notassessable', 'quizaccess_quizproctoring'), 'muted');
+        } else {
+            $tones = [
+                'clean' => 'green',
+                'review' => 'amber',
+                'serious' => 'red',
+            ];
+            $score = $this->pill((int) $row->score . '%', $tones[$row->band] ?? 'muted');
+        }
+        $score .= \html_writer::link(
+            $journeyurl,
+            get_string('detailjourney', 'quizaccess_quizproctoring'),
+            ['class' => 'attempt-overview-link']
+        );
+        return \html_writer::div($score, 'attempt-overview-score');
+    }
+
+    /**
+     * Quiz grade for a finished attempt.
+     *
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_sumgrades($row) {
+        return $this->export_grade($row);
+    }
+
+    /**
+     * Plain quiz grade, matching the review attempts list.
+     *
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function export_grade(\stdClass $row): string {
+        if ($row->sumgrades === null || empty($row->timefinish)) {
+            return '-';
+        }
+        $rawgrade = (float) $row->sumgrades;
+        $maxsumgrades = (float) ($this->quiz->sumgrades ?? 0);
+        $maxgrade = (float) ($this->quiz->grade ?? 0);
+        $scaledgrade = $maxsumgrades > 0 ? $rawgrade * $maxgrade / $maxsumgrades : 0;
+        $formattedgrade = quiz_format_grade($this->quiz, $scaledgrade);
+        $formattedmaxgrade = quiz_format_grade($this->quiz, $maxgrade);
+        if ($maxgrade <= 0) {
+            return $formattedgrade;
+        }
+        if (abs($maxgrade - 100) < 0.01) {
+            $percentage = format_float($scaledgrade, $this->quiz->decimalpoints, true, true);
+            return $formattedgrade . ' / ' . $formattedmaxgrade . ' (' . $percentage . '%)';
+        }
+        return $formattedgrade . ' / ' . $formattedmaxgrade;
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_imagecount($row) {
+        $startdate = $row->timestart
+            ? userdate($row->timestart, get_string('strftimerecent', 'langconfig'))
+            : '';
+        $attrs = [
+            'data-attemptid' => (int) $row->attemptid,
+            'data-cmid' => $this->cmid,
+            'data-quizid' => $this->quizid,
+            'data-userid' => (int) $row->userid,
+            'data-startdate' => $startdate,
+        ];
+        $imageattrs = $attrs + [
+            'class' => 'attempt-overview-chip proctoringimage',
+            'data-evidencetype' => 'webcam',
+        ];
+        $screenattrs = $attrs + [
+            'class' => 'attempt-overview-chip proctoringimage',
+            'data-evidencetype' => 'screen',
+        ];
+        $evidence = \html_writer::link(
+            '#',
+            get_string('evidenceimages', 'quizaccess_quizproctoring', (int) $row->images + (int) $row->mains),
+            $imageattrs
+        );
+        $evidence .= \html_writer::link(
+            '#',
+            get_string('evidencescreens', 'quizaccess_quizproctoring', (int) $row->screens),
+            $screenattrs
+        );
+        if ((int) $row->audios > 0) {
+            $evidence .= \html_writer::link(
+                '#',
+                get_string('evidenceaudio', 'quizaccess_quizproctoring', (int) $row->audios),
+                $attrs + ['class' => 'attempt-overview-chip proctoringaudio']
+            );
+        } else {
+            $evidence .= \html_writer::span(
+                get_string('evidenceaudio', 'quizaccess_quizproctoring', 0),
+                'attempt-overview-chip attempt-overview-chip-static'
+            );
+        }
+        return \html_writer::div($evidence, 'attempt-overview-evidence');
+    }
+
+    /**
+     * Bell and count, the same control used on the review attempts list.
+     *
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_alertcount($row) {
+        $alerts = $this->alertsbyattempt[$row->attemptid] ?? [];
+        if (!$alerts) {
+            return '-';
+        }
+        $alertcount = count($alerts);
+        $warningtext = $alertcount == 1
+            ? trim(get_string('warning', 'quizaccess_quizproctoring'))
+            : trim(get_string('warnings', 'quizaccess_quizproctoring'));
+        $json = htmlspecialchars(json_encode($alerts), ENT_QUOTES, 'UTF-8');
+        return '<span class="alert-icon-wrapper" style="position: relative; display: inline-block; vertical-align: middle;">' .
+            '<i class="icon fa fa-bell alert-icon" ' .
+                'style="color: #dc3545; font-size: 1.2em; cursor: pointer; vertical-align: middle; transition: color 0.2s;" ' .
+                'data-alerts="' . $json . '" ' .
+                'data-attemptid="' . (int) $row->attemptid . '" ' .
+                'title="' . s($alertcount . ' ' . $warningtext) . '">' .
+            '</i>' .
+            '<span class="alert-badge-count" ' .
+                  'style="position: absolute; top: -5px; right: -8px; background-color: #dc3545; ' .
+                         'color: white; border-radius: 50%; width: 18px; height: 18px; ' .
+                         'font-size: 10px; font-weight: bold; display: flex; align-items: center; ' .
+                         'justify-content: center; line-height: 1;">' .
+                $alertcount .
+            '</span>' .
+        '</span>';
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_isautosubmit($row) {
+        if (!empty($row->isautosubmit)) {
+            return $this->pill(get_string('yes', 'quizaccess_quizproctoring'), 'red');
+        }
+        return $this->pill(get_string('no', 'quizaccess_quizproctoring'), 'green');
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_report($row) {
+        global $OUTPUT;
+        $label = get_string('generatereport', 'quizaccess_quizproctoring');
+        $url = new \moodle_url('/mod/quiz/accessrule/quizproctoring/userreport.php', [
+            'attemptid' => $row->attemptid,
+            'quizid' => $this->quizid,
+            'userid' => $row->userid,
+            'username' => $row->username,
+        ]);
+        return $OUTPUT->action_icon(
+            $url,
+            new \pix_icon('t/download', $label, 'moodle', ['class' => 'attempt-overview-icon-download']),
+            null,
+            ['target' => '_blank', 'class' => 'attempt-overview-icon']
+        );
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_deleteimages($row) {
+        return $this->delete_icon($row, 'deleteimages', 'deleteattemptimages', 'actions');
+    }
+
+    /**
+     * Rows for the CSV and PDF export, in attempt order.
+     *
+     * @return array
+     */
+    public function get_export_records(): array {
+        global $DB;
+        $sql = "SELECT {$this->sql->fields}
+                  FROM {$this->sql->from}
+                 WHERE {$this->sql->where}
+              ORDER BY qa.attempt DESC";
+        return $DB->get_records_sql($sql, $this->sql->params);
+    }
+
+    /**
+     * Plain proctor score for an export cell.
+     *
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function export_score(\stdClass $row): string {
+        if ($row->score === null || $row->band === null) {
+            return get_string('scorenotyet', 'quizaccess_quizproctoring');
+        }
+        if ($row->band === 'notassessable') {
+            return get_string('scoreband_notassessable', 'quizaccess_quizproctoring');
+        }
+        return (int) $row->score . '%';
+    }
+
+    /**
+     * @param \stdClass $row Attempt row
+     * @param string $param deleteimages or deleteaudio
+     * @param string $confirmkey Confirmation string
+     * @param string $labelkey Icon label string
+     * @return string
+     */
+    protected function delete_icon(\stdClass $row, string $param, string $confirmkey, string $labelkey): string {
+        global $OUTPUT;
+        $label = get_string($labelkey, 'quizaccess_quizproctoring');
+        $url = new \moodle_url($this->baseurl, [
+            $param => $row->attemptid,
+            'sesskey' => sesskey(),
+        ]);
+        $confirm = new \confirm_action(get_string($confirmkey, 'quizaccess_quizproctoring', (object) [
+            'attempt' => $row->attempt,
+            'name' => fullname($row),
+        ]));
+        return $OUTPUT->action_icon(
+            $url,
+            new \pix_icon('t/delete', $label, 'moodle', ['class' => 'attempt-overview-icon-delete']),
+            $confirm,
+            ['class' => 'attempt-overview-icon']
+        );
+    }
+}

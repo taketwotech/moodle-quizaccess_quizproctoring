@@ -121,4 +121,13 @@ $functions = [
         'ajax' => true,
         'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
     ],
+    'quizaccess_quizproctoring_get_attempt_summary' => [
+        'classname' => 'quizaccess_quizproctoring\external\get_attempt_summary',
+        'methodname' => 'execute',
+        'description' => 'Attempt summary and device information for the attempt report.',
+        'type' => 'read',
+        'ajax' => true,
+        'readonlysession' => true,
+        'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
+    ],
 ];
