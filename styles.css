@@ -2366,3 +2366,380 @@ body.proctorlink-screenshare-fallback::before {
         max-width: 100%;
     }
 }
+
+#attemptoverviewtable td {
+    vertical-align: middle;
+}
+
+#attemptoverviewtable a.attempt-overview-name {
+    font-weight: 700;
+    color: #1f2933;
+    text-decoration: none;
+}
+
+#attemptoverviewtable a.attempt-overview-name:hover,
+#attemptoverviewtable a.attempt-overview-name:focus {
+    text-decoration: underline;
+}
+
+#attemptoverviewtable a.attempt-overview-attempt {
+    font-weight: 600;
+    color: #1d4ed8;
+}
+
+.attempt-popup-tabs {
+    margin-bottom: 16px;
+}
+
+.attempt-popup-pane.is-hidden {
+    display: none;
+}
+
+.attempt-summary-table {
+    width: 100%;
+    margin-bottom: 0;
+}
+
+.attempt-summary-table th,
+.attempt-summary-table td:first-child {
+    font-weight: 600;
+}
+
+.attempt-summary-table td:first-child,
+.attempt-summary-table th:first-child {
+    width: 40%;
+}
+
+button.attempt-overview-journey {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+}
+
+button.attempt-overview-journey:hover .attempt-overview-pill,
+button.attempt-overview-journey:focus .attempt-overview-pill,
+button.attempt-overview-journey:hover .attempt-overview-unscored,
+button.attempt-overview-journey:focus .attempt-overview-unscored {
+    outline: 2px solid #0b5ed7;
+    outline-offset: 2px;
+}
+
+.attempt-overview-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.attempt-overview-pill-green {
+    background: #e5f6ea;
+    color: #17803d;
+}
+
+.attempt-overview-pill-amber {
+    background: #fff4d6;
+    color: #946200;
+}
+
+.attempt-overview-pill-red {
+    background: #fde8e8;
+    color: #c92a2a;
+}
+
+.attempt-overview-pill-muted,
+.attempt-overview-unscored {
+    background: #f1f3f5;
+    color: #6c757d;
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.attempt-overview-unscored {
+    display: inline-block;
+}
+
+.attempt-overview-chip {
+    display: inline-flex;
+    align-items: center;
+    margin: 0 6px 6px 0;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #e7f0ff;
+    color: #1d4ed8;
+    font-weight: 700;
+    font-size: 13px;
+    line-height: 1.5;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.attempt-overview-chip:hover,
+.attempt-overview-chip:focus {
+    background: #d7e6ff;
+    color: #1e40af;
+    text-decoration: none;
+}
+
+.attempt-overview-chip-static {
+    cursor: default;
+}
+
+.attempt-overview-chip-static:hover {
+    background: #e7f0ff;
+    color: #1d4ed8;
+}
+
+.attempt-overview-evidence {
+    min-width: 8rem;
+}
+
+.attempt-overview-icon {
+    border: 0;
+    background: transparent;
+    padding: 4px 6px;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.attempt-overview-icon .icon {
+    margin: 0;
+    font-size: 18px;
+}
+
+.attempt-overview-icon-download,
+#attemptoverviewtable .attempt-overview-icon-download {
+    color: #17803d;
+}
+
+.attempt-overview-icon-download:hover,
+.attempt-overview-icon-download:focus {
+    color: #0f5c2c;
+}
+
+.attempt-overview-icon-delete,
+#attemptoverviewtable .attempt-overview-icon-delete {
+    color: #e03131;
+}
+
+.attempt-report-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    margin: 0 0 12px;
+}
+
+.attempt-report-heading .attempt-overview-intro {
+    margin: 0;
+}
+
+.attempt-report-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 18px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 0 16px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+
+.attempt-report-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.attempt-report-toolbar .attempt-report-actions .btn {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    border-radius: 6px;
+}
+
+.attempt-report-toolbar .attempt-report-actions .btn-secondary {
+    color: #0b3d91;
+    background: #e7f0fb;
+    border: 1px solid #8eb4e8;
+}
+
+.attempt-report-toolbar .attempt-report-actions .btn-secondary:hover,
+.attempt-report-toolbar .attempt-report-actions .btn-secondary:focus {
+    color: #072e6e;
+    background: #d6e6f8;
+    border-color: #5b93db;
+}
+
+.attempt-report-filters {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    width: auto;
+    margin: 0;
+    padding-left: 0;
+    border-left: 0;
+}
+
+.attempt-report-filter {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+}
+
+.attempt-report-filter label {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: #1b2838;
+    white-space: nowrap;
+}
+
+.attempt-report-toolbar .attempt-report-filter select {
+    width: auto;
+    min-width: 11rem;
+    max-width: 16rem;
+    height: 38px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    font-weight: 600;
+    color: #1b2838;
+    background-color: #fff;
+    border: 1px solid #5f6e7c;
+    border-radius: 6px;
+}
+
+.attempt-overview-icon-delete:hover,
+.attempt-overview-icon-delete:focus {
+    color: #a51111;
+}
+
+.attempt-overview-intro {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.attempt-journey-list {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
+}
+
+.attempt-journey-list li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid #e9ecef;
+}
+
+.attempt-journey-time {
+    color: #6b7280;
+    min-width: 12rem;
+}
+
+.attempt-journey-kind {
+    font-weight: 700;
+}
+
+.attempt-journey-extra {
+    color: #4b5563;
+}
+
+.attempt-journey-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.attempt-journey-question {
+    font-weight: 600;
+}
+
+.attempt-journey-thumb-link {
+    flex: 0 0 auto;
+    line-height: 0;
+}
+
+.attempt-journey-thumb {
+    width: 72px;
+    height: 54px;
+    object-fit: cover;
+    border: 1px solid #d0d7de;
+    border-radius: 4px;
+    background: #f8f9fa;
+}
+
+.attempt-journey-list li.attempt-journey-tab {
+    align-items: flex-start;
+    background: #f4f8ff;
+    border: 1px solid #d6e4ff;
+    border-left: 4px solid #3b6fd8;
+    border-radius: 8px;
+    margin-bottom: 10px;
+    padding: 12px 14px;
+}
+
+.attempt-journey-route {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+}
+
+.attempt-journey-duration {
+    font-weight: 600;
+}
+
+.attempt-journey-activity ul {
+    list-style: disc;
+    margin: 4px 0 0;
+    padding-left: 1.25rem;
+}
+
+.attempt-journey-activity li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+
+.attempt-journey-action {
+    color: #d35400;
+    font-weight: 700;
+}
+
+.attempt-journey-state {
+    color: #6b7280;
+}
+
+.attempt-journey-thumb-icon {
+    width: 88px;
+    height: 72px;
+    object-fit: contain;
+    background: #f6f1e4;
+}
+
+.attempt-overview-meta {
+    color: #6b7280;
+    margin-top: 8px;
+}

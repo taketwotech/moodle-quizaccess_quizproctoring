@@ -1,0 +1,61 @@
+{{!
+    @template quizaccess_quizproctoring/attempt_report
+
+    Toolbar and hidden fields for the attempt report. The table is Moodle's table_sql.
+
+    Context variables required for this template:
+    * notice - Intro text
+    * overallurl - Course image report URL
+    * overalllabel - View overall report label, including the course name
+    * exportpdf - PDF button label
+    * exportpdfurl - PDF download URL
+    * exportpdfbusy - Label while the PDF is generated
+    * exportcsv - CSV button label
+    * exportcsvurl - CSV download URL
+    * exportcsvbusy - Label while the CSV is generated
+    * cmid - Course module id
+    * quizid - Quiz id
+    * grouplabel - Group filter label
+    * hasgroups - Whether the course has groups
+    * groups - id, name, selected
+    * scorelabel - Score filter label
+    * scoreoptions - value, label, selected
+    * storeallimages - Hidden field read by the evidence modal
+    * enablescreenshare - Hidden field read by the evidence modal
+}}
+<div class="attempt-overview">
+    <div class="attempt-report-heading">
+        <p class="attempt-overview-intro">{{notice}}</p>
+        <a class="btn btn-primary" href="{{overallurl}}">{{overalllabel}}</a>
+    </div>
+    <div class="attempt-report-toolbar">
+        <div class="attempt-report-actions">
+            <a class="btn btn-secondary attempt-report-export" href="{{exportpdfurl}}" data-busy="{{exportpdfbusy}}">{{exportpdf}}</a>
+            <a class="btn btn-secondary attempt-report-export" href="{{exportcsvurl}}" data-busy="{{exportcsvbusy}}">{{exportcsv}}</a>
+        </div>
+        <form class="attempt-report-filters" method="get" action="{{formaction}}">
+            <input type="hidden" name="cmid" value="{{cmid}}">
+            <input type="hidden" name="quizid" value="{{quizid}}">
+            {{#hasgroups}}
+            <div class="attempt-report-filter">
+                <label for="attempt-report-group">{{grouplabel}}</label>
+                <select id="attempt-report-group" name="groupid" class="custom-select">
+                    {{#groups}}
+                    <option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>
+                    {{/groups}}
+                </select>
+            </div>
+            {{/hasgroups}}
+            <div class="attempt-report-filter">
+                <label for="attempt-report-score">{{scorelabel}}</label>
+                <select id="attempt-report-score" name="scoreband" class="custom-select">
+                    {{#scoreoptions}}
+                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                    {{/scoreoptions}}
+                </select>
+            </div>
+        </form>
+    </div>
+</div>
+<input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}" />
+<input type="hidden" id="enablescreenshare" name="enablescreenshare" value="{{enablescreenshare}}" />

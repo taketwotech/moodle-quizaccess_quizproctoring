@@ -624,6 +624,7 @@ class api extends \external_api {
             ),
             'currentPage' => new \external_value(PARAM_INT, 'Current page'),
             'totalPages' => new \external_value(PARAM_INT, 'Page count'),
+            'total' => new \external_value(PARAM_INT, 'Audio recording count'),
         ]);
     }
 

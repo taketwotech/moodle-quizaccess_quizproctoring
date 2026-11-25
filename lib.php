@@ -1606,6 +1606,12 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         // The quiz iframe does not capture. It does hold the upload ticket,
         // which the parent shell reads before it starts the capture loop.
         $frameupload = quizaccess_quizproctoring_frame_upload_params((int) $quizid, (int) $attemptid);
+        if (!empty($attemptid)) {
+            $PAGE->requires->js_call_amd('quizaccess_quizproctoring/tab_session', 'init', [
+                (int) $cmid,
+                (int) $attemptid,
+            ]);
+        }
         $PAGE->requires->js_call_amd('quizaccess_quizproctoring/add_camera', 'init', array_merge([
             (int) $cmid,
             false,
@@ -1732,6 +1738,12 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     ], quizaccess_quizproctoring_frame_upload_params((int) $quizid, (int) $attemptid), [
         quizaccess_quizproctoring_session_mode($quizaproctoring),
     ]));
+    if (!empty($attemptid)) {
+        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/tab_session', 'init', [
+            (int) $cmid,
+            (int) $attemptid,
+        ]);
+    }
     $PAGE->requires->strings_for_js([
         'tabwarning',
         'tabwarningoneleft',

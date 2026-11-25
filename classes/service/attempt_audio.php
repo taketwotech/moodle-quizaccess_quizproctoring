@@ -64,5 +64,6 @@ function quizaccess_quizproctoring_service_attempt_audio($attemptid, $page, $per
         'audios' => $audios,
         'currentPage' => $page,
         'totalPages' => $totalpages,
+        'total' => $totalcount,
     ];
 }

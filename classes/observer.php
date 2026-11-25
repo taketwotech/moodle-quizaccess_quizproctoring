@@ -120,6 +120,7 @@ class observer {
     private static function close_session_from_event($event, $reason) {
         try {
             quizaccess_quizproctoring_close_attempt_session($event->objectid, $reason);
+            tabsessions::close_open_for_attempt((int) $event->objectid);
         } catch (\Throwable $e) {
             return;
         }
@@ -152,6 +153,10 @@ class observer {
                 quizaccess_quizproctoring_delete_audio_file($record);
             }
             $DB->set_field('quizaccess_quizproctoring_au', 'deleted', 1, ['attemptid' => $attemptid]);
+
+            if ($DB->get_manager()->table_exists('quizaccess_quizproctoring_tb')) {
+                $DB->set_field('quizaccess_quizproctoring_tb', 'deleted', 1, ['attemptid' => $attemptid]);
+            }
         }
         self::close_session_from_event($event, 'deleted');
     }

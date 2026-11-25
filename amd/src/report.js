@@ -302,12 +302,43 @@ function($, ModalFactory, Templates, str, notification, Service) {
 
     return {
         reprocessPendingImages: reprocessPendingImages,
-        init: function() {
+        init: function(lightboxUrl) {
+            // Same loader as the attempt report. A plain script tag calls define()
+            // and on Moodle 5.3 that anonymous module stops both popups.
+            if (!window.quizaccessQuizproctoringLightbox && lightboxUrl) {
+                window.jQuery = $;
+                window.quizaccessQuizproctoringLightbox = fetch(lightboxUrl).then(function(response) {
+                    return response.text();
+                }).then(function(src) {
+                    var loader = new Function('jQuery', 'define', 'exports', 'module', src);
+                    loader($, undefined, undefined, undefined);
+                    if (typeof lightbox !== 'undefined' && lightbox.init) {
+                        var originalInit = lightbox.init.bind(lightbox);
+                        var started = false;
+                        lightbox.init = function() {
+                            if (!started) {
+                                started = true;
+                                originalInit();
+                            }
+                        };
+                        lightbox.init();
+                    }
+                    return null;
+                }).catch(function() {
+                    return null;
+                });
+            }
             $(document).ready(function() {
-                if (typeof lightbox !== 'undefined') {
-                    // eslint-disable-next-line no-undef
-                    lightbox.init();
-                }
+                var ready = window.quizaccessQuizproctoringLightbox || Promise.resolve();
+                ready.then(function() {
+                    if (typeof lightbox !== 'undefined' && lightbox.init) {
+                        // eslint-disable-next-line no-undef
+                        lightbox.init();
+                    }
+                    return null;
+                }).catch(function() {
+                    return null;
+                });
             });
             $('#proctoringreporttable').on('click', '.delete-icon', function(event) {
                 event.preventDefault();
@@ -649,21 +680,21 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 });
             });
 
-            $('#attemptsreporttable').on('click', '.proctoringimage', function(event) {
+            $('#attemptsreporttable, #attemptoverviewtable').on('click', '.proctoringimage, .proctoringaudio', function(event) {
                 event.preventDefault();
                 var attemptid = $(this).data('attemptid');
                 var quizid = $(this).data('quizid');
                 var cmid = $(this).data('cmid');
                 var userid = $(this).data('userid');
                 var startdate = $(this).data('startdate');
-                var initialEvidence = $(this).data('evidencetype');
+                var initialEvidence = $(this).hasClass('proctoringaudio') ? 'audio' : $(this).data('evidencetype');
                 var all = false;
-                var evidencetype = (initialEvidence === 'screen' || initialEvidence === 'webcam')
-                    ? initialEvidence : 'webcam';
+                var evidencetype = (initialEvidence === 'screen' || initialEvidence === 'webcam' ||
+                        initialEvidence === 'audio') ? initialEvidence : 'webcam';
                 var modaltitle = M.util.get_string('proctoringimages', 'quizaccess_quizproctoring');
                 var storeAllImages = $('#storeallimages').val();
                 var screenShareEnabled = $('#enablescreenshare').val() === '1';
-                if (!screenShareEnabled) {
+                if (!screenShareEnabled && evidencetype === 'screen') {
                     evidencetype = 'webcam';
                 }
 
@@ -681,21 +712,27 @@ function($, ModalFactory, Templates, str, notification, Service) {
                     $('.imgcheckbox').prop('checked', false);
                     var webcamLabel = M.util.get_string('usersimages', 'quizaccess_quizproctoring');
                     var screenLabel = M.util.get_string('usersscreens', 'quizaccess_quizproctoring');
-                    var tabsHtml = '';
+                    var audioLabel = M.util.get_string('proctoringaudio', 'quizaccess_quizproctoring');
+                    var screenTab = '';
                     if (screenShareEnabled) {
-                        tabsHtml = `
+                        screenTab = `
+                            <li class="nav-item">
+                                <a class="nav-link${evidencetype === 'screen' ? ' active' : ''}" href="#"
+                                    data-evidencetype="screen" role="tab">${screenLabel} <span class="evidence-count"></span></a>
+                            </li>`;
+                    }
+                    var tabsHtml = `
                         <ul class="nav nav-tabs proctoring-evidence-tabs" role="tablist">
                             <li class="nav-item">
                                 <a class="nav-link${evidencetype === 'webcam' ? ' active' : ''}" href="#"
                                     data-evidencetype="webcam" role="tab">${webcamLabel} <span class="evidence-count"></span></a>
                             </li>
+                            ${screenTab}
                             <li class="nav-item">
-                                <a class="nav-link${evidencetype === 'screen' ? ' active' : ''}" href="#"
-                                    data-evidencetype="screen" role="tab">${screenLabel} <span class="evidence-count"></span></a>
+                                <a class="nav-link${evidencetype === 'audio' ? ' active' : ''}" href="#"
+                                    data-evidencetype="audio" role="tab">${audioLabel} <span class="evidence-count"></span></a>
                             </li>
-                        </ul>
-                    `;
-                    }
+                        </ul>`;
                     var checkboxContainer = `
                         <div class="checkbox-container" style="display: none;">
                             <input type="checkbox" class="imgcheckbox" id="imgcheckbox-modal">
@@ -713,7 +750,11 @@ function($, ModalFactory, Templates, str, notification, Service) {
                     return modal;
                 }).then(function(modal) {
                     var allowReprocess = false;
-                    var preferredEvidenceSet = initialEvidence === 'screen' || initialEvidence === 'webcam';
+                    var preferredEvidenceSet = initialEvidence === 'screen' || initialEvidence === 'webcam' ||
+                        initialEvidence === 'audio';
+                    var audiototal = 0;
+                    var webcamtotal = 0;
+                    var screentotal = 0;
 
                     /**
                      * Show or hide modal image controls.
@@ -724,9 +765,9 @@ function($, ModalFactory, Templates, str, notification, Service) {
                     function updateImageControls(pendingcount) {
                         var container = modal.getBody().find('.checkbox-container');
                         var reprocessButton = container.find('.reprocessimages-modal');
-                        // The "view all images" checkbox is for webcam evidence only.
-                        var showCheckbox = storeAllImages === '1' && evidencetype !== 'screen';
-                        var showReprocess = allowReprocess && pendingcount > 0 && evidencetype !== 'screen';
+                        // The "view all images" checkbox and reprocess action are for webcam evidence only.
+                        var showCheckbox = storeAllImages === '1' && evidencetype === 'webcam';
+                        var showReprocess = allowReprocess && pendingcount > 0 && evidencetype === 'webcam';
 
                         if (showCheckbox) {
                             container.find('.imgcheckbox, .image-checkbox').show();
@@ -753,17 +794,49 @@ function($, ModalFactory, Templates, str, notification, Service) {
                     /**
                      * Update tab active state and counts.
                      *
-                     * @param {int} webcamtotal Webcam image count
-                     * @param {int} screentotal Screen capture count
+                     * @param {int} webcamcount Webcam image count
+                     * @param {int} screencount Screen capture count
+                     * @param {int} [audiocount] Audio recording count
                      */
-                    function updateEvidenceTabs(webcamtotal, screentotal) {
+                    function updateEvidenceTabs(webcamcount, screencount, audiocount) {
+                        webcamtotal = webcamcount;
+                        screentotal = screencount;
+                        if (typeof audiocount === 'number') {
+                            audiototal = audiocount;
+                        }
                         var tabs = modal.getBody().find('.proctoring-evidence-tabs');
                         tabs.find('[data-evidencetype="webcam"] .evidence-count')
                             .text(webcamtotal > 0 ? '(' + webcamtotal + ')' : '');
                         tabs.find('[data-evidencetype="screen"] .evidence-count')
                             .text(screentotal > 0 ? '(' + screentotal + ')' : '');
+                        tabs.find('[data-evidencetype="audio"] .evidence-count')
+                            .text(audiototal > 0 ? '(' + audiototal + ')' : '');
                         tabs.find('.nav-link').removeClass('active');
                         tabs.find('[data-evidencetype="' + evidencetype + '"]').addClass('active');
+                    }
+
+                    /**
+                     * Pause every recording in this popup.
+                     */
+                    function stopAudios() {
+                        modal.getBody().find('audio').each(function() {
+                            this.pause();
+                            this.currentTime = 0;
+                        });
+                    }
+
+                    /**
+                     * Set the popup title for the active tab.
+                     */
+                    function updateTitle() {
+                        if (evidencetype === 'audio') {
+                            modal.setTitle(M.util.get_string('proctoringaudio', 'quizaccess_quizproctoring'));
+                        } else if (evidencetype === 'screen') {
+                            modal.setTitle(M.util.get_string('usersscreens', 'quizaccess_quizproctoring'));
+                        } else {
+                            modal.setTitle(all ? M.util.get_string('allimages', 'quizaccess_quizproctoring')
+                                : M.util.get_string('proctoringimages', 'quizaccess_quizproctoring'));
+                        }
                     }
 
                     updateImageControls(0);
@@ -776,7 +849,73 @@ function($, ModalFactory, Templates, str, notification, Service) {
                      *
                      * @param {int} page page
                      */
+                    /**
+                     * Load audio recordings into the third tab.
+                     *
+                     * @param {int} page page
+                     */
+                    function loadAudios(page) {
+                        stopAudios();
+                        Service.call('get_attempt_audio', {
+                            attemptid: attemptid,
+                            page: page,
+                            perpage: 20,
+                        }).then(function(response) {
+                            if (!response || !Array.isArray(response.audios)) {
+                                modal.getBody().find('.image-content').html('<p>Error: Invalid audio.</p>');
+                                modal.getBody().find('.pagination-controls').html('');
+                                return null;
+                            }
+                            totalPages = response.totalPages;
+                            updateEvidenceTabs(webcamtotal, screentotal, response.total || 0);
+                            updateImageControls(0);
+                            var audios = response.audios.map(function(audio) {
+                                return {
+                                    url: audio.audiofile,
+                                    time: audio.timecreated
+                                };
+                            });
+                            var data = {
+                                attemptdate: startdate,
+                                audios: audios,
+                                currentPage: response.currentPage,
+                                totalPages: response.totalPages,
+                                isFirstPage: response.currentPage === 1,
+                                isLastPage: response.currentPage === response.totalPages,
+                                str: function(key) {
+                                    return M.util.get_string(key, 'quizaccess_quizproctoring');
+                                }
+                            };
+                            modal.getBody().find('.image-content').html('');
+                            Templates.render('quizaccess_quizproctoring/response_audio_modal', data)
+                                .then(function(renderedHtml) {
+                                    modal.getBody().find('.image-content').html(renderedHtml);
+                                    modal.getBody().find('audio').on('play', function() {
+                                        modal.getBody().find('audio').not(this).each(function() {
+                                            this.pause();
+                                            this.currentTime = 0;
+                                        });
+                                    });
+                                    if (audios.length > 0) {
+                                        modal.getBody().find('.pagination-controls')
+                                            .html(getPaginationControls(response.currentPage, response.totalPages));
+                                    } else {
+                                        modal.getBody().find('.pagination-controls').html('');
+                                    }
+                                });
+                            return null;
+                        }).catch(function() {
+                            modal.getBody().find('.image-content').html('<p>Error loading audios.</p>');
+                            return null;
+                        });
+                    }
+
                     function loadImages(page) {
+                        updateTitle();
+                        if (evidencetype === 'audio') {
+                            loadAudios(page);
+                            return;
+                        }
                         // Screen captures are listed in full; the "view all" checkbox
                         // only applies to the webcam tab.
                         var includeAll = evidencetype === 'screen' ? true : !!all;
@@ -829,8 +968,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                 var data = {
                                     attemptdate: startdate,
                                     images: images,
-                                    hasfocus: hasfocus && evidencetype !== 'screen',
-                                    haspending: haspending && evidencetype !== 'screen',
+                                    hasfocus: hasfocus && evidencetype === 'webcam',
+                                    haspending: haspending && evidencetype === 'webcam',
                                     emptymessage: emptyMessage,
                                     currentPage: response.currentPage,
                                     totalPages: response.totalPages,
@@ -846,10 +985,14 @@ function($, ModalFactory, Templates, str, notification, Service) {
 
                                 modal.getBody().find('.image-content').html('');
                                 Templates.render('quizaccess_quizproctoring/response_modal', data)
-                                    .done(function(renderedHtml) {
+                                    .then(function(renderedHtml) {
+                                        var ready = window.quizaccessQuizproctoringLightbox || Promise.resolve();
+                                        return ready.then(function() {
                                         modal.getBody().find('.image-content').html(renderedHtml);
-                                        // eslint-disable-next-line no-undef
-                                        lightbox.init();
+                                        if (typeof lightbox !== 'undefined' && lightbox.init) {
+                                            // eslint-disable-next-line no-undef
+                                            lightbox.init();
+                                        }
                                         var imagesInThisModal = modal.getBody().find('.image-link');
                                         var totalImages = imagesInThisModal.length;
 
@@ -866,8 +1009,10 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                             });
                                             $('.lb-num').text('Image ' + (index + 1) + ' of ' + totalImages);
 
-                                            // eslint-disable-next-line no-undef
-                                            lightbox.start($(this));
+                                            if (typeof lightbox !== 'undefined' && lightbox.start) {
+                                                // eslint-disable-next-line no-undef
+                                                lightbox.start($(this));
+                                            }
                                             $('.lb-next, .lb-prev').off('click').on('click', function(event) {
                                                 event.preventDefault();
                                                 event.stopImmediatePropagation();
@@ -897,6 +1042,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                         } else {
                                             modal.getBody().find('.pagination-controls').html('');
                                         }
+                                            return null;
+                                        });
                                     });
                             }).catch(function() {
                                 modal.getBody().find('.image-content').html('<p>Error loading images.</p>');
@@ -943,14 +1090,12 @@ function($, ModalFactory, Templates, str, notification, Service) {
                     }
 
                     modal.getRoot().on('hidden.bs.modal', function() {
+                        stopAudios();
                         $('.imgcheckbox').prop('checked', false);
                     });
 
                     modal.getBody().on('change', '.imgcheckbox', function() {
                         all = $(this).is(':checked'); // Store boolean directly.
-                        modaltitle = all ? M.util.get_string('allimages', 'quizaccess_quizproctoring')
-                                         : M.util.get_string('proctoringimages', 'quizaccess_quizproctoring');
-                        modal.setTitle(modaltitle);
                         currentPage = 1;
                         loadImages(currentPage);
                     });
@@ -959,12 +1104,13 @@ function($, ModalFactory, Templates, str, notification, Service) {
                         .on('click', '.proctoring-evidence-tabs .nav-link', function(event) {
                             event.preventDefault();
                             var nextType = $(this).data('evidencetype');
-                            if (nextType !== 'webcam' && nextType !== 'screen') {
+                            if (nextType !== 'webcam' && nextType !== 'screen' && nextType !== 'audio') {
                                 return;
                             }
                             if (nextType === evidencetype) {
                                 return;
                             }
+                            stopAudios();
                             evidencetype = nextType;
                             preferredEvidenceSet = true;
                             currentPage = 1;
@@ -1006,6 +1152,33 @@ function($, ModalFactory, Templates, str, notification, Service) {
                             loadImages(currentPage);
                         }
                     });
+                    if (evidencetype === 'audio') {
+                        Service.call('get_attempt_images', {
+                            attemptid: attemptid,
+                            userid: userid,
+                            quizid: quizid,
+                            all: true,
+                            page: 1,
+                            perpage: 1,
+                            evidencetype: 'webcam',
+                        }).then(function(response) {
+                            updateEvidenceTabs(response.webcamtotal || 0, response.screentotal || 0);
+                            return null;
+                        }).catch(function() {
+                            return null;
+                        });
+                    } else {
+                        Service.call('get_attempt_audio', {
+                            attemptid: attemptid,
+                            page: 1,
+                            perpage: 1,
+                        }).then(function(response) {
+                            updateEvidenceTabs(webcamtotal, screentotal, response.total || 0);
+                            return null;
+                        }).catch(function() {
+                            return null;
+                        });
+                    }
                     loadImages(currentPage);
 
                     modal.getBody().on('click', '.close', function() {
@@ -1017,7 +1190,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                         if (event.key === "Escape" && !escapePressed) {
                             escapePressed = true;
 
-                            if ($('.lb-container').css('display') === 'block') {
+                            if ($('.lb-container').css('display') === 'block' &&
+                                    typeof lightbox !== 'undefined' && lightbox.end) {
                                 // eslint-disable-next-line no-undef
                                 lightbox.end();
                             }
@@ -1037,148 +1211,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 });
             });
 
-            $('#attemptsreporttable').on('click', '.proctoringaudio', function(event) {
-                event.preventDefault();
-
-                var attemptid = $(this).data('attemptid');
-                var startdate = $(this).data('startdate');
-                var modaltitle = M.util.get_string('proctoringaudio', 'quizaccess_quizproctoring');
-
-                ModalFactory.create({
-                    type: ModalFactory.types.DEFAULT,
-                    body: '<div class="audio-content"><p>Loading audios...</p></div><div class="pagination-controls"></div>',
-                    title: modaltitle,
-                    large: true,
-                }).then(function(modal) {
-                    modal.show();
-
-                    var perpage = 20;
-                    var currentPage = 1;
-                    var totalPages = 1;
-
-                    /**
-                     * Stops all audio playback in the modal by pausing and resetting all audio elements.
-                     */
-                    function stopAllAudioInModal() {
-                        modal.getRoot().find('audio').each(function() {
-                            this.pause();
-                            this.currentTime = 0;
-                        });
-                    }
-
-                    modal.getRoot().on(ModalEvents.hidden, function() {
-                        stopAllAudioInModal();
-                        $(document).off('keydown.stopAllAudioOnEsc');
-                    });
-
-                    $(document).on('keydown.stopAllAudioOnEsc', function(e) {
-                        if (e.key === 'Escape') {
-                            stopAllAudioInModal();
-                        }
-                    });
-
-                    modal.getRoot().on('click', '.prev-page, .next-page', function() {
-                        stopAllAudioInModal();
-                    });
-
-                    /**
-                     * Loads audio files for a specific page via AJAX and renders them in the modal.
-                     * @param {number} page - The page number to load.
-                     */
-                    function loadAudios(page) {
-                        Service.call('get_attempt_audio', {
-                                attemptid: attemptid,
-                                page: page,
-                                perpage: perpage,
-                            }).then(function(response) {
-                                if (!response || !Array.isArray(response.audios)) {
-                                    modal.getBody().find('.audio-content').html('<p>Error: Invalid audio.</p>');
-                                    modal.getBody().find('.pagination-controls').html('');
-                                    return;
-                                }
-
-                                totalPages = response.totalPages;
-
-                                var audios = response.audios.map(function(audio) {
-                                    return {
-                                        url: audio.audiofile,
-                                        time: audio.timecreated
-                                    };
-                                });
-
-                                var data = {
-                                    attemptdate: startdate,
-                                    audios: audios,
-                                    currentPage: response.currentPage,
-                                    totalPages: response.totalPages,
-                                    isFirstPage: response.currentPage === 1,
-                                    isLastPage: response.currentPage === response.totalPages,
-                                    str: function(key) {
-                                        return M.util.get_string(key, 'quizaccess_quizproctoring');
-                                    }
-                                };
-
-                                modal.getBody().find('.audio-content').html('');
-                                Templates.render('quizaccess_quizproctoring/response_audio_modal', data)
-                                    .done(function(renderedHtml) {
-                                        modal.getBody().find('.audio-content').html(renderedHtml);
-
-                                        $('audio').on('play', function() {
-                                            $('audio').not(this).each(function() {
-                                                this.pause();
-                                                this.currentTime = 0;
-                                            });
-                                        });
-
-                                        if (audios.length > 0) {
-                                            modal.getBody().find('.pagination-controls')
-                                                .html(getPaginationControls(response.currentPage, response.totalPages));
-                                        } else {
-                                            modal.getBody().find('.pagination-controls').html('');
-                                        }
-                                    });
-                            }).catch(function() {
-                                modal.getBody().find('.audio-content').html('<p>Error loading audios.</p>');
-                            });
-                    }
-
-                    /**
-                     * Generates HTML for pagination controls (Previous/Next buttons).
-                     * @param {number} currentPage - The current page number.
-                     * @param {number} totalPages - The total number of pages.
-                     * @returns {string} HTML string containing pagination controls.
-                     */
-                    function getPaginationControls(currentPage, totalPages) {
-                        var prevButton = '<button class="prev-page" ' +
-                            (currentPage === 1 ? 'disabled' : '') + '>Previous</button>';
-                        var nextButton = '<button class="next-page" ' +
-                            (currentPage === totalPages ? 'disabled' : '') + '>Next</button>';
-
-                        return '<div>' + prevButton + ' Page ' + currentPage + ' of ' + totalPages + ' ' + nextButton + '</div>';
-                    }
-
-                    modal.getBody().off('click', '.prev-page').on('click', '.prev-page', function() {
-                        if (currentPage > 1) {
-                            currentPage--;
-                            loadAudios(currentPage);
-                        }
-                    });
-
-                    modal.getBody().off('click', '.next-page').on('click', '.next-page', function() {
-                        if (currentPage < totalPages) {
-                            currentPage++;
-                            loadAudios(currentPage);
-                        }
-                    });
-
-                    loadAudios(currentPage);
-                    return modal;
-                }).catch(function() {
-                    // Error logging disabled.
-                });
-            });
-
-            $('#attemptsreporttable').on('click', '.proctoridentity', function(event) {
+            $('#attemptsreporttable, #attemptoverviewtable').on('click', '.proctoridentity', function(event) {
                 event.preventDefault();
                 Service.call('get_identity', {
                     attemptid: $(this).data('attemptid'),
@@ -1238,7 +1271,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 return undefined;
             });
 
-            $('#attemptsreporttable').on('click', '.generate', function(event) {
+            $('#attemptsreporttable, #attemptoverviewtable').on('click', '.generate', function(event) {
                 event.preventDefault();
 
                 const attemptid = $(this).data('attemptid');
@@ -1446,7 +1479,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 });
             });
 
-            $('#attemptsreporttable').on('click', '.eyetoggle', function(event) {
+            $('#attemptsreporttable, #attemptoverviewtable').on('click', '.eyetoggle', function(event) {
                 event.preventDefault();
                 event.stopPropagation();
 

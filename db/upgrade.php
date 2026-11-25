@@ -1223,5 +1223,15 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026111800, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026112501) {
+        // One row each time the student leaves the quiz tab and comes back.
+        $table = new xmldb_table('quizaccess_quizproctoring_tb');
+        if (!$dbman->table_exists($table)) {
+            $dbman->install_one_table_from_xmldb_file(__DIR__ . '/install.xml', 'quizaccess_quizproctoring_tb');
+        }
+
+        upgrade_plugin_savepoint(true, 2026112501, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

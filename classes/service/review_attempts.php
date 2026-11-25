@@ -315,6 +315,9 @@ foreach ($records as $record) {
                 [
                     'class' => 'proctoringaudio',
                     'data-attemptid' => $attempt->id,
+                    'data-cmid' => $cmid,
+                    'data-quizid' => $quizid,
+                    'data-userid' => $user->id,
                     'data-startdate' => $timestart,
                     'title' => $viewaudiotitle,
                     'aria-label' => $viewaudiotitle,

@@ -1,0 +1,76 @@
+{{!
+    @template quizaccess_quizproctoring/attempt_summary_modal
+
+    Attempt summary and device tabs for the attempt report popup.
+
+    Context variables required for this template:
+    * summarylabel
+    * devicelabel
+    * detailslabel
+    * informationlabel
+    * rows - array of label and value
+    * devices - array of label and value
+    * hasdevice - bool
+    * nodevice
+
+    Example context (json):
+    {
+        "summarylabel": "Attempt Summary",
+        "devicelabel": "Device Information",
+        "detailslabel": "Details",
+        "informationlabel": "Information",
+        "rows": [{"label": "Student", "value": "Kavita Jain"}],
+        "devices": [{"label": "Type", "value": "Desktop"}],
+        "hasdevice": true,
+        "nodevice": "No device information recorded for this attempt."
+    }
+}}
+<ul class="nav nav-tabs attempt-popup-tabs" role="tablist">
+    <li class="nav-item">
+        <a class="nav-link active" href="#" data-pane="summary">{{summarylabel}}</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link" href="#" data-pane="device">{{devicelabel}}</a>
+    </li>
+</ul>
+<div class="attempt-popup-pane" data-pane="summary">
+    <table class="generaltable attempt-summary-table">
+        <thead>
+            <tr>
+                <th>{{detailslabel}}</th>
+                <th>{{informationlabel}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#rows}}
+            <tr>
+                <td>{{label}}</td>
+                <td>{{value}}</td>
+            </tr>
+            {{/rows}}
+        </tbody>
+    </table>
+</div>
+<div class="attempt-popup-pane is-hidden" data-pane="device">
+    {{#hasdevice}}
+    <table class="generaltable attempt-summary-table">
+        <thead>
+            <tr>
+                <th>{{detailslabel}}</th>
+                <th>{{informationlabel}}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#devices}}
+            <tr>
+                <td>{{label}}</td>
+                <td>{{value}}</td>
+            </tr>
+            {{/devices}}
+        </tbody>
+    </table>
+    {{/hasdevice}}
+    {{^hasdevice}}
+    <p>{{nodevice}}</p>
+    {{/hasdevice}}
+</div>

@@ -95,13 +95,29 @@ function quizaccess_quizproctoring_service_attempt_images(
         "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $filterwhere",
         $params
     );
+    // Tab badges are the full evidence counts. They stay the same when the
+    // other tab is opened and when the webcam list is limited to warnings.
+    $countscreen = quizaccess_quizproctoring_screen_evidence_sql('scrc');
+    $countparams = [
+        'cuserid' => $userid,
+        'cquizid' => $quizid,
+        'cattemptid' => $attemptid,
+        'cmainimage' => 'M',
+    ] + $countscreen['params'];
+    $countwhere = "userid = :cuserid
+        AND quizid = :cquizid
+        AND attemptid = :cattemptid
+        AND deleted = 0
+        AND image_status <> :cmainimage";
     $webcamtotal = $DB->count_records_sql(
-        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $webcamwhere",
-        $params
+        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
+          WHERE $countwhere AND {$countscreen['sql_not']}",
+        $countparams
     );
     $screentotal = $DB->count_records_sql(
-        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $screenwhere",
-        $params
+        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
+          WHERE $countwhere AND {$countscreen['sql_is']}",
+        $countparams
     );
 
     $imgarray = [];
@@ -112,9 +128,10 @@ function quizaccess_quizproctoring_service_attempt_images(
         'image_status' => 'M',
         'deleted' => 0,
     ]);
-    $hasmain = $evidencetype !== 'screen' && $sqlm && !empty($sqlm->userimg);
-    if ($hasmain) {
-        // Identity photo counts with webcam evidence, not with screen stills.
+    $identityexists = $sqlm && !empty($sqlm->userimg);
+    $hasmain = $evidencetype !== 'screen' && $identityexists;
+    if ($identityexists) {
+        // The identity photo belongs to the webcam count on every tab.
         $webcamtotal++;
     }
     $totalrecord = $totalimages + ($hasmain ? 1 : 0);
