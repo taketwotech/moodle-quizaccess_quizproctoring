@@ -5,7 +5,96 @@
 
     Context variables required for this template:
     * url - Teacher room iframe URL
+    * quizname - Name of the quiz being monitored
+    * coursename - Name of the course
+    * room - Quiz ID
+    * roomid - LiveKit room identifier
+    * quizurl - URL back to quiz view
+    * reporturl - URL to proctoring report
 }}
-<div class="teacher-iframe-container">
-    <iframe src="{{url}}"></iframe>
+<div class="proctorlink-teacher-room-wrapper">
+    <div class="proctorlink-teacher-header d-flex flex-wrap align-items-center justify-content-between bg-white rounded shadow-sm border" style="padding: 12px 20px; min-height: 60px; margin-bottom: 12px;">
+        <div class="d-flex align-items-center flex-wrap" style="gap: 16px;">
+            <a href="{{quizurl}}" class="btn btn-sm proctorlink-back-btn" title="Back to Quiz" style="width: 34px; height: 34px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #d1d5db; color: #4b5563; background-color: #ffffff;">
+                <i class="fa fa-arrow-left"></i>
+            </a>
+            <div class="quiz-info">
+                <div class="course-subtitle text-muted small font-weight-bold text-uppercase" style="line-height: 1.1; font-size: 0.72rem; letter-spacing: 0.05em;">{{coursename}}</div>
+                <h5 class="quiz-title mb-0 font-weight-bold text-primary" style="line-height: 1.25; font-size: 1.2rem;">{{quizname}}</h5>
+            </div>
+            <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
+                <span id="proctorlink-teacher-status" class="proctorlink-status-pill proctorlink-status-connecting" style="background-color: #fef9c3; color: #a16207; padding: 3px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; display: inline-flex; align-items: center;">
+                    Status: Connecting...
+                </span>
+                <span id="proctorlink-active-students" class="proctorlink-students-pill" style="background-color: #eff6ff; color: #1d4ed8; padding: 3px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; display: inline-flex; align-items: center;">
+                    Active Students: 0
+                </span>
+            </div>
+        </div>
+        <div class="header-controls d-flex align-items-center flex-wrap mt-2 mt-md-0" style="gap: 14px;">
+            <div class="video-size-container d-flex align-items-center">
+                <label for="proctorlink-video-size-select" class="small text-muted mb-0 mr-2 me-2 font-weight-bold text-nowrap">Video Size:</label>
+                <select id="proctorlink-video-size-select" class="form-select form-select-sm custom-select custom-select-sm" style="width: auto; height: 34px; font-size: 0.85rem; border-radius: 6px;">
+                    <option value="small" selected>Small</option>
+                    <option value="medium">Medium</option>
+                    <option value="large">Large</option>
+                </select>
+            </div>
+            <a href="{{reporturl}}" class="btn btn-sm btn-outline-primary d-inline-flex align-items-center" style="height: 34px; border-radius: 6px; padding: 0 14px; gap: 6px;">
+                <i class="fa fa-bar-chart" aria-hidden="true"></i>
+                <span>Proctoring Report</span>
+            </a>
+        </div>
+    </div>
+    <div class="teacher-iframe-container">
+        <iframe id="proctorlink-teacher-iframe" src="{{url}}" allow="camera; microphone; display-capture"></iframe>
+    </div>
 </div>
+<script>
+(function() {
+    var sizeSelect = document.getElementById('proctorlink-video-size-select');
+    var iframe = document.getElementById('proctorlink-teacher-iframe');
+    var statusBadge = document.getElementById('proctorlink-teacher-status');
+    var studentsBadge = document.getElementById('proctorlink-active-students');
+
+    if (sizeSelect && iframe) {
+        sizeSelect.addEventListener('change', function() {
+            if (iframe.contentWindow) {
+                iframe.contentWindow.postMessage({
+                    type: 'set-video-size',
+                    size: this.value
+                }, '*');
+            }
+        });
+    }
+
+    window.addEventListener('message', function(event) {
+        var data = event.data;
+        if (!data || typeof data !== 'object') return;
+        if (data.type === 'teacher-stats') {
+            if (statusBadge && data.status) {
+                statusBadge.textContent = 'Status: ' + data.status;
+                if (data.status === 'Connected') {
+                    statusBadge.className = 'proctorlink-status-pill proctorlink-status-connected';
+                    statusBadge.style.setProperty('background-color', '#dcfce7', 'important');
+                    statusBadge.style.setProperty('color', '#15803d', 'important');
+                } else if (data.status === 'Connecting...') {
+                    statusBadge.className = 'proctorlink-status-pill proctorlink-status-connecting';
+                    statusBadge.style.setProperty('background-color', '#fef9c3', 'important');
+                    statusBadge.style.setProperty('color', '#a16207', 'important');
+                } else {
+                    statusBadge.className = 'proctorlink-status-pill proctorlink-status-disconnected';
+                    statusBadge.style.setProperty('background-color', '#f3f4f6', 'important');
+                    statusBadge.style.setProperty('color', '#4b5563', 'important');
+                }
+            }
+            if (studentsBadge && typeof data.activeStudents !== 'undefined') {
+                studentsBadge.textContent = 'Active Students: ' + data.activeStudents;
+                studentsBadge.className = 'proctorlink-students-pill';
+                studentsBadge.style.setProperty('background-color', '#eff6ff', 'important');
+                studentsBadge.style.setProperty('color', '#1d4ed8', 'important');
+            }
+        }
+    });
+})();
+</script>

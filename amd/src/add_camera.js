@@ -3166,6 +3166,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (hasVideo && (!needAudio || hasAudio)) {
             publisherReconnectGraceUntil = 0;
             clearMediaDisabledAlertState();
+            postLiveStudentMediaStatus(true, hasAudio);
             return false;
         }
         if (Date.now() < publisherReconnectGraceUntil) {
@@ -3174,6 +3175,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (isMissingMediaReportDeferred(needAudio, hasAudio)) {
             return false;
         }
+        postLiveStudentMediaStatus(hasVideo, hasAudio);
         var alertCopy = getMissingMediaAlertCopy(needAudio, hasVideo, hasAudio);
         reportMediaDisabledOnce(cmid, attemptid, mainimage, alertCopy.key, alertCopy.message);
         return true;
@@ -3832,10 +3834,13 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             startOnlineProctoringWebcam(
                 args.cmid, args.attemptid, args.mainimage, ASK_AUDIO, args.enableRecordAudio
             ).then(function(stream) {
-                if (stream && mediaStreamHasLiveVideo(stream)) {
+                if (stream && (mediaStreamHasLiveVideo(stream) || mediaStreamHasLiveAudio(stream))) {
                     liveUseParentMedia = true;
+                    scheduleParentStreamRelay();
                 }
-                restartProctorIntervalCapture(true);
+                if (stream && mediaStreamHasLiveVideo(stream)) {
+                    restartProctorIntervalCapture(true);
+                }
                 return null;
             }).catch(function() {
                 return null;
@@ -6035,7 +6040,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      */
     function fallbackToCameraOnlyOrRethrow(err) {
         return requestPreferredUserMedia(false).catch(function() {
-            throw err;
+            return requestMicrophoneOnly().catch(function() {
+                throw err;
+            });
         });
     }
 
@@ -6275,12 +6282,17 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             startOnlineProctoringWebcam(
                 cmid, attemptid, mainimage, wantAudio, Number(enablerecordaudio)
             ).then(function(stream) {
-                if (!stream && !mediaStreamHasLiveVideo(localMediaStream)) {
+                var active = stream || localMediaStream;
+                if (!active || (!mediaStreamHasLiveVideo(active) && !mediaStreamHasLiveAudio(active))) {
                     reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
-                } else if (mediaStreamHasLiveVideo(stream || localMediaStream)) {
+                } else {
                     liveUseParentMedia = true;
                     scheduleParentStreamRelay();
-                    restartProctorIntervalCapture(true);
+                    if (mediaStreamHasLiveVideo(active)) {
+                        restartProctorIntervalCapture(true);
+                    } else {
+                        reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+                    }
                 }
                 return null;
             }).catch(function() {
@@ -6323,11 +6335,13 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 }
                 if (mediaStreamHasLiveVideo(stream) || mediaStreamHasLiveAudio(stream)) {
                     clearMediaDisabledAlertState();
-                }
-                if (mediaStreamHasLiveVideo(stream)) {
                     liveUseParentMedia = true;
                     scheduleParentStreamRelay();
-                    restartProctorIntervalCapture(true);
+                    if (mediaStreamHasLiveVideo(stream)) {
+                        restartProctorIntervalCapture(true);
+                    } else {
+                        reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
+                    }
                 }
                 return stream;
             })
@@ -6821,7 +6835,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      *
      * @param {Window} targetWindow
      * @param {MediaStreamTrack[]} clones
-     * @return {void}
+     * @return {boolean} true if the browser accepted the tracks
      */
     function postParentMediaTracks(targetWindow, clones) {
         var payload = {
@@ -6832,19 +6846,46 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (isWebKitBrowser()) {
             try {
                 targetWindow.postMessage(payload, externalserver, clones);
-                return;
+                return true;
             } catch (transferErr) {
                 console.warn('[QuizProctoring] Transferring tracks failed in WebKit, trying structured clone:', transferErr);
             }
         }
         try {
             targetWindow.postMessage(payload, externalserver);
+            return true;
         } catch (cloneErr) {
             try {
                 targetWindow.postMessage(payload, externalserver, clones);
+                return true;
             } catch (err) {
-                console.error('[QuizProctoring] Failed to post parent media tracks:', err);
+                console.warn('[QuizProctoring] Parent track relay unsupported in this browser, falling back to iframe capture:', err);
+                return false;
             }
+        }
+    }
+
+    /**
+     * Notify the live student publisher about current camera/mic availability.
+     *
+     * @param {boolean} hasVideo
+     * @param {boolean} hasAudio
+     * @return {void}
+     */
+    function postLiveStudentMediaStatus(hasVideo, hasAudio) {
+        var iframeEl = document.querySelector('.student-iframe-container iframe');
+        if (!iframeEl || !iframeEl.contentWindow) {
+            return;
+        }
+        try {
+            iframeEl.contentWindow.postMessage({
+                type: 'media-status',
+                video: Boolean(hasVideo),
+                audio: Boolean(hasAudio),
+                timestamp: Date.now()
+            }, externalserver);
+        } catch (e) {
+            // Ignore.
         }
     }
 
@@ -6895,7 +6936,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         var hasVideo = liveTracks.some(function(track) {
             return track.kind === 'video';
         });
-        if (!hasVideo) {
+        var hasAudio = liveTracks.some(function(track) {
+            return track.kind === 'audio';
+        });
+        if (!hasVideo && !hasAudio) {
+            postLiveStudentMediaStatus(false, false);
             return;
         }
         var clones = [];
@@ -6909,17 +6954,32 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (!clones.length) {
             return;
         }
+        var posted = false;
         try {
-            postParentMediaTracks(iframeEl.contentWindow, clones);
+            posted = postParentMediaTracks(iframeEl.contentWindow, clones);
         } catch (e) {
-            clones.forEach(function(track) {
-                try {
-                    track.stop();
-                } catch (stopErr) {
-                    // Ignore.
-                }
-            });
+            posted = false;
+        }
+        if (posted) {
+            postLiveStudentMediaStatus(hasVideo, hasAudio);
             return;
+        }
+        clones.forEach(function(track) {
+            try {
+                track.stop();
+            } catch (stopErr) {
+                // Ignore.
+            }
+        });
+        liveUseParentMedia = false;
+        resetParentMediaHandoff();
+        try {
+            iframeEl.contentWindow.postMessage({
+                type: 'parent-media-unavailable',
+                timestamp: Date.now()
+            }, externalserver);
+        } catch (notifyErr) {
+            // Ignore.
         }
     }
 
@@ -8837,6 +8897,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             lastLiveIframeImageAt = Date.now();
             publisherReconnectGraceUntil = 0;
             clearMediaDisabledAlertState();
+            return;
+        }
+        if (data.type === 'audio_ready') {
+            parentVideoHandedOff = true;
             return;
         }
         if (data.type === 'ready' || data.type === 'need-parent-media') {
@@ -11708,6 +11772,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
             if (shouldSuppressMediaAlerts()) {
                 return;
             }
+            postLiveStudentMediaStatus(false, mediaStreamHasLiveAudio(localMediaStream));
             void reacquireOnlineProctoringWebcam(
                 cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state, vElement
             );
@@ -11720,6 +11785,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 if (!mediaStreamHasLiveVideo(localMediaStream) ||
                         videoTrack.readyState !== 'live' || videoTrack.muted ||
                         videoTrack.enabled === false) {
+                    postLiveStudentMediaStatus(false, mediaStreamHasLiveAudio(localMediaStream));
                     handleAttemptMediaLost(cmid, attemptid, mainimage);
                 }
             }, 400);
@@ -11733,6 +11799,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 if (shouldSuppressMediaAlerts()) {
                     return;
                 }
+                postLiveStudentMediaStatus(mediaStreamHasLiveVideo(localMediaStream), false);
                 const hasLiveVideo = stream.getVideoTracks().some(function(track) {
                     return track.readyState === 'live' && track.enabled !== false && !track.muted;
                 });
@@ -11751,6 +11818,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                     if (!mediaStreamHasLiveAudio(localMediaStream) ||
                             audioTrack.readyState !== 'live' || audioTrack.muted ||
                             audioTrack.enabled === false) {
+                        postLiveStudentMediaStatus(mediaStreamHasLiveVideo(localMediaStream), false);
                         handleAttemptMediaLost(cmid, attemptid, mainimage);
                     }
                 }, 400);

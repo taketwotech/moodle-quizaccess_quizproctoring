@@ -960,19 +960,119 @@ label[for="id_consentcheckbox"] {
     margin: 0;
 }
 
+/* Hide redundant secondary navigation on teacher live room */
+#page-mod-quiz-accessrule-quizproctoring-room .secondary-navigation,
+#page-mod-quiz-accessrule-quizproctoring-room [data-region="secondary-navigation"] {
+    display: none !important;
+}
+
+.proctorlink-teacher-room-wrapper {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 600px;
+    height: calc(100vh - 110px);
+    position: relative;
+    box-sizing: border-box;
+}
+
+.proctorlink-teacher-header {
+    flex-shrink: 0;
+    background-color: var(--bs-card-bg, var(--card-bg, #ffffff));
+    border: 1px solid var(--bs-border-color, var(--border-color, #dee2e6));
+    border-radius: 10px;
+    padding: 12px 20px !important;
+    margin-bottom: 12px !important;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+}
+
+.proctorlink-back-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #d1d5db;
+    color: #4b5563;
+    background-color: #ffffff;
+    transition: all 0.15s ease-in-out;
+}
+
+.proctorlink-back-btn:hover {
+    background-color: #f3f4f6;
+    color: #111827;
+    border-color: #9ca3af;
+}
+
+.proctorlink-status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
+    border-radius: 9999px;
+    border: none;
+    letter-spacing: 0.01em;
+    user-select: none;
+}
+
+.proctorlink-status-connected {
+    background-color: #dcfce7 !important; /* bg-green-100 */
+    color: #15803d !important;            /* text-green-700 */
+}
+
+.proctorlink-status-connecting {
+    background-color: #fef9c3 !important; /* bg-yellow-100 */
+    color: #a16207 !important;            /* text-yellow-700 */
+}
+
+.proctorlink-status-disconnected {
+    background-color: #f3f4f6 !important; /* bg-gray-100 */
+    color: #4b5563 !important;            /* text-gray-600 */
+}
+
+.proctorlink-students-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
+    border-radius: 9999px;
+    border: none;
+    background-color: #eff6ff !important; /* bg-blue-50 */
+    color: #1d4ed8 !important;            /* text-blue-700 */
+    letter-spacing: 0.01em;
+    user-select: none;
+}
+
+.proctorlink-teacher-header .course-subtitle {
+    font-size: 0.8rem;
+    letter-spacing: 0.04em;
+    color: var(--bs-secondary-color, var(--text-muted, #6c757d));
+}
+
+.proctorlink-teacher-header .quiz-title {
+    font-size: 1.25rem;
+    color: var(--bs-primary, var(--primary, #0f6cbf));
+}
+
 .teacher-iframe-container {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    position: relative;
     margin: 0;
     padding: 0;
-    z-index: 1;
-    height: 97vh;
+    flex: 1 1 auto;
     width: 100%;
-    margin-top: 25px;
+    height: 100%;
+    min-height: 480px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--bs-border-color, var(--border-color, #dee2e6));
+    background-color: var(--bs-card-bg, var(--card-bg, #ffffff));
 }
+
 .teacher-iframe-container iframe {
     width: 100%;
     height: 100%;
@@ -982,6 +1082,69 @@ label[for="id_consentcheckbox"] {
     left: 0;
     right: 0;
     bottom: 0;
+}
+
+/* Mobile & tablet responsive adaptations */
+@media (max-width: 767.98px) {
+    .proctorlink-teacher-room-wrapper {
+        height: auto;
+        min-height: calc(100vh - 80px);
+    }
+
+    .proctorlink-teacher-header {
+        flex-direction: column;
+        align-items: stretch !important;
+        gap: 12px;
+        padding: 12px !important;
+    }
+
+    .proctorlink-teacher-header .header-controls {
+        flex-direction: column;
+        align-items: stretch !important;
+        width: 100%;
+        gap: 10px;
+    }
+
+    .proctorlink-teacher-header .video-size-container {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .proctorlink-teacher-header .video-size-container select {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .proctorlink-teacher-header .action-buttons {
+        display: flex;
+        width: 100%;
+        gap: 8px;
+    }
+
+    .proctorlink-teacher-header .action-buttons .btn {
+        flex: 1 1 50%;
+        text-align: center;
+        justify-content: center;
+        white-space: nowrap;
+    }
+
+    .teacher-iframe-container {
+        height: 70vh;
+        min-height: 400px;
+    }
+}
+
+@media (max-width: 480px) {
+    .proctorlink-teacher-header .action-buttons {
+        flex-direction: column;
+    }
+
+    .proctorlink-teacher-header .action-buttons .btn {
+        width: 100%;
+        flex: 1 1 100%;
+    }
 }
 
 #page-mod-quiz-attempt .student-iframe-container {

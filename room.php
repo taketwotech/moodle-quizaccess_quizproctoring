@@ -39,9 +39,11 @@ if (class_exists('\mod_quiz\quiz_settings')) {
     }
     $cm = $quizobj->get_cm();
     $course = $quizobj->get_course();
+    $quizname = $quizobj->get_quiz_name();
 } else {
     $cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
     $course = $DB->get_record('course', ['id' => $cm->course], '*', MUST_EXIST);
+    $quizname = $DB->get_field('quiz', 'name', ['id' => $room]) ?: '';
 }
 require_login($course, true, $cm);
 $proctorrecord = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $room]);
@@ -75,6 +77,8 @@ if (!empty($proctorrecord->enableteacherproctor)) {
     if ($usergroup != '') {
         $roomid = $studenthexstring . '_' . $room . '_' . $usergroup;
     }
+    $coursename = $course->fullname;
+
     $enableeyeoff = $proctorrecord->enableeyecheckreal;
     $teacherparams = [
         'room' => $roomid,
@@ -83,6 +87,8 @@ if (!empty($proctorrecord->enableteacherproctor)) {
         'enableeyeoff' => $enableeyeoff,
         'teacherid' => $USER->id,
         'teacher' => 'true',
+        'examname' => $quizname,
+        'coursename' => $coursename,
     ];
 
     $teacheriframeurl = $teacherurl . '?' . http_build_query($teacherparams, '', '&', PHP_QUERY_RFC3986);
@@ -90,7 +96,18 @@ if (!empty($proctorrecord->enableteacherproctor)) {
     echo $OUTPUT->header();
     echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_quizproctoring\output\page(
         'quizaccess_quizproctoring/teacher_room',
-        ['url' => $teacheriframeurl]
+        [
+            'url' => $teacheriframeurl,
+            'quizname' => $quizname,
+            'coursename' => $coursename,
+            'room' => $room,
+            'roomid' => $roomid,
+            'quizurl' => (new moodle_url('/mod/quiz/view.php', ['id' => $cmid]))->out(false),
+            'reporturl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport.php', [
+                'cmid' => $cmid,
+                'quizid' => $room,
+            ]))->out(false),
+        ]
     ));
     echo $OUTPUT->footer();
 } else {
