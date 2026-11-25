@@ -233,7 +233,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
 
             var data;
             try {
-                data = await Service.call('reprocess_images', buildBatchRequestData(), 90);
+                data = await Service.call('reprocess_images', buildBatchRequestData(), 90000);
             } catch (jqXHR) {
                 var status = jqXHR && jqXHR.status ? jqXHR.status : 0;
                 if (retrycount < 3 && (status === 0 || status === 502 || status === 503 || status === 504 ||
