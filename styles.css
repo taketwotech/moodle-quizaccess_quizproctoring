@@ -2247,20 +2247,19 @@ body.proctorlink-screenshare-fallback::before {
     width: 40%;
 }
 
-#attemptoverviewtable .attempt-overview-link,
-.attempt-journey .attempt-overview-link {
-    display: block;
-    margin-top: 4px;
-    color: #6b7280;
-    font-size: 12px;
-    font-weight: 500;
-    text-decoration: none;
+button.attempt-overview-journey {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
 }
 
-#attemptoverviewtable .attempt-overview-link:hover,
-#attemptoverviewtable .attempt-overview-link:focus {
-    color: #374151;
-    text-decoration: underline;
+button.attempt-overview-journey:hover .attempt-overview-pill,
+button.attempt-overview-journey:focus .attempt-overview-pill,
+button.attempt-overview-journey:hover .attempt-overview-unscored,
+button.attempt-overview-journey:focus .attempt-overview-unscored {
+    outline: 2px solid #0b5ed7;
+    outline-offset: 2px;
 }
 
 .attempt-overview-pill {
@@ -2500,6 +2499,81 @@ body.proctorlink-screenshare-fallback::before {
 
 .attempt-journey-extra {
     color: #4b5563;
+}
+
+.attempt-journey-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.attempt-journey-question {
+    font-weight: 600;
+}
+
+.attempt-journey-thumb-link {
+    flex: 0 0 auto;
+    line-height: 0;
+}
+
+.attempt-journey-thumb {
+    width: 72px;
+    height: 54px;
+    object-fit: cover;
+    border: 1px solid #d0d7de;
+    border-radius: 4px;
+    background: #f8f9fa;
+}
+
+.attempt-journey-list li.attempt-journey-tab {
+    align-items: flex-start;
+    background: #f4f8ff;
+    border: 1px solid #d6e4ff;
+    border-left: 4px solid #3b6fd8;
+    border-radius: 8px;
+    margin-bottom: 10px;
+    padding: 12px 14px;
+}
+
+.attempt-journey-route {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+}
+
+.attempt-journey-duration {
+    font-weight: 600;
+}
+
+.attempt-journey-activity ul {
+    list-style: disc;
+    margin: 4px 0 0;
+    padding-left: 1.25rem;
+}
+
+.attempt-journey-activity li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+
+.attempt-journey-action {
+    color: #d35400;
+    font-weight: 700;
+}
+
+.attempt-journey-state {
+    color: #6b7280;
+}
+
+.attempt-journey-thumb-icon {
+    width: 88px;
+    height: 72px;
+    object-fit: contain;
+    background: #f6f1e4;
 }
 
 .attempt-overview-meta {

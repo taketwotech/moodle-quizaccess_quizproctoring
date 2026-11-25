@@ -114,15 +114,18 @@ $PAGE->navbar->add(
     $reporturl
 );
 $PAGE->requires->css(new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/css/lightbox.min.css'));
+// Lightbox's own file calls define() whenever RequireJS is on the page.
+// Moodle 5.3 treats that as an anonymous module and then neither the journey
+// handler nor the image lightbox is started. Load it from the AMD module instead.
+$lightboxjs = (new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/lightbox.min.js'))->out(false);
 
 $storerecord = quizaccess_quizproctoring_effective_settings(
     $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
 );
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
 
-$PAGE->requires->js(new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/lightbox.min.js'));
-$PAGE->requires->js_call_amd('quizaccess_quizproctoring/attempt_report_table', 'init');
-$PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
+$PAGE->requires->js_call_amd('quizaccess_quizproctoring/attempt_report_table', 'init', [$lightboxjs]);
+$PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init', [$lightboxjs]);
 $PAGE->requires->strings_for_js([
     'noimageswarning', 'noscreencaptures', 'proctoringimages',
     'usersimages', 'usersscreens', 'attemptstarted', 'proctoringidentity', 'allimages',

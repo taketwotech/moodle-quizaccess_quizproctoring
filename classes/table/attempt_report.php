@@ -102,6 +102,25 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Open the report on the newest attempt.
+     *
+     * A column heading sends tsort and keeps that order. A plain page load does not,
+     * so the saved sort is replaced with attempt number, highest first.
+     */
+    protected function initialise_table_preferences(): void {
+        if (optional_param('tsort', '', PARAM_ALPHANUMEXT) === '') {
+            $this->sortdata = ['attempt' => SORT_DESC];
+        }
+        parent::initialise_table_preferences();
+        $sortby = $this->prefs['sortby'] ?? [];
+        if ($sortby && $this->baseurl instanceof \moodle_url) {
+            $column = (string) key($sortby);
+            $this->baseurl->param('tsort', $column);
+            $this->baseurl->param('tdir', $sortby[$column]);
+        }
+    }
+
+    /**
      * SQL for one page of attempts.
      *
      * The user table is not aliased so the core initials bar can filter on firstname and lastname.
@@ -303,11 +322,6 @@ class attempt_report extends \table_sql {
      * @return string
      */
     public function col_score($row) {
-        $journeyurl = new \moodle_url('/mod/quiz/accessrule/quizproctoring/attemptjourney.php', [
-            'cmid' => $this->cmid,
-            'quizid' => $this->quizid,
-            'attemptid' => $row->attemptid,
-        ]);
         if ($row->score === null || $row->band === null) {
             $score = \html_writer::span(
                 get_string('scorenotyet', 'quizaccess_quizproctoring'),
@@ -323,12 +337,13 @@ class attempt_report extends \table_sql {
             ];
             $score = $this->pill((int) $row->score . '%', $tones[$row->band] ?? 'muted');
         }
-        $score .= \html_writer::link(
-            $journeyurl,
-            get_string('detailjourney', 'quizaccess_quizproctoring'),
-            ['class' => 'attempt-overview-link']
-        );
-        return \html_writer::div($score, 'attempt-overview-score');
+        return \html_writer::tag('button', $score, [
+            'type' => 'button',
+            'class' => 'attempt-overview-journey',
+            'data-cmid' => $this->cmid,
+            'data-attemptid' => (int) $row->attemptid,
+            'aria-label' => get_string('journeyopen', 'quizaccess_quizproctoring'),
+        ]);
     }
 
     /**
@@ -485,7 +500,7 @@ class attempt_report extends \table_sql {
      * @return string
      */
     public function col_deleteimages($row) {
-        return $this->delete_icon($row, 'deleteimages', 'deleteattemptimages', 'actions');
+        return $this->delete_icon($row, 'deleteimages', 'actions');
     }
 
     /**
@@ -520,27 +535,26 @@ class attempt_report extends \table_sql {
 
     /**
      * @param \stdClass $row Attempt row
-     * @param string $param deleteimages or deleteaudio
-     * @param string $confirmkey Confirmation string
+     * @param string $param Delete parameter name
      * @param string $labelkey Icon label string
      * @return string
      */
-    protected function delete_icon(\stdClass $row, string $param, string $confirmkey, string $labelkey): string {
+    protected function delete_icon(\stdClass $row, string $param, string $labelkey): string {
         global $OUTPUT;
         $label = get_string($labelkey, 'quizaccess_quizproctoring');
         $url = new \moodle_url($this->baseurl, [
             $param => $row->attemptid,
             'sesskey' => sesskey(),
         ]);
-        $confirm = new \confirm_action(get_string($confirmkey, 'quizaccess_quizproctoring', (object) [
-            'attempt' => $row->attempt,
-            'name' => fullname($row),
-        ]));
         return $OUTPUT->action_icon(
             $url,
             new \pix_icon('t/delete', $label, 'moodle', ['class' => 'attempt-overview-icon-delete']),
-            $confirm,
-            ['class' => 'attempt-overview-icon']
+            null,
+            [
+                'class' => 'attempt-overview-icon attempt-delete-images',
+                'data-attempt' => $row->attempt,
+                'data-name' => fullname($row),
+            ]
         );
     }
 }

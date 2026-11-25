@@ -302,12 +302,43 @@ function($, ModalFactory, Templates, str, notification, Service) {
 
     return {
         reprocessPendingImages: reprocessPendingImages,
-        init: function() {
+        init: function(lightboxUrl) {
+            // Same loader as the attempt report. A plain script tag calls define()
+            // and on Moodle 5.3 that anonymous module stops both popups.
+            if (!window.quizaccessQuizproctoringLightbox && lightboxUrl) {
+                window.jQuery = $;
+                window.quizaccessQuizproctoringLightbox = fetch(lightboxUrl).then(function(response) {
+                    return response.text();
+                }).then(function(src) {
+                    var loader = new Function('jQuery', 'define', 'exports', 'module', src);
+                    loader($, undefined, undefined, undefined);
+                    if (typeof lightbox !== 'undefined' && lightbox.init) {
+                        var originalInit = lightbox.init.bind(lightbox);
+                        var started = false;
+                        lightbox.init = function() {
+                            if (!started) {
+                                started = true;
+                                originalInit();
+                            }
+                        };
+                        lightbox.init();
+                    }
+                    return null;
+                }).catch(function() {
+                    return null;
+                });
+            }
             $(document).ready(function() {
-                if (typeof lightbox !== 'undefined') {
-                    // eslint-disable-next-line no-undef
-                    lightbox.init();
-                }
+                var ready = window.quizaccessQuizproctoringLightbox || Promise.resolve();
+                ready.then(function() {
+                    if (typeof lightbox !== 'undefined' && lightbox.init) {
+                        // eslint-disable-next-line no-undef
+                        lightbox.init();
+                    }
+                    return null;
+                }).catch(function() {
+                    return null;
+                });
             });
             $('#proctoringreporttable').on('click', '.delete-icon', function(event) {
                 event.preventDefault();
@@ -857,7 +888,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
                             };
                             modal.getBody().find('.image-content').html('');
                             Templates.render('quizaccess_quizproctoring/response_audio_modal', data)
-                                .done(function(renderedHtml) {
+                                .then(function(renderedHtml) {
                                     modal.getBody().find('.image-content').html(renderedHtml);
                                     modal.getBody().find('audio').on('play', function() {
                                         modal.getBody().find('audio').not(this).each(function() {
@@ -954,10 +985,14 @@ function($, ModalFactory, Templates, str, notification, Service) {
 
                                 modal.getBody().find('.image-content').html('');
                                 Templates.render('quizaccess_quizproctoring/response_modal', data)
-                                    .done(function(renderedHtml) {
+                                    .then(function(renderedHtml) {
+                                        var ready = window.quizaccessQuizproctoringLightbox || Promise.resolve();
+                                        return ready.then(function() {
                                         modal.getBody().find('.image-content').html(renderedHtml);
-                                        // eslint-disable-next-line no-undef
-                                        lightbox.init();
+                                        if (typeof lightbox !== 'undefined' && lightbox.init) {
+                                            // eslint-disable-next-line no-undef
+                                            lightbox.init();
+                                        }
                                         var imagesInThisModal = modal.getBody().find('.image-link');
                                         var totalImages = imagesInThisModal.length;
 
@@ -974,8 +1009,10 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                             });
                                             $('.lb-num').text('Image ' + (index + 1) + ' of ' + totalImages);
 
-                                            // eslint-disable-next-line no-undef
-                                            lightbox.start($(this));
+                                            if (typeof lightbox !== 'undefined' && lightbox.start) {
+                                                // eslint-disable-next-line no-undef
+                                                lightbox.start($(this));
+                                            }
                                             $('.lb-next, .lb-prev').off('click').on('click', function(event) {
                                                 event.preventDefault();
                                                 event.stopImmediatePropagation();
@@ -1005,6 +1042,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                         } else {
                                             modal.getBody().find('.pagination-controls').html('');
                                         }
+                                            return null;
+                                        });
                                     });
                             }).catch(function() {
                                 modal.getBody().find('.image-content').html('<p>Error loading images.</p>');
@@ -1151,7 +1190,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                         if (event.key === "Escape" && !escapePressed) {
                             escapePressed = true;
 
-                            if ($('.lb-container').css('display') === 'block') {
+                            if ($('.lb-container').css('display') === 'block' &&
+                                    typeof lightbox !== 'undefined' && lightbox.end) {
                                 // eslint-disable-next-line no-undef
                                 lightbox.end();
                             }
