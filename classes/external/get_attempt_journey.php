@@ -146,6 +146,7 @@ class get_attempt_journey extends external_api {
             );
         }
 
+        $captures = self::attempt_captures((int) $attempt->id);
         $remote = $DB->get_records('quizaccess_quizproctoring_fi', [
             'attemptid' => $attempt->id,
             'source' => 'remote',
@@ -167,6 +168,11 @@ class get_attempt_journey extends external_api {
                 }
             }
             if ($covered) {
+                continue;
+            }
+            $capture = self::capture_for_finding($finding, $captures);
+            if ($capture) {
+                $events[] = self::warning_event($capture, (string) $finding->kind, $time, $steps, $timeformat);
                 continue;
             }
             $events[] = self::finding_event($finding, $time, $steps, $timeformat);
@@ -322,6 +328,80 @@ class get_attempt_journey extends external_api {
         $event['imageid'] = (int) $warning->id;
         $event['canapprove'] = $kind === 'facemismatch' && empty($warning->teacherapproved);
         return $event;
+    }
+
+    /**
+     * Stored pictures for this attempt.
+     *
+     * Verify later writes the result onto the picture and the journey reads the
+     * finding, which has no file of its own.
+     *
+     * @param int $attemptid Quiz attempt id
+     * @return array byseq and rows
+     */
+    protected static function attempt_captures(int $attemptid): array {
+        global $DB;
+
+        $rows = $DB->get_records_select(
+            'quizaccess_quizproctoring_da',
+            'attemptid = :attemptid AND deleted = 0 AND userimg IS NOT NULL AND userimg <> :empty',
+            ['attemptid' => $attemptid, 'empty' => '']
+        );
+        $byseq = [];
+        foreach ($rows as $row) {
+            $seq = quizaccess_quizproctoring_local_frame_seq($row, $attemptid);
+            if ($seq <= 0 && preg_match('/^r' . $attemptid . '_(\d+)\.jpg$/', (string) $row->userimg, $match)) {
+                $seq = (int) $match[1];
+            }
+            if ($seq > 0) {
+                $byseq[$seq] = $row;
+            }
+        }
+        return ['byseq' => $byseq, 'rows' => $rows];
+    }
+
+    /**
+     * Picture taken for a remote finding.
+     *
+     * @param \stdClass $finding Finding row
+     * @param array $captures byseq and rows from attempt_captures
+     * @return \stdClass|null
+     */
+    protected static function capture_for_finding(\stdClass $finding, array $captures): ?\stdClass {
+        $stored = json_decode((string) $finding->detail, true);
+        $seq = is_array($stored) ? (int) ($stored['seq'] ?? 0) : 0;
+        if ($seq > 0 && isset($captures['byseq'][$seq])) {
+            return $captures['byseq'][$seq];
+        }
+
+        $statuses = [
+            'facemismatch' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
+            'multifaces' => QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
+            'noface' => QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
+        ];
+        $status = $statuses[$finding->kind] ?? '';
+        if ($status === '') {
+            return null;
+        }
+        $start = (int) $finding->timestart;
+        $end = (int) ($finding->timeend ?: $start);
+        $best = null;
+        $bestdistance = 121;
+        foreach ($captures['rows'] as $row) {
+            if ((string) $row->status !== $status) {
+                continue;
+            }
+            $time = (int) $row->timecreated;
+            if ($time < $start - 30 || $time > $end + 30) {
+                continue;
+            }
+            $distance = min(abs($time - $start), abs($time - $end));
+            if ($distance < $bestdistance) {
+                $best = $row;
+                $bestdistance = $distance;
+            }
+        }
+        return $best;
     }
 
     /**

@@ -519,7 +519,7 @@ label[for="id_consentcheckbox"] {
 }
 
 .pending-image img {
-    border: 2px solid orange;
+    border: 2px dashed orange;
 }
 
 .failed-image img {
@@ -687,7 +687,7 @@ label[for="id_consentcheckbox"] {
 }
 
 .legend-pending {
-    background-color: orange;
+    background: repeating-linear-gradient(135deg, orange, orange 3px, #fff7ed 3px, #fff7ed 6px);
 }
 
 .lb-data .lb-num {

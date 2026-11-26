@@ -4486,6 +4486,82 @@ function quizaccess_quizproctoring_trail_findings($attempt, array $events) {
 }
 
 /**
+ * Finish pending pictures on an attempt the feed has already checked.
+ *
+ * The feed cursor moves on, so a later cron does not receive that attempt
+ * again. A picture left pending then stays pending. Once any frame from the
+ * attempt was updated, or a remote finding was stored, the check did happen
+ * and the pictures still waiting are clean.
+ *
+ * @param int $limit Attempts per run
+ * @return int Pictures finished
+ */
+function quizaccess_quizproctoring_finish_leftover_pending_images($limit = 50) {
+    global $DB;
+
+    $attempts = $DB->get_records_sql(
+        "SELECT qa.id, qa.quiz, qa.userid, qa.timestart, qa.timefinish, qa.state,
+                qa.uniqueid, q.course AS courseid
+           FROM {quiz_attempts} qa
+           JOIN {quiz} q ON q.id = qa.quiz
+           JOIN {quizaccess_quizproctoring} qp ON qp.quizid = qa.quiz
+          WHERE qa.state IN ('finished', 'abandoned')
+            AND qa.preview = 0
+            AND qp.proctoringmode = :mode
+            AND EXISTS (
+                SELECT 1
+                  FROM {quizaccess_quizproctoring_da} pend
+                 WHERE pend.attemptid = qa.id
+                   AND pend.deleted = 0
+                   AND pend.status = :pending
+            )
+       ORDER BY qa.timefinish ASC",
+        [
+            'mode' => 'verify_later',
+            'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+        ],
+        0,
+        $limit
+    );
+
+    $finished = 0;
+    foreach ($attempts as $attempt) {
+        $rows = $DB->get_records('quizaccess_quizproctoring_da', [
+            'attemptid' => (int) $attempt->id,
+            'deleted' => 0,
+        ]);
+        $checked = $DB->record_exists('quizaccess_quizproctoring_fi', [
+            'attemptid' => (int) $attempt->id,
+            'source' => 'remote',
+        ]);
+        $pending = [];
+        foreach ($rows as $row) {
+            if ($row->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
+                $pending[] = (int) $row->id;
+                continue;
+            }
+            if ((string) $row->response === QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE) {
+                $checked = true;
+            } else if ((string) $row->status === '' && ctype_digit((string) $row->response) && (int) $row->response > 0) {
+                $checked = true;
+            }
+        }
+        if (!$checked || !$pending) {
+            continue;
+        }
+        $now = time();
+        foreach ($pending as $id) {
+            $DB->set_field('quizaccess_quizproctoring_da', 'status', '', ['id' => $id]);
+            $DB->set_field('quizaccess_quizproctoring_da', 'timemodified', $now, ['id' => $id]);
+            $finished++;
+        }
+        quizaccess_quizproctoring_score_attempt($attempt);
+    }
+
+    return $finished;
+}
+
+/**
  * Bring ProctorLink's analysis back into Moodle, as findings.
  *
  * The verdict arrives as counts and flagged frames. Turning it into findings,
@@ -4500,6 +4576,10 @@ function quizaccess_quizproctoring_trail_findings($attempt, array $events) {
  */
 function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
     global $DB;
+
+    // Pictures left pending after an earlier pull are not in the feed again.
+    // Finish those before asking for newly analysed attempts.
+    quizaccess_quizproctoring_finish_leftover_pending_images();
 
     $cursor = (string) get_config('quizaccess_quizproctoring', 'attempt_feed_cursor');
     $feed = \quizaccess_quizproctoring\api::moodle_attempts($cursor, $limit);
@@ -4759,7 +4839,9 @@ function quizaccess_quizproctoring_local_frame_seq($row, $attemptid) {
  * A checked frame that was not flagged becomes a clean image. A flagged
  * frame keeps the picture taken at capture and wears the warning. A frame
  * with no local copy is downloaded, because the signed link is the only
- * copy we have. Nothing is changed when the attempt was not actually checked.
+ * copy we have. Once the attempt was checked, every picture still marked
+ * pending is finished too. Nothing is changed when the attempt was not
+ * actually checked.
  *
  * @param stdClass $attempt Row from quiz_attempts
  * @param array $payload One entry from the feed
@@ -4771,6 +4853,11 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $payload)
     $checked = (int) ($payload['framesChecked'] ?? 0);
     if ($checked <= 0 && isset($payload['verdict']['framesChecked'])) {
         $checked = (int) $payload['verdict']['framesChecked'];
+    }
+    // The feed only lists an attempt after analysis. A result with no flagged
+    // frames and no count is a clean attempt, and its pictures are still done.
+    if ($checked <= 0 && (array_key_exists('flaggedFrames', $payload) || isset($payload['verdict']))) {
+        $checked = 1;
     }
     $frames = $payload['flaggedFrames'] ?? [];
     if (!is_array($frames)) {
@@ -4785,7 +4872,9 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $payload)
     $byremote = [];
     foreach ($rows as $row) {
         $seq = quizaccess_quizproctoring_local_frame_seq($row, (int) $attempt->id);
-        if ($seq > 0 && strpos((string) $row->userimg, 'p') === 0) {
+        // The sequence may be in the file name or only in the stored response.
+        // Either one is enough to pair this picture with the checked frame.
+        if ($seq > 0) {
             $bylocal[$seq] = $row;
         } else if ((string) $row->response === QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE) {
             $byremote[$row->userimg] = $row;
@@ -4837,17 +4926,15 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $payload)
                 $DB->set_field('quizaccess_quizproctoring_da', 'timemodified', time(), ['id' => $row->id]);
             }
         }
-        if (!$flagged) {
-            foreach ($rows as $row) {
-                if ($row->status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
-                    continue;
-                }
-                if (isset($bylocal[quizaccess_quizproctoring_local_frame_seq($row, (int) $attempt->id)])) {
-                    continue;
-                }
-                $DB->set_field('quizaccess_quizproctoring_da', 'status', '', ['id' => $row->id]);
-                $DB->set_field('quizaccess_quizproctoring_da', 'timemodified', time(), ['id' => $row->id]);
+        foreach ($rows as $row) {
+            if ($row->status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
+                continue;
             }
+            if (isset($bylocal[quizaccess_quizproctoring_local_frame_seq($row, (int) $attempt->id)])) {
+                continue;
+            }
+            $DB->set_field('quizaccess_quizproctoring_da', 'status', '', ['id' => $row->id]);
+            $DB->set_field('quizaccess_quizproctoring_da', 'timemodified', time(), ['id' => $row->id]);
         }
     }
 

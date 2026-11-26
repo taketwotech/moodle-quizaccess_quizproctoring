@@ -75,9 +75,9 @@ class attempt_report extends \table_sql {
         $this->courseid = $courseid;
         $this->quiz = $DB->get_record('quiz', ['id' => $quizid], 'id, grade, sumgrades, decimalpoints', MUST_EXIST);
 
-        $columns = ['attempt', 'fullname'];
+        $columns = ['attemptid', 'fullname'];
         $headers = [
-            get_string('attempts', 'quizaccess_quizproctoring'),
+            get_string('userreport_attemptid', 'quizaccess_quizproctoring'),
             get_string('fullname', 'quizaccess_quizproctoring'),
         ];
         if ($showscore) {
@@ -106,7 +106,7 @@ class attempt_report extends \table_sql {
         $this->define_headers($headers);
         $this->no_sorting('report');
         $this->no_sorting('deleteimages');
-        $this->sortable(true, 'attempt', SORT_DESC);
+        $this->sortable(true, 'attemptid', SORT_DESC);
         $this->collapsible(false);
         $this->set_attribute('id', 'attemptoverviewtable');
         $this->set_attribute('class', 'attempt-overview-table generaltable');
@@ -120,11 +120,12 @@ class attempt_report extends \table_sql {
      * Open the report on the newest attempt.
      *
      * A column heading sends tsort and keeps that order. A plain page load does not,
-     * so the saved sort is replaced with attempt number, highest first.
+     * so the saved sort is replaced with attempt id, highest first.
      */
     protected function initialise_table_preferences(): void {
-        if (optional_param('tsort', '', PARAM_ALPHANUMEXT) === '') {
-            $this->sortdata = ['attempt' => SORT_DESC];
+        $tsort = optional_param('tsort', '', PARAM_ALPHANUMEXT);
+        if ($tsort === '' || $tsort === 'attempt') {
+            $this->sortdata = ['attemptid' => SORT_DESC];
         }
         parent::initialise_table_preferences();
         $sortby = $this->prefs['sortby'] ?? [];
@@ -303,8 +304,8 @@ class attempt_report extends \table_sql {
      * @param \stdClass $row Attempt row
      * @return string
      */
-    public function col_attempt($row) {
-        return \html_writer::link('#', (int) $row->attempt, [
+    public function col_attemptid($row) {
+        return \html_writer::link('#', (int) $row->attemptid, [
             'class' => 'attempt-overview-attempt',
             'data-cmid' => $this->cmid,
             'data-attemptid' => (int) $row->attemptid,
