@@ -218,6 +218,7 @@ class attempt_report extends \table_sql {
             'high' => 'serious',
             'medium' => 'review',
             'low' => 'clean',
+            'clean' => 'full',
         ];
         if (isset($riskbands[$scoreband])) {
             // Use the score, not the stored band. A 55 saved while high risk
@@ -292,11 +293,11 @@ class attempt_report extends \table_sql {
 
     /**
      * @param string $text Visible label
-     * @param string $tone green, amber, red or muted
+     * @param string $tone blue, green, amber, red or muted
      * @return string
      */
     protected function pill(string $text, string $tone): string {
-        $tone = in_array($tone, ['green', 'amber', 'red', 'muted'], true) ? $tone : 'muted';
+        $tone = in_array($tone, ['blue', 'green', 'amber', 'red', 'muted'], true) ? $tone : 'muted';
         return \html_writer::span($text, 'attempt-overview-pill attempt-overview-pill-' . $tone);
     }
 
@@ -336,6 +337,7 @@ class attempt_report extends \table_sql {
             );
         } else {
             $tones = [
+                'full' => 'blue',
                 'clean' => 'green',
                 'review' => 'amber',
                 'serious' => 'red',

@@ -33,7 +33,7 @@ $quizid = optional_param('quizid', 0, PARAM_INT);
 $deleteimages = optional_param('deleteimages', 0, PARAM_INT);
 $groupid = optional_param('groupid', 0, PARAM_INT);
 $scoreband = optional_param('scoreband', '', PARAM_ALPHANUM);
-if (!in_array($scoreband, ['high', 'medium', 'low'], true)) {
+if (!in_array($scoreband, ['high', 'medium', 'low', 'clean'], true)) {
     $scoreband = '';
 }
 
@@ -171,9 +171,11 @@ foreach ([
     'high' => 'scorefilter_high',
     'medium' => 'scorefilter_medium',
     'low' => 'scorefilter_low',
+    'clean' => 'scorefilter_clean',
 ] as $value => $stringid) {
     $scoreoptions[] = [
         'value' => $value,
+        'tone' => $value === '' ? 'all' : $value,
         'label' => get_string($stringid, 'quizaccess_quizproctoring'),
         'selected' => $scoreband === $value,
     ];
@@ -218,6 +220,7 @@ echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_qu
         'showscore' => $showscore,
         'showfilters' => $showscore || !empty($groups),
         'scorelabel' => get_string('scorefilter', 'quizaccess_quizproctoring'),
+        'scoreband' => $scoreband,
         'scoreoptions' => $scoreoptions,
         'storeallimages' => (int) ($storerecord->storeallimages ?? 0),
         'enablescreenshare' => 1,

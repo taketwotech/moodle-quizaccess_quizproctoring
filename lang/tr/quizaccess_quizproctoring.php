@@ -396,6 +396,7 @@ $string['scorebasis_help'] = 'Kanıt ve test etkinliği, kamera ve ekranın yan�
 $string['scorecorroborated'] = 'Bir yanıt bir dakika içinde değişti';
 $string['scorecoverage'] = 'Denemenin %{$a} kadarı gözlemlendi';
 $string['scorefilter'] = 'Gözetim risk düzeyi';
+$string['scorefilter_clean'] = 'Temiz';
 $string['scorefilter_high'] = 'Yüksek risk';
 $string['scorefilter_low'] = 'Düşük risk';
 $string['scorefilter_medium'] = 'Orta risk';

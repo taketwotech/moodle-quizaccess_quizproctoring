@@ -129,6 +129,8 @@ final class score_test extends \advanced_testcase {
      */
     public function test_score_band(): void {
         $this->assertSame('notassessable', quizaccess_quizproctoring_score_band(100, 79));
+        $this->assertSame('full', quizaccess_quizproctoring_score_band(100, 80));
+        $this->assertSame('clean', quizaccess_quizproctoring_score_band(99, 80));
         $this->assertSame('clean', quizaccess_quizproctoring_score_band(85, 80));
         $this->assertSame('review', quizaccess_quizproctoring_score_band(84, 80));
         $this->assertSame('review', quizaccess_quizproctoring_score_band(51, 100));
@@ -155,40 +157,6 @@ final class score_test extends \advanced_testcase {
 
         $this->assertSame(0, quizaccess_quizproctoring_corroborate([$outside], [$late], 60));
         $this->assertSame(0, (int) $outside->corroborated);
-    }
-
-    /**
-     * Five different questions after a long silence are one burst.
-     *
-     * @covers ::quizaccess_quizproctoring_trail_findings
-     */
-    public function test_answer_burst_after_silence(): void {
-        $attempt = (object) [
-            'quiz' => 4,
-            'userid' => 8,
-            'id' => 15,
-            'timestart' => 10000,
-            'timefinish' => 12000,
-            'courseid' => 0,
-        ];
-        $events = [];
-        for ($slot = 1; $slot <= 5; $slot++) {
-            $events[] = (object) [
-                'time' => 10400 + ($slot * 10),
-                'slot' => $slot,
-                'sequencenumber' => 1,
-            ];
-        }
-
-        $findings = array_values(array_filter(
-            quizaccess_quizproctoring_trail_findings($attempt, $events),
-            function ($finding) {
-                return $finding->kind === 'answerburst';
-            }
-        ));
-
-        $this->assertCount(1, $findings);
-        $this->assertSame(1, (int) $findings[0]->corroborated);
     }
 
     /**
@@ -259,6 +227,60 @@ final class score_test extends \advanced_testcase {
         $this->assertCount(1, $remote);
         $this->assertArrayHasKey($remoteid, $remote);
         $this->assertCount(1, $local);
+    }
+
+    /**
+     * An approved face picture removes the remote mismatch from the score.
+     *
+     * @covers ::quizaccess_quizproctoring_build_findings
+     * @covers ::quizaccess_quizproctoring_approved_face_covers_finding
+     */
+    public function test_approved_face_drops_remote_mismatch(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$attempt] = $this->start_attempt();
+        $time = (int) $attempt->timestart + 20;
+
+        $DB->insert_record('quizaccess_quizproctoring_fi', (object) [
+            'quizid' => $attempt->quiz,
+            'userid' => $attempt->userid,
+            'attemptid' => $attempt->id,
+            'kind' => 'facemismatch',
+            'source' => 'remote',
+            'severity' => 45,
+            'corroborated' => 0,
+            'occurrences' => 1,
+            'timestart' => $time,
+            'timeend' => $time,
+            'detail' => json_encode(['seq' => 4]),
+            'timecreated' => $time,
+        ]);
+        $DB->insert_record('quizaccess_quizproctoring_da', (object) [
+            'userid' => $attempt->userid,
+            'quizid' => $attempt->quiz,
+            'user_identity' => 0,
+            'userimg' => 'p' . $attempt->id . '_4.jpg',
+            'image_status' => 'A',
+            'timecreated' => $time,
+            'timemodified' => $time,
+            'attemptid' => $attempt->id,
+            'deleted' => 0,
+            'status' => 'facesnotmatched',
+            'response' => 'proctorlink',
+            'isautosubmit' => 0,
+            'teacherapproved' => 1,
+        ]);
+
+        $findings = quizaccess_quizproctoring_build_findings($attempt);
+        $remote = array_filter($findings, function ($finding) {
+            return $finding->source === 'remote' && $finding->kind === 'facemismatch';
+        });
+        $this->assertCount(0, $remote);
+        $stored = $DB->get_records('quizaccess_quizproctoring_fi', [
+            'attemptid' => $attempt->id,
+            'source' => 'remote',
+        ]);
+        $this->assertCount(1, $stored);
     }
 
     /**

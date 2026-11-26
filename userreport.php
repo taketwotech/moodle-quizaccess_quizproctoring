@@ -100,6 +100,81 @@ function preprocessimage($sourcepath, $tempdir) {
     return $temppath;
 }
 
+/**
+ * One bordered row. Header cells use the attempt-report blue.
+ *
+ * A value cell may be an array with text, fill and color so the proctor score
+ * uses the same colours as the score pills.
+ *
+ * @param TCPDF $pdf
+ * @param array $cells Strings, or arrays with text, fill and color
+ * @param float[] $widths Column widths in millimetres, summing to the table width
+ * @param bool $header
+ */
+function userreport_tablerow($pdf, array $cells, array $widths, bool $header): void {
+    $pdf->SetFont('freeserif', $header ? 'B' : '', 10);
+    $height = 8;
+    foreach ($cells as $index => $cell) {
+        $text = is_array($cell) ? (string) $cell['text'] : (string) $cell;
+        $height = max($height, $pdf->getStringHeight($widths[$index], $text));
+    }
+    foreach ($cells as $index => $cell) {
+        $text = is_array($cell) ? (string) $cell['text'] : (string) $cell;
+        if ($header) {
+            // Same blue as the report, washed back so the header is a tint rather than a solid bar.
+            $pdf->SetFillColor(219, 234, 254);
+            $pdf->SetTextColor(29, 78, 216);
+        } else if (is_array($cell) && isset($cell['fill'])) {
+            $pdf->SetFillColor($cell['fill'][0], $cell['fill'][1], $cell['fill'][2]);
+            $color = $cell['color'] ?? [33, 37, 41];
+            $pdf->SetTextColor($color[0], $color[1], $color[2]);
+        } else {
+            $pdf->SetFillColor(255, 255, 255);
+            $pdf->SetTextColor(33, 37, 41);
+        }
+        $pdf->MultiCell($widths[$index], $height, $text, 1, 'C', true, 0, '', '', true, 0, false, true, $height, 'M');
+    }
+    $pdf->Ln($height);
+    $pdf->SetTextColor(0, 0, 0);
+    $pdf->SetFillColor(255, 255, 255);
+}
+
+/**
+ * Border and caption colour for one picture, matching the image gallery.
+ *
+ * @param stdClass $img Capture row
+ * @return array border and text as RGB triples, and whether the stroke is dashed
+ */
+function userreport_image_tone($img): array {
+    $ismain = ($img->proctoringtable ?? '') === 'quizaccess_quizproctoring_ma'
+        || ($img->image_status ?? '') === 'M';
+    if ($ismain) {
+        return ['border' => [0, 0, 255], 'text' => [0, 0, 255], 'dash' => false];
+    }
+    if (($img->status ?? '') === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
+        return ['border' => [255, 165, 0], 'text' => [255, 165, 0], 'dash' => true];
+    }
+    if (($img->status ?? '') === QUIZACCESS_QUIZPROCTORING_REPROCESSFAILED) {
+        return ['border' => [148, 163, 184], 'text' => [100, 116, 139], 'dash' => false];
+    }
+    if (($img->status ?? '') === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
+        return ['border' => [153, 102, 0], 'text' => [153, 102, 0], 'dash' => false];
+    }
+    if (($img->status ?? '') === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+        return ['border' => [240, 173, 0], 'text' => [180, 120, 0], 'dash' => false];
+    }
+    if (in_array((string) ($img->status ?? ''), QUIZACCESS_QUIZPROCTORING_CLEAN_SCREEN_STATUSES, true)) {
+        return ['border' => [0, 128, 0], 'text' => [0, 128, 0], 'dash' => false];
+    }
+    if (!empty($img->teacherapproved)) {
+        return ['border' => [21, 128, 61], 'text' => [21, 128, 61], 'dash' => true];
+    }
+    if (($img->status ?? '') !== '') {
+        return ['border' => [220, 38, 38], 'text' => [201, 42, 42], 'dash' => false];
+    }
+    return ['border' => [0, 128, 0], 'text' => [0, 128, 0], 'dash' => false];
+}
+
 $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 
 // Screen sharing only never uses the webcam or microphone, so warnings about
@@ -149,6 +224,7 @@ $pdf->SetMargins(10, 10, 10);
 $pdf->SetAutoPageBreak(true, 10);
 $pdf->AddPage();
 
+$pdf->SetTextColor(29, 78, 216);
 $pdf->SetFont('freeserif', 'B', 14);
 $pdf->Cell(0, 10, get_string('userreport_title', 'quizaccess_quizproctoring', $username), 0, 1, 'C');
 
@@ -157,36 +233,92 @@ $pdf->Cell(0, 10, $quiz->name, 0, 1, 'C');
 $pdf->SetTextColor(0, 0, 0);
 $pdf->Ln(5);
 
-$pdf->SetFont('freeserif', 'B', 10);
-$pdf->Cell(50, 8, get_string('userreport_studentname', 'quizaccess_quizproctoring'), 1, 0, 'C');
-$pdf->Cell(30, 8, get_string('userreport_attemptid', 'quizaccess_quizproctoring'), 1, 0, 'C');
-$pdf->Cell(76, 8, get_string('deviceinfo', 'quizaccess_quizproctoring'), 1, 0, 'C');
-$pdf->Cell(24, 8, get_string('userreport_attempttime', 'quizaccess_quizproctoring'), 1, 1, 'C');
-
-$wname = 50;
-$wattemptid = 30;
-$wdevice = 76;
-$wtimestart = 24;
-
 $studentname = $user->firstname . ' ' . $user->lastname;
-$attemptidstr = (string)$attemptid;
+$attemptidstr = (string) $attemptid;
 $timestr = $timestart;
 $mainproctor = reset($getmimages);
 $deviceinfo = ($mainproctor && !empty($mainproctor->deviceinfo)) ? $mainproctor->deviceinfo : '-';
 $deviceinfo = str_replace(' | ', "\n", $deviceinfo);
 
-$pdf->SetFont('freeserif', '', 10);
-$hname = $pdf->getStringHeight($wname, $studentname);
-$hid = $pdf->getStringHeight($wattemptid, $attemptidstr);
-$hdevice = $pdf->getStringHeight($wdevice, $deviceinfo);
-$htime = $pdf->getStringHeight($wtimestart, $timestr);
+$attemptwidths = [50, 30, 76, 24];
+userreport_tablerow($pdf, [
+    get_string('userreport_studentname', 'quizaccess_quizproctoring'),
+    get_string('userreport_attemptid', 'quizaccess_quizproctoring'),
+    get_string('deviceinfo', 'quizaccess_quizproctoring'),
+    get_string('userreport_attempttime', 'quizaccess_quizproctoring'),
+], $attemptwidths, true);
+userreport_tablerow($pdf, [$studentname, $attemptidstr, $deviceinfo, $timestr], $attemptwidths, false);
 
-$maxheight = max($hname, $hid, $hdevice, $htime);
+$sessionmode = $DB->get_field_sql(
+    "SELECT sessionmode
+       FROM {quizaccess_quizproctoring_ma}
+      WHERE attemptid = :attemptid
+        AND quizid = :quizid
+        AND deleted = 0
+        AND sessionmode IS NOT NULL
+        AND sessionmode <> :emptymode
+   ORDER BY timemodified DESC",
+    ['attemptid' => $attemptid, 'quizid' => $quizid, 'emptymode' => ''],
+    IGNORE_MULTIPLE
+);
+if (!in_array($sessionmode, ['monitor', 'verify_later', 'verify_live'], true)) {
+    $modesettings = quizaccess_quizproctoring_get_quiz_settings($quizid);
+    $sessionmode = $modesettings ? quizaccess_quizproctoring_session_mode($modesettings) : '';
+}
+$modestring = 'proctoringmode_' . $sessionmode;
+if ($sessionmode === '' || !get_string_manager()->string_exists($modestring, 'quizaccess_quizproctoring')) {
+    $proctormode = $sessionmode !== '' ? (string) $sessionmode : '-';
+} else {
+    $proctormode = get_string($modestring, 'quizaccess_quizproctoring');
+}
 
-$pdf->MultiCell($wname, $maxheight, $studentname, 1, 'C', false, 0, '', '', true, 0, false, true, $maxheight, 'M');
-$pdf->MultiCell($wattemptid, $maxheight, $attemptidstr, 1, 'C', false, 0, '', '', true, 0, false, true, $maxheight, 'M');
-$pdf->MultiCell($wdevice, $maxheight, $deviceinfo, 1, 'C', false, 0, '', '', true, 0, false, true, $maxheight, 'M');
-$pdf->MultiCell($wtimestart, $maxheight, $timestr, 1, 'C', false, 1, '', '', true, 0, false, true, $maxheight, 'M');
+$email = ($user->email !== '') ? $user->email : '-';
+
+require_once($CFG->dirroot . '/mod/quiz/locallib.php');
+if ($attempt->sumgrades === null || empty($attempt->timefinish)) {
+    $gradetext = '-';
+} else {
+    $rawgrade = (float) $attempt->sumgrades;
+    $maxsumgrades = (float) $quiz->sumgrades;
+    $maxgrade = (float) $quiz->grade;
+    $scaledgrade = $maxsumgrades > 0 ? $rawgrade * $maxgrade / $maxsumgrades : 0;
+    $gradetext = quiz_format_grade($quiz, $scaledgrade) . ' / ' . quiz_format_grade($quiz, $maxgrade);
+}
+$scorerow = $DB->get_record('quizaccess_quizproctoring_sc', ['attemptid' => $attemptid]);
+if (!$scorerow || $scorerow->score === null || $scorerow->band === null) {
+    $scoretext = get_string('scorenotyet', 'quizaccess_quizproctoring');
+} else {
+    $scoretext = (int) $scorerow->score . '%';
+}
+$scorefill = [241, 243, 245];
+$scorecolor = [108, 117, 125];
+if ($scorerow && $scorerow->score !== null && $scorerow->band !== null) {
+    $scorepalette = [
+        'full' => [[219, 234, 254], [29, 78, 216]],
+        'clean' => [[229, 246, 234], [23, 128, 61]],
+        'review' => [[255, 244, 214], [148, 98, 0]],
+        'serious' => [[253, 232, 232], [201, 42, 42]],
+    ];
+    $scorelevel = quizaccess_quizproctoring_score_level((int) $scorerow->score);
+    if (isset($scorepalette[$scorelevel])) {
+        [$scorefill, $scorecolor] = $scorepalette[$scorelevel];
+    }
+}
+
+$pdf->Ln(6);
+$detailwidths = [56, 46, 40, 38];
+userreport_tablerow($pdf, [
+    get_string('email'),
+    get_string('proctoringmode', 'quizaccess_quizproctoring'),
+    get_string('grades', 'quizaccess_quizproctoring'),
+    get_string('attemptreportscore', 'quizaccess_quizproctoring'),
+], $detailwidths, true);
+userreport_tablerow($pdf, [
+    $email,
+    $proctormode,
+    $gradetext,
+    ['text' => $scoretext, 'fill' => $scorefill, 'color' => $scorecolor],
+], $detailwidths, false);
 
 $pdf->Ln(8);
 
@@ -256,17 +388,33 @@ foreach ($combinedimages as $img) {
         continue;
     }
 
-    $status = $img->status ? get_string($img->status, 'quizaccess_quizproctoring', '') : '';
-    if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
-        $status = get_string('focusimage_mark', 'quizaccess_quizproctoring') . ' — ' . $status;
+    $ismain = ($img->proctoringtable ?? '') === 'quizaccess_quizproctoring_ma';
+    if ($ismain) {
+        $status = get_string('mainimage', 'quizaccess_quizproctoring');
+    } else if (!empty($img->teacherapproved)) {
+        $status = get_string('approvedbyteacher', 'quizaccess_quizproctoring');
+    } else {
+        $status = $img->status ? get_string($img->status, 'quizaccess_quizproctoring', '') : '';
+        if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
+            $status = get_string('focusimage_mark', 'quizaccess_quizproctoring') . ' — ' . $status;
+        }
     }
     $formattedtime = userdate($img->timecreated, '%H:%M');
+    $tone = userreport_image_tone($img);
 
     $x = $pdf->GetX();
     $y = $pdf->GetY();
     $pdf->Image($imagepath, $x, $y, $imagewidth, $imageheight);
+    $pdf->SetLineStyle([
+        'width' => 0.6,
+        'dash' => $tone['dash'] ? '2,1' : 0,
+        'color' => $tone['border'],
+    ]);
+    $pdf->Rect($x, $y, $imagewidth, $imageheight);
+    $pdf->SetLineStyle(['width' => 0.2, 'dash' => 0, 'color' => [0, 0, 0]]);
 
     $pdf->SetFont('freeserif', '', 7);
+    $pdf->SetTextColor($tone['text'][0], $tone['text'][1], $tone['text'][2]);
     $textstarty = $y + $imageheight + 1;
     $pdf->SetXY($x, $textstarty);
 
@@ -274,8 +422,10 @@ foreach ($combinedimages as $img) {
     $pdf->MultiCell($imagewidth, 3.5, $status, 0, 'C', false, 1, '', '', true, 0, false, true, $statusheight, 'T');
 
     $statusendy = $pdf->GetY();
+    $pdf->SetTextColor(73, 80, 87);
     $pdf->SetXY($x, $statusendy);
     $pdf->Cell($imagewidth, 3.5, $formattedtime, 0, 0, 'C');
+    $pdf->SetTextColor(0, 0, 0);
 
     $totaltextheight = $statusendy - $textstarty + 3.5;
 

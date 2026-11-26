@@ -396,6 +396,7 @@ $string['scorebasis_help'] = 'Preuves et activité du quiz lit le moteur de ques
 $string['scorecorroborated'] = 'Une réponse a changé en moins d\'une minute';
 $string['scorecoverage'] = '{$a} % de la tentative observée';
 $string['scorefilter'] = 'Niveau de risque de surveillance';
+$string['scorefilter_clean'] = 'Propre';
 $string['scorefilter_high'] = 'Risque élevé';
 $string['scorefilter_low'] = 'Risque faible';
 $string['scorefilter_medium'] = 'Risque moyen';

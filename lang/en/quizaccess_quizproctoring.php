@@ -405,6 +405,7 @@ $string['scorebasis_help'] = 'Evidence and quiz activity reads the question engi
 $string['scorecorroborated'] = 'An answer changed within a minute';
 $string['scorecoverage'] = '{$a}% of the attempt observed';
 $string['scorefilter'] = 'Proctoring Risk Level';
+$string['scorefilter_clean'] = 'Clean';
 $string['scorefilter_high'] = 'High risk';
 $string['scorefilter_low'] = 'Low risk';
 $string['scorefilter_medium'] = 'Medium risk';

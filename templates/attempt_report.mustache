@@ -57,9 +57,9 @@
             {{#showscore}}
             <div class="attempt-report-filter">
                 <label for="attempt-report-score">{{scorelabel}}</label>
-                <select id="attempt-report-score" name="scoreband" class="custom-select">
+                <select id="attempt-report-score" name="scoreband" class="custom-select{{#scoreband}} attempt-report-score-{{scoreband}}{{/scoreband}}">
                     {{#scoreoptions}}
-                    <option value="{{value}}" {{#selected}}selected{{/selected}}>{{label}}</option>
+                    <option value="{{value}}" class="attempt-report-band-{{tone}}" {{#selected}}selected{{/selected}}>{{label}}</option>
                     {{/scoreoptions}}
                 </select>
             </div>

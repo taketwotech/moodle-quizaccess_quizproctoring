@@ -354,6 +354,25 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     }
 
     /**
+     * Face height against the 320×240 preview, not the full sensor.
+     * A phone portrait frame is much taller than that crop, so a clear face
+     * in the preview can be under 12% of the raw frame.
+     *
+     * @param {{x:number,y:number,w:number,h:number}|null} box
+     * @return {boolean}
+     */
+    function faceTallEnough(box) {
+        if (!box || !videoEl) {
+            return false;
+        }
+        var crop = previewCrop(videoEl.videoWidth, videoEl.videoHeight);
+        if (!crop || !(crop.sh > 0) || !(crop.vh > 0)) {
+            return box.h >= FACE_MIN_HEIGHT;
+        }
+        return (box.h / (crop.sh / crop.vh)) >= FACE_MIN_HEIGHT;
+    }
+
+    /**
      * True when hand landmarks overlap the face box (hands covering face).
      *
      * @param {Array} hands MediaPipe handLandmark arrays
@@ -895,7 +914,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         if (faceCount > 1) {
             return {issue: 'multi', closed: false};
         }
-        if (faceCount !== 1 || !lastFaceBox || lastFaceBox.h < FACE_MIN_HEIGHT) {
+        if (faceCount !== 1 || !lastFaceBox || !faceTallEnough(lastFaceBox)) {
             return {issue: 'missing', closed: false};
         }
         var closed = eyesLookClosed(landmarks, videoEl.videoWidth, videoEl.videoHeight);
@@ -1179,17 +1198,18 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             }
             rafId = window.requestAnimationFrame(tick);
             // MediaPipe face model only for monitor / verify later.
+            // The hand model is only the covered-face test. Waiting for it
+            // left Face Detection on the loading line while a clear face
+            // was already in the camera, especially on a phone.
             if (!requireFace) {
                 return;
             }
-            Promise.all([
-                EyeTracking.ensureLandmarker(),
-                EyeTracking.ensureHandLandmarker(),
-            ]).then(function(instances) {
+            EyeTracking.ensureHandLandmarker();
+            EyeTracking.ensureLandmarker().then(function(instance) {
                 if (stopped) {
                     return null;
                 }
-                if (instances && instances[0]) {
+                if (instance) {
                     landmarkerReady = true;
                     landmarkerFailed = false;
                 } else {
@@ -1197,7 +1217,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
                     setCheckState('face', false,
                         M.util.get_string('setupcheckmodelfail', 'quizaccess_quizproctoring'));
                 }
-                return instances;
+                return instance;
             }).catch(function() {
                 landmarkerFailed = true;
                 setCheckState('face', false,

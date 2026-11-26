@@ -2071,8 +2071,13 @@ function quizproctoring_storeimage(
 
     // When the client signals camera/microphone being manually disabled
     // (and no image was sent), store configured fallback icon as evidence.
-    if (empty($data) && $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED) {
-        $pixfile = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/cameradisabled.png';
+    if (empty($data) && (
+        $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED ||
+        $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED ||
+        $status === 'nocameradetectedm'
+    )) {
+        $pixfile = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/' .
+            ($status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED ? 'cameradisabled.png' : 'nocamera.png');
         if (file_exists($pixfile)) {
             $pixbytes = file_get_contents($pixfile);
             if ($pixbytes !== false) {
@@ -3692,10 +3697,6 @@ function quizaccess_quizproctoring_finding_weights() {
         'screenstopped' => [10, 25],
         // Recorded, never scored.
         'microphoneoff' => [0, 0],
-        // From the quiz trail. Worth nothing alone by design: each becomes a
-        // finding only when the trail supplies its own second signal.
-        'answerburst' => [0, 10],
-        'ipchange' => [0, 25],
     ];
 }
 
@@ -3751,6 +3752,54 @@ define('QUIZACCESS_QUIZPROCTORING_FINDING_GAP', 90);
  * finding from the stored picture would count it twice.
  */
 define('QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE', 'proctorlink');
+
+/**
+ * Whether a teacher-approved face picture covers this remote mismatch.
+ *
+ * Verify later stores the verdict as a remote finding and marks the picture
+ * with that verdict. Approving the picture skips the local row, and the
+ * remote finding has to be skipped with it or recalculate still charges it.
+ * An unapproved mismatch in the same window keeps the finding.
+ *
+ * @param stdClass $finding Remote finding
+ * @param array $rows Face-mismatch pictures for the attempt
+ * @param int $attemptid Attempt id
+ * @return bool
+ */
+function quizaccess_quizproctoring_approved_face_covers_finding($finding, array $rows, int $attemptid): bool {
+    if (($finding->kind ?? '') !== 'facemismatch' || ($finding->source ?? '') !== 'remote') {
+        return false;
+    }
+    $stored = json_decode((string) ($finding->detail ?? ''), true);
+    $seq = is_array($stored) ? (int) ($stored['seq'] ?? 0) : 0;
+    $start = (int) $finding->timestart;
+    $end = (int) ($finding->timeend ?: $start);
+    $approved = false;
+    $open = false;
+    foreach ($rows as $row) {
+        $matches = false;
+        if ($seq > 0 && quizaccess_quizproctoring_local_frame_seq($row, $attemptid) === $seq) {
+            $matches = true;
+        }
+        if (!$matches && $seq > 0 &&
+                preg_match('/^r' . $attemptid . '_' . $seq . '\.jpg$/', (string) $row->userimg)) {
+            $matches = true;
+        }
+        $time = (int) $row->timecreated;
+        if (!$matches && $time >= ($start - 30) && $time <= ($end + 30)) {
+            $matches = true;
+        }
+        if (!$matches) {
+            continue;
+        }
+        if (!empty($row->teacherapproved)) {
+            $approved = true;
+        } else {
+            $open = true;
+        }
+    }
+    return $approved && !$open;
+}
 
 /**
  * Turn an attempt's stored image rows into findings.
@@ -3830,11 +3879,29 @@ function quizaccess_quizproctoring_build_findings($attempt) {
     }
 
     // Everything already pulled joins them, so the score covers both halves.
+    // A teacher-approved face picture drops the remote mismatch it belongs to.
+    $facemismatches = $DB->get_records_select(
+        'quizaccess_quizproctoring_da',
+        'attemptid = :attemptid AND deleted = 0 AND status = :facestatus',
+        [
+            'attemptid' => $attempt->id,
+            'facestatus' => QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
+        ],
+        '',
+        'id, status, timecreated, userimg, response, teacherapproved'
+    );
     $remote = $DB->get_records('quizaccess_quizproctoring_fi', [
         'attemptid' => $attempt->id,
         'source' => 'remote',
     ], 'timestart ASC');
     foreach ($remote as $finding) {
+        if (quizaccess_quizproctoring_approved_face_covers_finding(
+            $finding,
+            $facemismatches,
+            (int) $attempt->id
+        )) {
+            continue;
+        }
         $findings[] = $finding;
     }
 
@@ -3938,7 +4005,7 @@ function quizaccess_quizproctoring_score_from_findings(array $findings) {
  *
  * @param int $score 0 to 100
  * @param int $coverage 0 to 100
- * @return string clean, review, serious or notassessable
+ * @return string full, clean, review, serious or notassessable
  */
 function quizaccess_quizproctoring_score_band($score, $coverage) {
     if ($coverage < 80) {
@@ -3950,10 +4017,15 @@ function quizaccess_quizproctoring_score_band($score, $coverage) {
 /**
  * The risk colour a score uses, whether or not coverage was high enough to store a band.
  *
+ * A perfect score is its own level. Low risk starts at 85 and stops at 99.
+ *
  * @param int $score 0 to 100
- * @return string clean, review or serious
+ * @return string full, clean, review or serious
  */
 function quizaccess_quizproctoring_score_level($score) {
+    if ($score >= 100) {
+        return 'full';
+    }
     if ($score >= 85) {
         return 'clean';
     }
@@ -3967,13 +4039,16 @@ function quizaccess_quizproctoring_score_level($score) {
  * SQL for the score range behind one risk colour.
  *
  * @param string $field Score column, already a trusted identifier
- * @param string $level clean, review or serious
+ * @param string $level full, clean, review or serious
  * @param string $paramprefix Named-parameter prefix unique within the query
  * @return string
  */
 function quizaccess_quizproctoring_score_level_sql(string $field, string $level, string $paramprefix): string {
+    if ($level === 'full') {
+        return "$field >= :{$paramprefix}full";
+    }
     if ($level === 'clean') {
-        return "$field >= :{$paramprefix}low";
+        return "$field >= :{$paramprefix}low AND $field < :{$paramprefix}full";
     }
     if ($level === 'review') {
         return "$field >= :{$paramprefix}mid AND $field <= :{$paramprefix}high";
@@ -3984,13 +4059,16 @@ function quizaccess_quizproctoring_score_level_sql(string $field, string $level,
 /**
  * Parameters for quizaccess_quizproctoring_score_level_sql().
  *
- * @param string $level clean, review or serious
+ * @param string $level full, clean, review or serious
  * @param string $paramprefix Named-parameter prefix unique within the query
  * @return array
  */
 function quizaccess_quizproctoring_score_level_params(string $level, string $paramprefix): array {
+    if ($level === 'full') {
+        return [$paramprefix . 'full' => 100];
+    }
     if ($level === 'clean') {
-        return [$paramprefix . 'low' => 85];
+        return [$paramprefix . 'low' => 85, $paramprefix . 'full' => 100];
     }
     if ($level === 'review') {
         return [$paramprefix . 'mid' => 51, $paramprefix . 'high' => 84];
@@ -4043,7 +4121,7 @@ function quizaccess_quizproctoring_score_summary(array $findings, array $perkind
     // left the quiz" and "they left the quiz and came back to change an
     // answer", and it is the reason the score is what it is.
     foreach ($findings as $finding) {
-        if (!empty($finding->corroborated) && $finding->kind !== 'answerburst' && $finding->kind !== 'ipchange') {
+        if (!empty($finding->corroborated)) {
             $parts[] = get_string('scorecorroborated', 'quizaccess_quizproctoring');
             break;
         }
@@ -4131,10 +4209,6 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
                 $DB->update_record('quizaccess_quizproctoring_fi', $finding);
             }
         }
-        foreach (quizaccess_quizproctoring_trail_findings($attempt, $events) as $finding) {
-            $finding->id = $DB->insert_record('quizaccess_quizproctoring_fi', $finding);
-            $findings[] = $finding;
-        }
     }
 
     $result = quizaccess_quizproctoring_score_from_findings($findings);
@@ -4195,8 +4269,9 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
 function quizaccess_quizproctoring_score_pending($limit = 200) {
     global $DB;
 
-    // uniqueid reaches the question engine, course reaches the log store.
-    // Both are needed only for the quiz basis, and both are cheap to carry.
+    // uniqueid reaches the question engine for the quiz basis.
+    // Attempts that still have a retired finding are scored again so that
+    // deduction, which is no longer calculated, drops off.
     $sql = "SELECT qa.id, qa.quiz, qa.userid, qa.timestart, qa.timefinish, qa.state,
                    qa.uniqueid, q.course AS courseid
               FROM {quiz_attempts} qa
@@ -4227,6 +4302,12 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
                           FROM {quizaccess_quizproctoring_da} da
                          WHERE da.attemptid = qa.id AND da.deleted = 0
                     )
+                    OR EXISTS (
+                        SELECT 1
+                          FROM {quizaccess_quizproctoring_fi} ipf
+                         WHERE ipf.attemptid = qa.id
+                           AND ipf.kind IN (:ipchange, :answerburst)
+                    )
                )
           ORDER BY qa.timefinish ASC";
 
@@ -4235,6 +4316,8 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
         'scorelive' => 'verify_live',
         'verifylater' => 'verify_later',
         'pendingstatus' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+        'ipchange' => 'ipchange',
+        'answerburst' => 'answerburst',
     ], 0, $limit);
     $scored = 0;
     foreach ($attempts as $attempt) {
@@ -4262,15 +4345,6 @@ function quizaccess_quizproctoring_score_basis() {
 
 /** A proctoring signal and an answer this far apart are treated as one finding. */
 define('QUIZACCESS_QUIZPROCTORING_CORROBORATION_WINDOW', 60);
-
-/** Answers inside this stretch, after silence, are a burst. */
-define('QUIZACCESS_QUIZPROCTORING_BURST_WINDOW', 120);
-
-/** How many answers in that stretch make it a burst. */
-define('QUIZACCESS_QUIZPROCTORING_BURST_COUNT', 5);
-
-/** Silence this long before a burst is what makes the burst worth noting. */
-define('QUIZACCESS_QUIZPROCTORING_BURST_SILENCE', 300);
 
 /**
  * Every moment the candidate's answers changed, in time order.
@@ -4367,122 +4441,6 @@ function quizaccess_quizproctoring_corroborate(array $findings, array $events, $
     }
 
     return $matched;
-}
-
-/**
- * Findings that come from the quiz trail rather than from anything we captured.
- *
- * Both are deliberately worth nothing on their own, and both are marked
- * corroborated when the trail itself supplies the second signal: a burst that
- * follows real silence, an address change that the attempt then carried on
- * from. Neither is evidence of anything by itself, and scoring them as though
- * they were is how a proctoring tool earns its reputation for crying wolf.
- *
- * @param stdClass $attempt Row from quiz_attempts
- * @param array $events Answer events from the question engine
- * @return array Findings, ready to store
- */
-function quizaccess_quizproctoring_trail_findings($attempt, array $events) {
-    global $DB;
-
-    $findings = [];
-    $now = time();
-    $base = [
-        'quizid' => (int) $attempt->quiz,
-        'userid' => (int) $attempt->userid,
-        'attemptid' => (int) $attempt->id,
-        'severity' => 0,
-        'occurrences' => 1,
-        'timecreated' => $now,
-    ];
-
-    // A burst of answers after a stretch of silence. One per attempt: the
-    // pattern is either there or it is not, and a second burst tells a
-    // reviewer nothing the first one did not.
-    $count = count($events);
-    for ($i = 0; $i < $count; $i++) {
-        $silence = $i === 0
-            ? $events[$i]->time - (int) $attempt->timestart
-            : $events[$i]->time - $events[$i - 1]->time;
-        if ($silence < QUIZACCESS_QUIZPROCTORING_BURST_SILENCE) {
-            continue;
-        }
-        // Distinct questions, not steps. Someone typing an essay produces a
-        // step every few seconds on one question, and counting those would
-        // make ordinary writing look like a burst. Several different questions
-        // answered in a minute after a long silence is the shape worth noting.
-        $slots = [];
-        for ($j = $i; $j < $count; $j++) {
-            if ($events[$j]->time - $events[$i]->time > QUIZACCESS_QUIZPROCTORING_BURST_WINDOW) {
-                break;
-            }
-            $slots[$events[$j]->slot] = true;
-        }
-        $burst = count($slots);
-        if ($burst >= QUIZACCESS_QUIZPROCTORING_BURST_COUNT) {
-            $findings[] = (object) array_merge($base, [
-                'kind' => 'answerburst',
-                'corroborated' => 1,
-                'timestart' => $events[$i]->time,
-                'timeend' => $events[min($j - 1, $count - 1)]->time,
-                'detail' => json_encode([
-                    'questions' => $burst,
-                    'silencebefore' => $silence,
-                ]),
-            ]);
-            break;
-        }
-    }
-
-    // The attempt moved between addresses. Read from Moodle's own log, and
-    // only when that log is installed: a site on a different log store is not
-    // a site with a finding, it is a site we cannot see this on.
-    if ($DB->get_manager()->table_exists('logstore_standard_log')) {
-        $finish = (int) ($attempt->timefinish ?: $now);
-        $addresses = $DB->get_records_sql(
-            "SELECT ip, MIN(timecreated) AS firstseen
-               FROM {logstore_standard_log}
-              WHERE userid = :userid
-                AND courseid = :courseid
-                AND timecreated BETWEEN :timestart AND :timefinish
-                AND ip IS NOT NULL AND ip <> :empty
-           GROUP BY ip
-           ORDER BY firstseen ASC",
-            [
-                'userid' => (int) $attempt->userid,
-                'courseid' => (int) ($attempt->courseid ?? 0),
-                'timestart' => (int) $attempt->timestart,
-                'timefinish' => $finish,
-                'empty' => '',
-            ]
-        );
-
-        if (count($addresses) > 1) {
-            $addresses = array_values($addresses);
-            $changedat = (int) $addresses[1]->firstseen;
-            // Corroborated when answers kept arriving after the address
-            // changed. An address that changes as the candidate submits and
-            // closes the laptop is a network hiccup, not a finding.
-            $answeredafter = 0;
-            foreach ($events as $event) {
-                if ($event->time >= $changedat) {
-                    $answeredafter++;
-                }
-            }
-            $findings[] = (object) array_merge($base, [
-                'kind' => 'ipchange',
-                'corroborated' => $answeredafter > 0 ? 1 : 0,
-                'timestart' => $changedat,
-                'timeend' => $changedat,
-                'detail' => json_encode([
-                    'addresses' => count($addresses),
-                    'answeredafter' => $answeredafter,
-                ]),
-            ]);
-        }
-    }
-
-    return $findings;
 }
 
 /**

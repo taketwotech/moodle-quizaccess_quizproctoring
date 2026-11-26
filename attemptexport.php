@@ -44,7 +44,7 @@ require_login($course, true, $cm);
 $context = context_module::instance($cmid);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
-if (!in_array($scoreband, ['high', 'medium', 'low'], true)) {
+if (!in_array($scoreband, ['high', 'medium', 'low', 'clean'], true)) {
     $scoreband = '';
 }
 if ($groupid && !$DB->record_exists('groups', ['id' => $groupid, 'courseid' => $course->id])) {
@@ -73,6 +73,7 @@ $riskbands = [
     'high' => 'serious',
     'medium' => 'review',
     'low' => 'clean',
+    'clean' => 'full',
 ];
 if (isset($riskbands[$scoreband])) {
     $scorewhere = ' AND sc.score IS NOT NULL AND '

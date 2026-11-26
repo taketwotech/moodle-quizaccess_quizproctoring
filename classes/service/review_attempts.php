@@ -472,6 +472,7 @@ foreach ($records as $record) {
         );
     } else {
         $bandclasses = [
+            'full' => 'badge badge-primary',
             'clean' => 'badge badge-success',
             'review' => 'badge badge-warning',
             'serious' => 'badge badge-danger',

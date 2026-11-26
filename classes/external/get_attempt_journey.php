@@ -108,13 +108,11 @@ class get_attempt_journey extends external_api {
         $used = [];
         $seen = [];
         $approved = [];
-        $latestapproval = 0;
         foreach ($warnings as $warning) {
             $time = (int) $warning->timecreated;
             $kind = $kinds[$warning->status];
             $seen[] = ['time' => $time, 'kind' => $kind];
             if (!empty($warning->teacherapproved)) {
-                $latestapproval = max($latestapproval, (int) $warning->timemodified);
                 $event = self::warning_event($warning, $kind, $time, $steps, $timeformat);
                 $event['isapproved'] = true;
                 $event['canapprove'] = false;
@@ -228,27 +226,14 @@ class get_attempt_journey extends external_api {
             ]),
             'cmid' => $cmid,
             'attemptid' => (int) $attempt->id,
-            'showrecalculate' => self::score_needs_recalculate((int) $attempt->id, $latestapproval),
+            'showrecalculate' => $DB->record_exists_select(
+                'quizaccess_quizproctoring_da',
+                'attemptid = :attemptid AND deleted = 0 AND teacherapproved = 1',
+                ['attemptid' => (int) $attempt->id]
+            ),
             'hasapproved' => !empty($approved),
             'events' => $events,
         ];
-    }
-
-    /**
-     * The recalculate button is only for an approval the current score does not include yet.
-     *
-     * @param int $attemptid Quiz attempt id
-     * @param int $latestapproval When the newest approval was saved
-     * @return bool
-     */
-    protected static function score_needs_recalculate(int $attemptid, int $latestapproval): bool {
-        global $DB;
-
-        if ($latestapproval <= 0) {
-            return false;
-        }
-        $calculated = $DB->get_field('quizaccess_quizproctoring_sc', 'timecalculated', ['attemptid' => $attemptid]);
-        return $latestapproval > (int) $calculated;
     }
 
     /**
@@ -320,6 +305,9 @@ class get_attempt_journey extends external_api {
             if ($detail === $label) {
                 $detail = '';
             }
+        }
+        if ($kind === 'facemismatch' && !empty($warning->teacherapproved) && $detail !== '') {
+            $detail .= ' (' . get_string('approvedbyteacher', 'quizaccess_quizproctoring') . ')';
         }
         $thumb = self::thumbnail($warning);
         $event = self::event($time, $timeformat, $label, self::question_at($time, $steps), $detail, $thumb, false);
@@ -570,6 +558,18 @@ class get_attempt_journey extends external_api {
         }
         if ($status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED || $kind === 'splitscreen') {
             return 'splitscreen.png';
+        }
+        if ($status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED) {
+            return 'cameradisabled.png';
+        }
+        if ($status === QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED || $kind === 'microphoneoff') {
+            return 'microphonedisabled.png';
+        }
+        // "Camera or microphone is disabled" is stored without a picture.
+        // The image report shows nocamera.png for that row.
+        if ($status === QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED || $status === 'nocameradetectedm'
+                || $kind === 'cameraoff') {
+            return 'nocamera.png';
         }
         return '';
     }

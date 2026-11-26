@@ -396,6 +396,7 @@ $string['scorebasis_help'] = 'Evidencias y actividad del cuestionario lee el mot
 $string['scorecorroborated'] = 'Una respuesta cambió en menos de un minuto';
 $string['scorecoverage'] = 'Se observó el {$a}% del intento';
 $string['scorefilter'] = 'Nivel de riesgo de supervisión';
+$string['scorefilter_clean'] = 'Limpio';
 $string['scorefilter_high'] = 'Riesgo alto';
 $string['scorefilter_low'] = 'Riesgo bajo';
 $string['scorefilter_medium'] = 'Riesgo medio';

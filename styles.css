@@ -2450,6 +2450,11 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     white-space: nowrap;
 }
 
+.attempt-overview-pill-blue {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
 .attempt-overview-pill-green {
     background: #e5f6ea;
     color: #17803d;
@@ -2473,6 +2478,34 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     padding: 2px 10px;
     font-size: 13px;
     font-weight: 600;
+}
+
+#attempt-report-score option.attempt-report-band-clean,
+#attempt-report-score.attempt-report-score-clean {
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-weight: 700;
+}
+
+#attempt-report-score option.attempt-report-band-low,
+#attempt-report-score.attempt-report-score-low {
+    background: #e5f6ea;
+    color: #17803d;
+    font-weight: 700;
+}
+
+#attempt-report-score option.attempt-report-band-medium,
+#attempt-report-score.attempt-report-score-medium {
+    background: #fff4d6;
+    color: #946200;
+    font-weight: 700;
+}
+
+#attempt-report-score option.attempt-report-band-high,
+#attempt-report-score.attempt-report-score-high {
+    background: #fde8e8;
+    color: #c92a2a;
+    font-weight: 700;
 }
 
 .attempt-overview-unscored {

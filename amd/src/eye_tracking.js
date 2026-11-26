@@ -461,6 +461,73 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
         return window.__quizproctoringMediapipeTasksVisionPromise;
     }
 
+    // Phone WebGL delegates often never resolve, so the face check stays on
+    // "Centre your face" forever. Give GPU a short chance, then use CPU.
+    const GPU_CREATE_TIMEOUT_MS = 6000;
+
+    /**
+     * @param {Promise} promise
+     * @param {number} ms
+     * @return {Promise}
+     */
+    function withTimeout(promise, ms) {
+        return new Promise(function(resolve, reject) {
+            var done = false;
+            var timer = setTimeout(function() {
+                if (!done) {
+                    done = true;
+                    reject(new Error('timeout'));
+                }
+            }, ms);
+            promise.then(function(value) {
+                if (!done) {
+                    done = true;
+                    clearTimeout(timer);
+                    resolve(value);
+                }
+            }, function(error) {
+                if (!done) {
+                    done = true;
+                    clearTimeout(timer);
+                    reject(error);
+                }
+            });
+        });
+    }
+
+    /**
+     * Phones and tablets. Their WebGL face delegate commonly hangs.
+     *
+     * @return {boolean}
+     */
+    function mobileDevice() {
+        var ua = navigator.userAgent || '';
+        return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
+            (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua));
+    }
+
+    /**
+     * GPU first on desktop. CPU immediately on a phone, and after a hung GPU.
+     *
+     * @param {Function} create createFromOptions
+     * @param {Object} options landmarker options without baseOptions
+     * @param {string} modelUrl
+     * @return {Promise<Object>}
+     */
+    function createWithDelegate(create, options, modelUrl) {
+        var cpu = function() {
+            return create(Object.assign({}, options, {
+                baseOptions: {modelAssetPath: modelUrl, delegate: 'CPU'},
+            }));
+        };
+        if (mobileDevice()) {
+            return cpu();
+        }
+        return withTimeout(create(Object.assign({}, options, {
+            baseOptions: {modelAssetPath: modelUrl, delegate: 'GPU'},
+        })), GPU_CREATE_TIMEOUT_MS).catch(cpu);
+    }
+
     /**
      * Create Face Landmarker with GPU, then CPU if GPU fails.
      *
@@ -478,13 +545,9 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
             outputFaceBlendshapes: false,
             outputFacialTransformationMatrixes: false,
         };
-        return FaceLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
-            baseOptions: {modelAssetPath: modelUrl, delegate: 'GPU'},
-        })).catch(function() {
-            return FaceLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
-                baseOptions: {modelAssetPath: modelUrl, delegate: 'CPU'},
-            }));
-        });
+        return createWithDelegate(function(opts) {
+            return FaceLandmarkerClass.createFromOptions(vision, opts);
+        }, options, modelUrl);
     }
 
     /**
@@ -591,13 +654,9 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
                         minHandPresenceConfidence: 0.5,
                         minTrackingConfidence: 0.5,
                     };
-                    return HandLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
-                        baseOptions: {modelAssetPath: modelUrl, delegate: 'GPU'},
-                    })).catch(function() {
-                        return HandLandmarkerClass.createFromOptions(vision, Object.assign({}, options, {
-                            baseOptions: {modelAssetPath: modelUrl, delegate: 'CPU'},
-                        }));
-                    });
+                    return createWithDelegate(function(opts) {
+                        return HandLandmarkerClass.createFromOptions(vision, opts);
+                    }, options, modelUrl);
                 });
             })
             .then(function(instance) {
