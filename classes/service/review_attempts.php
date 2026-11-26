@@ -75,18 +75,25 @@ function quizaccess_quizproctoring_service_review_attempts(
     $draw = max(1, (int) $draw);
     $searchval = trim((string) $searchvalue);
 
-    $columns = [
-        'qa.attempt',
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
+    $showscore = quizaccess_quizproctoring_session_mode($settings) !== 'monitor';
+
+    $columns = ['qa.attempt'];
+    if ($showscore) {
         // Not yet scored sorts last either way: a reviewer working down the list
         // wants the worst attempts first, and an attempt with no score yet is not
         // the worst, it is unknown.
-        'COALESCE(sc.score, 101)',
+        $columns[] = 'COALESCE(sc.score, 101)';
+    }
+    $columns = array_merge($columns, [
         'qa.timestart',
         'qa.timefinish',
         '(qa.timefinish - qa.timestart)',
         '',
         '',
-    ];
+    ]);
 
     if ($enableaudio) {
         $columns[] = '';
@@ -111,9 +118,9 @@ function quizaccess_quizproctoring_service_review_attempts(
     $index = (int) $ordercolumnindex;
     $dir = strtoupper((string) $orderdir);
     if (isset($columns[$index]) && in_array($dir, ['ASC', 'DESC'], true) && $columns[$index] !== '') {
-        // Counted from the left: the score column sits at index 1, so every
-        // index after it moved one place when it was added.
-        $eyecheckindex = 9;
+        // Counted from the left. The score column sits at index 1 when this
+        // quiz is scored, so every index after it sits one place further right.
+        $eyecheckindex = $showscore ? 9 : 8;
         if ($enableaudio) {
             $eyecheckindex += 1;
         }
@@ -468,12 +475,10 @@ foreach ($records as $record) {
             'clean' => 'badge badge-success',
             'review' => 'badge badge-warning',
             'serious' => 'badge badge-danger',
-            'notassessable' => 'badge badge-secondary',
         ];
-        $bandclass = $bandclasses[$record->band] ?? 'badge badge-secondary';
-        $scoretext = $record->band === 'notassessable'
-            ? get_string('scoreband_notassessable', 'quizaccess_quizproctoring')
-            : (int) $record->score;
+        $level = quizaccess_quizproctoring_score_level((int) $record->score);
+        $bandclass = $bandclasses[$level] ?? 'badge badge-secondary';
+        $scoretext = (int) $record->score;
         $scoredisplay = html_writer::span($scoretext, $bandclass, [
             'title' => get_string('scorecoverage', 'quizaccess_quizproctoring', (int) $record->coverage),
         ]);
@@ -482,8 +487,12 @@ foreach ($records as $record) {
         }
     }
 
-    $rowdata = [$attempturl, $scoredisplay, $timestart, $finishtime, $timetaken,
-        $pimages, $pindentity];
+    $rowdata = [$attempturl];
+    if ($showscore) {
+        $rowdata[] = $scoredisplay;
+    }
+    $rowdata = array_merge($rowdata, [$timestart, $finishtime, $timetaken,
+        $pimages, $pindentity]);
 
     if ($enableaudio) {
         $rowdata[] = $paudio;

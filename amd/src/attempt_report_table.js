@@ -5,7 +5,8 @@ define([
     'core/templates',
     'core/str',
     'core/notification',
-], function($, ModalFactory, Service, Templates, Str, Notification) {
+    'quizaccess_quizproctoring/report',
+], function($, ModalFactory, Service, Templates, Str, Notification, Report) {
     var ModalEvents = ModalFactory.events || {};
     var lightboxReady = null;
 
@@ -151,13 +152,56 @@ define([
             $('.attempt-report-filters').on('change', 'select', function() {
                 this.form.submit();
             });
-            $('.attempt-report-actions').on('click', '.attempt-report-export', function() {
+            $('#reprocessimages').on('click', function() {
+                var button = $(this);
+                Report.reprocessPendingImages({
+                    cmid: parseInt(button.attr('data-cmid'), 10),
+                    quizid: parseInt(button.attr('data-quizid'), 10),
+                    button: button,
+                    onComplete: function() {
+                        window.location.reload();
+                    }
+                });
+            });
+            $('.attempt-report-actions').on('click', '.attempt-report-export', function(event) {
+                event.preventDefault();
                 var link = $(this);
                 if (link.hasClass('disabled')) {
                     return false;
                 }
+                var idle = link.text();
+                var href = link.attr('href');
                 link.addClass('disabled').text(link.attr('data-busy'));
-                return undefined;
+                fetch(href, {credentials: 'same-origin'}).then(function(response) {
+                    if (!response.ok) {
+                        throw new Error('export failed');
+                    }
+                    var filename = 'report';
+                    var disposition = response.headers.get('Content-Disposition') || '';
+                    var named = /filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i.exec(disposition);
+                    if (named) {
+                        filename = decodeURIComponent((named[1] || named[2]).trim());
+                    }
+                    return response.blob().then(function(blob) {
+                        return {blob: blob, filename: filename};
+                    });
+                }).then(function(file) {
+                    var url = window.URL.createObjectURL(file.blob);
+                    var download = document.createElement('a');
+                    download.href = url;
+                    download.download = file.filename;
+                    document.body.appendChild(download);
+                    download.click();
+                    download.remove();
+                    window.setTimeout(function() {
+                        window.URL.revokeObjectURL(url);
+                    }, 1000);
+                }).catch(function() {
+                    window.location.href = href;
+                }).then(function() {
+                    link.removeClass('disabled').text(idle);
+                });
+                return false;
             });
             $('#attemptoverviewtable').on('click', '.attempt-overview-attempt', function(event) {
                 event.preventDefault();

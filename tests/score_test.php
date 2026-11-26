@@ -131,8 +131,8 @@ final class score_test extends \advanced_testcase {
         $this->assertSame('notassessable', quizaccess_quizproctoring_score_band(100, 79));
         $this->assertSame('clean', quizaccess_quizproctoring_score_band(85, 80));
         $this->assertSame('review', quizaccess_quizproctoring_score_band(84, 80));
-        $this->assertSame('review', quizaccess_quizproctoring_score_band(60, 100));
-        $this->assertSame('serious', quizaccess_quizproctoring_score_band(59, 80));
+        $this->assertSame('review', quizaccess_quizproctoring_score_band(51, 100));
+        $this->assertSame('serious', quizaccess_quizproctoring_score_band(50, 80));
     }
 
     /**
@@ -298,7 +298,7 @@ final class score_test extends \advanced_testcase {
         $DB->insert_record('quizaccess_quizproctoring', (object) [
             'quizid' => $quiz->id,
             'enableproctoring' => 1,
-            'proctoringmode' => 'monitor',
+            'proctoringmode' => 'verify_live',
             'time_interval' => 30,
             'enableteacherproctor' => 0,
             'storeallimages' => 0,
@@ -328,6 +328,46 @@ final class score_test extends \advanced_testcase {
         $again = quizaccess_quizproctoring_score_attempt($attempt);
         $this->assertSame($stored->id, $again->id);
         $this->assertSame(1, $DB->count_records('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id]));
+    }
+
+    /**
+     * Monitor records the attempt and does not judge it.
+     *
+     * @covers ::quizaccess_quizproctoring_score_attempt
+     * @covers ::quizaccess_quizproctoring_score_pending
+     */
+    public function test_monitor_is_not_scored(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$attempt, $quiz] = $this->start_attempt();
+        $DB->insert_record('quizaccess_quizproctoring', (object) [
+            'quizid' => $quiz->id,
+            'enableproctoring' => 1,
+            'proctoringmode' => 'monitor',
+            'time_interval' => 30,
+            'enableteacherproctor' => 0,
+            'storeallimages' => 0,
+            'enableprofilematch' => 0,
+            'enablestudentvideo' => 0,
+            'enableeyecheck' => 0,
+            'enableuploadidentity' => 0,
+            'enableeyecheckreal' => 0,
+            'enablerecordaudio' => 0,
+            'enableobjectdetect' => 0,
+            'enablescreenshare' => 0,
+            'screenshareonly' => 0,
+            'warn_on_tabswitch' => 1,
+            'warn_on_facetrack' => 1,
+        ]);
+        $attempt->state = 'finished';
+        $attempt->timefinish = (int) $attempt->timestart + 20;
+        $DB->update_record('quiz_attempts', $attempt);
+        $this->store_capture($attempt, 'minimizedetected', (int) $attempt->timestart + 10, 'a.jpg');
+
+        $this->assertNull(quizaccess_quizproctoring_score_attempt($attempt));
+        $pending = quizaccess_quizproctoring_score_pending();
+        $this->assertSame(0, $pending['scored']);
+        $this->assertFalse($DB->record_exists('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id]));
     }
 
     /**

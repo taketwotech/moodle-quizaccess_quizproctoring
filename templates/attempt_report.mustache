@@ -22,6 +22,9 @@
     * scoreoptions - value, label, selected
     * storeallimages - Hidden field read by the evidence modal
     * enablescreenshare - Hidden field read by the evidence modal
+    * reprocess - Reprocess button label, including the pending count
+    * reprocesslabel - Reprocess button label without the count
+    * reprocessnote - Note shown while images are still pending
 }}
 <div class="attempt-overview">
     <div class="attempt-report-heading">
@@ -32,7 +35,12 @@
         <div class="attempt-report-actions">
             <a class="btn btn-secondary attempt-report-export" href="{{exportpdfurl}}" data-busy="{{exportpdfbusy}}">{{exportpdf}}</a>
             <a class="btn btn-secondary attempt-report-export" href="{{exportcsvurl}}" data-busy="{{exportcsvbusy}}">{{exportcsv}}</a>
+            {{#reprocess}}
+            <button id="reprocessimages" class="btn btn-warning" type="button"
+                data-cmid="{{cmid}}" data-quizid="{{quizid}}" data-label="{{reprocesslabel}}">{{reprocess}}</button>
+            {{/reprocess}}
         </div>
+        {{#showfilters}}
         <form class="attempt-report-filters" method="get" action="{{formaction}}">
             <input type="hidden" name="cmid" value="{{cmid}}">
             <input type="hidden" name="quizid" value="{{quizid}}">
@@ -46,6 +54,7 @@
                 </select>
             </div>
             {{/hasgroups}}
+            {{#showscore}}
             <div class="attempt-report-filter">
                 <label for="attempt-report-score">{{scorelabel}}</label>
                 <select id="attempt-report-score" name="scoreband" class="custom-select">
@@ -54,8 +63,13 @@
                     {{/scoreoptions}}
                 </select>
             </div>
+            {{/showscore}}
         </form>
+        {{/showfilters}}
     </div>
+    {{#reprocessnote}}
+    <p class="pending-images-note report-pending-images-note">{{reprocessnote}}</p>
+    {{/reprocessnote}}
 </div>
 <input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}" />
 <input type="hidden" id="enablescreenshare" name="enablescreenshare" value="{{enablescreenshare}}" />

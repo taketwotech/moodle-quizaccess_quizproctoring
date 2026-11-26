@@ -33,7 +33,7 @@ $quizid = optional_param('quizid', 0, PARAM_INT);
 $deleteimages = optional_param('deleteimages', 0, PARAM_INT);
 $groupid = optional_param('groupid', 0, PARAM_INT);
 $scoreband = optional_param('scoreband', '', PARAM_ALPHANUM);
-if (!in_array($scoreband, ['gt75', '50to75', '25to50', 'le25'], true)) {
+if (!in_array($scoreband, ['high', 'medium', 'low'], true)) {
     $scoreband = '';
 }
 
@@ -123,6 +123,14 @@ $storerecord = quizaccess_quizproctoring_effective_settings(
     $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
 );
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
+$pendingcount = quizaccess_quizproctoring_count_pending_images($quizid);
+$showscore = quizaccess_quizproctoring_session_mode($storerecord) !== 'monitor';
+if (!$showscore) {
+    $scoreband = '';
+    $reporturl->remove_params('scoreband');
+    $PAGE->set_url($reporturl);
+}
+$showreprocess = quizaccess_quizproctoring_session_mode($storerecord) === 'verify_live' && $pendingcount > 0;
 
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/attempt_report_table', 'init', [$lightboxjs]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init', [$lightboxjs]);
@@ -137,7 +145,8 @@ $table = new \quizaccess_quizproctoring\table\attempt_report(
     $quizid,
     (int) $course->id,
     (int) $groupid,
-    $scoreband
+    $scoreband,
+    $showscore
 );
 $table->define_baseurl($reporturl);
 
@@ -159,10 +168,9 @@ if (!empty($allowedgroups)) {
 $scoreoptions = [];
 foreach ([
     '' => 'scorefilterall',
-    'gt75' => 'scorefilter_gt75',
-    '50to75' => 'scorefilter_50to75',
-    '25to50' => 'scorefilter_25to50',
-    'le25' => 'scorefilter_le25',
+    'high' => 'scorefilter_high',
+    'medium' => 'scorefilter_medium',
+    'low' => 'scorefilter_low',
 ] as $value => $stringid) {
     $scoreoptions[] = [
         'value' => $value,
@@ -207,10 +215,17 @@ echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_qu
         'grouplabel' => get_string('filterbygroup', 'quizaccess_quizproctoring'),
         'hasgroups' => !empty($groups),
         'groups' => $groups,
+        'showscore' => $showscore,
+        'showfilters' => $showscore || !empty($groups),
         'scorelabel' => get_string('scorefilter', 'quizaccess_quizproctoring'),
         'scoreoptions' => $scoreoptions,
         'storeallimages' => (int) ($storerecord->storeallimages ?? 0),
         'enablescreenshare' => 1,
+        'reprocess' => $showreprocess
+            ? get_string('reprocessimages', 'quizaccess_quizproctoring') . ' (' . $pendingcount . ')'
+            : '',
+        'reprocesslabel' => get_string('reprocessimages', 'quizaccess_quizproctoring'),
+        'reprocessnote' => $showreprocess ? get_string('reprocessimages_note', 'quizaccess_quizproctoring') : '',
     ]
 ));
 $table->out($reportingpagination, true);

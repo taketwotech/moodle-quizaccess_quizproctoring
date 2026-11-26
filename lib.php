@@ -123,6 +123,8 @@ define('QUIZACCESS_QUIZPROCTORING_REPROCESS_BATCH_SIZE', 80);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET', 45);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_API_TIMEOUT', 10);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_MIN_REMAINING', 5);
+define('QUIZACCESS_QUIZPROCTORING_REPROCESS_ATTEMPTS', 3);
+define('QUIZACCESS_QUIZPROCTORING_REPROCESSFAILED', 'reprocessfailed');
 
 /**
  * File area holding the interval and warning captures listed in
@@ -181,6 +183,40 @@ function quizaccess_quizproctoring_screen_evidence_sql(string $paramprefix = 'sc
     return [
         'sql_is' => "status IN ($inlist)",
         'sql_not' => "(status IS NULL OR status NOT IN ($inlist))",
+        'params' => $params,
+    ];
+}
+
+/**
+ * Webcam rows that count as warning images.
+ *
+ * A clean interval shot, a paused capture, a frame still waiting on analysis,
+ * a frame that could not be analyzed, a focus event, and a screen still are
+ * not warning images.
+ *
+ * @param string $paramprefix Named-parameter prefix unique within the query
+ * @return array{sql: string, params: array}
+ */
+function quizaccess_quizproctoring_warning_image_sql(string $paramprefix = 'warnimg'): array {
+    $screen = quizaccess_quizproctoring_screen_evidence_sql($paramprefix . 'scr');
+    $excluded = [
+        QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+        QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
+        QUIZACCESS_QUIZPROCTORING_REPROCESSFAILED,
+        QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
+    ];
+    $params = $screen['params'];
+    $placeholders = [];
+    foreach ($excluded as $i => $status) {
+        $key = $paramprefix . $i;
+        $placeholders[] = ':' . $key;
+        $params[$key] = $status;
+    }
+    $inlist = implode(', ', $placeholders);
+    $empty = $paramprefix . 'empty';
+    $params[$empty] = '';
+    return [
+        'sql' => "status <> :{$empty} AND status NOT IN ($inlist) AND {$screen['sql_not']}",
         'params' => $params,
     ];
 }
@@ -2492,6 +2528,23 @@ function quizaccess_quizproctoring_count_pending_images($quizid, $userid = null,
 }
 
 /**
+ * Take a picture out of the pending queue after it could not be analyzed.
+ *
+ * The reprocess run always starts at the oldest pending picture. Leaving a
+ * broken one pending holds every picture captured after it.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Database table name for the record
+ * @return void
+ */
+function quizaccess_quizproctoring_mark_reprocess_failed($record, $tablename) {
+    global $DB;
+    $record->status = QUIZACCESS_QUIZPROCTORING_REPROCESSFAILED;
+    $record->timemodified = time();
+    $DB->update_record($tablename, $record);
+}
+
+/**
  * Reprocess a single pending image record through the face detection API.
  *
  * @param stdClass $record Image record from quizaccess_quizproctoring_da or quizaccess_quizproctoring_ma
@@ -2667,13 +2720,32 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
         $timebudget
     ): bool {
         foreach ($records as $record) {
-            $remainingtime = $timebudget - (microtime(true) - $starttime);
-            if ($remainingtime < QUIZACCESS_QUIZPROCTORING_REPROCESS_MIN_REMAINING) {
-                $results['timedout'] = true;
-                return false;
+            $done = false;
+            $result = null;
+            for ($try = 1; $try <= QUIZACCESS_QUIZPROCTORING_REPROCESS_ATTEMPTS; $try++) {
+                $remainingtime = $timebudget - (microtime(true) - $starttime);
+                if ($remainingtime < QUIZACCESS_QUIZPROCTORING_REPROCESS_MIN_REMAINING) {
+                    $results['timedout'] = true;
+                    return false;
+                }
+                $result = quizaccess_quizproctoring_reprocess_image($record, $tablename);
+                if (!empty($result['reason']) && $result['reason'] === 'unauthorized') {
+                    return false;
+                }
+                if ($result['status'] === 'processed') {
+                    $results['processed']++;
+                    $done = true;
+                    break;
+                }
+                // Nothing was stored, so another call cannot succeed.
+                if ($result['status'] === 'failed') {
+                    break;
+                }
             }
-            $result = quizaccess_quizproctoring_reprocess_image($record, $tablename);
-            $results[$result['status']]++;
+            if (!$done && $result) {
+                quizaccess_quizproctoring_mark_reprocess_failed($record, $tablename);
+                $results['failed']++;
+            }
             if ((microtime(true) - $starttime) >= $timebudget) {
                 $results['timedout'] = true;
                 return false;
@@ -3871,13 +3943,58 @@ function quizaccess_quizproctoring_score_band($score, $coverage) {
     if ($coverage < 80) {
         return 'notassessable';
     }
+    return quizaccess_quizproctoring_score_level($score);
+}
+
+/**
+ * The risk colour a score uses, whether or not coverage was high enough to store a band.
+ *
+ * @param int $score 0 to 100
+ * @return string clean, review or serious
+ */
+function quizaccess_quizproctoring_score_level($score) {
     if ($score >= 85) {
         return 'clean';
     }
-    if ($score >= 60) {
+    if ($score >= 51) {
         return 'review';
     }
     return 'serious';
+}
+
+/**
+ * SQL for the score range behind one risk colour.
+ *
+ * @param string $field Score column, already a trusted identifier
+ * @param string $level clean, review or serious
+ * @param string $paramprefix Named-parameter prefix unique within the query
+ * @return string
+ */
+function quizaccess_quizproctoring_score_level_sql(string $field, string $level, string $paramprefix): string {
+    if ($level === 'clean') {
+        return "$field >= :{$paramprefix}low";
+    }
+    if ($level === 'review') {
+        return "$field >= :{$paramprefix}mid AND $field <= :{$paramprefix}high";
+    }
+    return "$field <= :{$paramprefix}high";
+}
+
+/**
+ * Parameters for quizaccess_quizproctoring_score_level_sql().
+ *
+ * @param string $level clean, review or serious
+ * @param string $paramprefix Named-parameter prefix unique within the query
+ * @return array
+ */
+function quizaccess_quizproctoring_score_level_params(string $level, string $paramprefix): array {
+    if ($level === 'clean') {
+        return [$paramprefix . 'low' => 85];
+    }
+    if ($level === 'review') {
+        return [$paramprefix . 'mid' => 51, $paramprefix . 'high' => 84];
+    }
+    return [$paramprefix . 'high' => 50];
 }
 
 /**
@@ -3979,16 +4096,20 @@ function quizaccess_quizproctoring_attempt_awaiting_image_response($attemptid, $
  *
  * Verify later waits until the stored frames have a response. A score written
  * while they are still pending would be the attempt without its face check.
+ * Monitor does not score: that mode records the attempt and does not judge it.
  *
  * @param stdClass $attempt Row from quiz_attempts
- * @return stdClass|null The stored score row, or null when the quiz is not proctored
- *         or its Verify later frames are still pending
+ * @return stdClass|null The stored score row, or null when the quiz is not proctored,
+ *         its mode is monitor, or its Verify later frames are still pending
  */
 function quizaccess_quizproctoring_score_attempt($attempt) {
     global $DB;
 
     $settings = quizaccess_quizproctoring_get_quiz_settings($attempt->quiz);
     if (empty($settings) || empty($settings->enableproctoring)) {
+        return null;
+    }
+    if (quizaccess_quizproctoring_session_mode($settings) === 'monitor') {
         return null;
     }
     if (quizaccess_quizproctoring_attempt_awaiting_image_response($attempt->id, $settings)) {
@@ -4065,6 +4186,7 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
  * written, which is what picks up a Verify later analysis landing after the
  * attempt finished. Verify later is left out of this pass while any stored
  * frame is still pending: the score is written once that response is in.
+ * Monitor, including screen sharing only, is left out entirely.
  *
  * @param int $limit Attempts per run
  * @return array scored and skipped counts
@@ -4083,6 +4205,8 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
              WHERE qa.state IN ('finished', 'abandoned')
                AND qa.preview = 0
                AND qp.enableproctoring = 1
+               AND qp.proctoringmode IN (:scorelater, :scorelive)
+               AND (qp.screenshareonly = 0 OR qp.screenshareonly IS NULL)
                AND NOT (
                     qp.proctoringmode = :verifylater
                     AND (qp.screenshareonly = 0 OR qp.screenshareonly IS NULL)
@@ -4106,6 +4230,8 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
           ORDER BY qa.timefinish ASC";
 
     $attempts = $DB->get_records_sql($sql, [
+        'scorelater' => 'verify_later',
+        'scorelive' => 'verify_live',
         'verifylater' => 'verify_later',
         'pendingstatus' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
     ], 0, $limit);

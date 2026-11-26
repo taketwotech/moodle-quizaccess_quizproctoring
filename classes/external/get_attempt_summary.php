@@ -95,7 +95,7 @@ class get_attempt_summary extends external_api {
      * @return array
      */
     protected static function summary_rows(\stdClass $attempt, \stdClass $user): array {
-        $timeformat = get_string('strftimetime12', 'langconfig');
+        $timeformat = get_string('strftimerecent', 'langconfig');
         $started = $attempt->timestart ? userdate($attempt->timestart, $timeformat) : '-';
         $submitted = !empty($attempt->timefinish) ? userdate($attempt->timefinish, $timeformat) : '-';
         $duration = '-';

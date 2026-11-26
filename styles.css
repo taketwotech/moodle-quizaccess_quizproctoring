@@ -514,10 +514,16 @@ label[for="id_consentcheckbox"] {
 
 .focus-image img {
     border: 2px solid #f0ad00;
+    object-fit: contain;
+    background: #f6f1e4;
 }
 
 .pending-image img {
     border: 2px solid orange;
+}
+
+.failed-image img {
+    border: 2px solid #94a3b8;
 }
 
 .green-image img {
@@ -2638,105 +2644,164 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
 }
 
 .attempt-journey-list {
+    display: grid;
+    gap: 10px;
     list-style: none;
-    margin: 16px 0 0;
+    margin: 4px 0 0;
     padding: 0;
 }
 
 .attempt-journey-list li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    padding: 10px 0;
-    border-bottom: 1px solid #e9ecef;
+    display: grid;
+    grid-template-columns: minmax(6.5rem, 11rem) minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px 14px;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid #e2e8f0;
+    border-left: 3px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.attempt-journey-list li.attempt-journey-start {
+    border-left-color: #16a34a;
+    background: #f7fbf7;
+}
+
+.attempt-journey-list li.attempt-journey-submitted {
+    border-left-color: #0f766e;
+    background: #f4fbfa;
+}
+
+.attempt-journey-list li.attempt-journey-warning {
+    border-left-color: #f97316;
+}
+
+.attempt-journey-list li.attempt-journey-tab {
+    border-left-color: #2563eb;
+    background: #f8fbff;
 }
 
 .attempt-journey-time {
-    color: #6b7280;
-    min-width: 12rem;
+    color: #64748b;
+    font-size: 0.82rem;
+    line-height: 1.35;
 }
 
 .attempt-journey-kind {
+    color: #1e293b;
+    font-size: 0.95rem;
     font-weight: 700;
 }
 
-.attempt-journey-extra {
-    color: #4b5563;
+.attempt-journey-kind .fa {
+    margin-right: 6px;
+    color: #2563eb;
 }
 
-.attempt-journey-body {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+.attempt-journey-extra,
+.attempt-journey-question {
+    color: #334155;
+    font-size: 0.84rem;
 }
 
 .attempt-journey-question {
     font-weight: 600;
 }
 
-.attempt-journey-thumb-link {
-    flex: 0 0 auto;
-    line-height: 0;
-}
-
-.attempt-journey-thumb {
-    width: 72px;
-    height: 54px;
-    object-fit: cover;
-    border: 1px solid #d0d7de;
-    border-radius: 4px;
-    background: #f8f9fa;
-}
-
-.attempt-journey-list li.attempt-journey-tab {
-    align-items: flex-start;
-    background: #f4f8ff;
-    border: 1px solid #d6e4ff;
-    border-left: 4px solid #3b6fd8;
-    border-radius: 8px;
-    margin-bottom: 10px;
-    padding: 12px 14px;
+.attempt-journey-body {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
 }
 
 .attempt-journey-route {
-    align-items: center;
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 8px;
+    align-items: center;
+    gap: 4px 8px;
+    color: #334155;
+    font-size: 0.84rem;
+    line-height: 1.45;
 }
 
 .attempt-journey-duration {
-    font-weight: 600;
+    color: #1e293b;
+    font-size: 0.84rem;
+    font-weight: 700;
+}
+
+.attempt-journey-activity {
+    margin-top: 4px;
+}
+
+.attempt-journey-activity strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 0.84rem;
 }
 
 .attempt-journey-activity ul {
     list-style: disc;
-    margin: 4px 0 0;
-    padding-left: 1.25rem;
+    margin: 0;
+    padding-left: 1.15rem;
 }
 
 .attempt-journey-activity li {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 8px;
+    margin: 0 0 4px;
+    font-size: 0.82rem;
+}
+
+.attempt-journey-activity-time {
+    color: #64748b;
 }
 
 .attempt-journey-action {
-    color: #d35400;
+    color: #c2410c;
     font-weight: 700;
 }
 
 .attempt-journey-state {
-    color: #6b7280;
+    color: #64748b;
+}
+
+.attempt-journey-thumb-link {
+    display: block;
+    overflow: hidden;
+    width: 84px;
+    height: 64px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+    line-height: 0;
+}
+
+.attempt-journey-thumb {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: #f8fafc;
 }
 
 .attempt-journey-thumb-icon {
-    width: 88px;
-    height: 72px;
     object-fit: contain;
     background: #f6f1e4;
+}
+
+@media (max-width: 767px) {
+    .attempt-journey-list li {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .attempt-journey-time {
+        grid-column: 1 / -1;
+    }
 }
 
 .attempt-overview-meta {

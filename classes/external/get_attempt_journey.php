@@ -77,7 +77,7 @@ class get_attempt_journey extends external_api {
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
         $user = $DB->get_record('user', ['id' => $attempt->userid], '*', MUST_EXIST);
-        $timeformat = get_string('strftimedatetime', 'langconfig');
+        $timeformat = get_string('strftimerecent', 'langconfig');
         $kinds = quizaccess_quizproctoring_finding_kinds();
         $steps = self::question_steps($attempt);
         $events = [[
@@ -115,7 +115,11 @@ class get_attempt_journey extends external_api {
                 $match = self::match_session($time, $sessions, $used);
                 if ($match !== null) {
                     $used[$match] = true;
-                    $events[] = self::tab_event($sessions[$match], self::thumbnail($warning));
+                    $events[] = self::tab_event(
+                        $sessions[$match],
+                        self::thumbnail($warning),
+                        self::report_title((string) $warning->status)
+                    );
                     continue;
                 }
             }
@@ -125,7 +129,11 @@ class get_attempt_journey extends external_api {
             if (!empty($used[$index])) {
                 continue;
             }
-            $events[] = self::tab_event($session, self::pix_data_url('tabswitch.png'));
+            $events[] = self::tab_event(
+                $session,
+                self::pix_data_url('tabswitch.png'),
+                self::report_title(QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED)
+            );
         }
 
         $remote = $DB->get_records('quizaccess_quizproctoring_fi', [
@@ -154,9 +162,33 @@ class get_attempt_journey extends external_api {
             $events[] = self::finding_event($finding, $time, $steps, $timeformat);
         }
 
+        if (!empty($attempt->timefinish)) {
+            $events[] = [
+                'timevalue' => (int) $attempt->timefinish,
+                'time' => userdate((int) $attempt->timefinish, $timeformat),
+                'label' => get_string('journeysubmitted', 'quizaccess_quizproctoring'),
+                'question' => '',
+                'hasquestion' => false,
+                'detail' => '',
+                'hasthumb' => false,
+                'thumburl' => '',
+                'isstart' => false,
+                'issubmitted' => true,
+            ];
+        }
+
         usort($events, function (array $a, array $b): int {
             if ($a['timevalue'] === $b['timevalue']) {
-                return ((int) $b['isstart']) <=> ((int) $a['isstart']);
+                $rank = function (array $event): int {
+                    if (!empty($event['isstart'])) {
+                        return 0;
+                    }
+                    if (!empty($event['issubmitted'])) {
+                        return 2;
+                    }
+                    return 1;
+                };
+                return $rank($a) <=> $rank($b);
             }
             return $a['timevalue'] <=> $b['timevalue'];
         });
@@ -247,7 +279,10 @@ class get_attempt_journey extends external_api {
             }
         }
         $thumb = self::thumbnail($warning);
-        return self::event($time, $timeformat, $label, self::question_at($time, $steps), $detail, $thumb, false);
+        $event = self::event($time, $timeformat, $label, self::question_at($time, $steps), $detail, $thumb, false);
+        $event['thumbicon'] = self::thumbnail_is_icon($warning);
+        $event['thumbtitle'] = self::report_title((string) $warning->status);
+        return $event;
     }
 
     /**
@@ -272,7 +307,13 @@ class get_attempt_journey extends external_api {
             $slot = (int) $stored['answeredslot'];
         }
         $thumb = self::thumbnail($finding);
-        return self::event($time, $timeformat, self::kind_label($finding->kind), $slot, $detail, $thumb, false);
+        $event = self::event($time, $timeformat, self::kind_label($finding->kind), $slot, $detail, $thumb, false);
+        $event['thumbicon'] = self::thumbnail_is_icon($finding);
+        $event['thumbtitle'] = self::report_title((string) ($finding->status ?? ''));
+        if ($event['thumbtitle'] === '') {
+            $event['thumbtitle'] = self::report_title_for_kind((string) $finding->kind);
+        }
+        return $event;
     }
 
     /**
@@ -305,9 +346,10 @@ class get_attempt_journey extends external_api {
      *
      * @param array $session Session from tabsessions::get_for_attempt
      * @param string $thumb Report thumbnail
+     * @param string $thumbtitle Caption used when the thumbnail is opened
      * @return array
      */
-    protected static function tab_event(array $session, string $thumb): array {
+    protected static function tab_event(array $session, string $thumb, string $thumbtitle = ''): array {
         $event = self::event(
             (int) $session['leftat'],
             get_string('strftimerecent', 'langconfig'),
@@ -331,6 +373,7 @@ class get_attempt_journey extends external_api {
         $event['hasduration'] = true;
         $event['hasactivity'] = !empty($session['hasactivity']);
         $event['activity'] = $session['activity'] ?? [];
+        $event['thumbtitle'] = $thumbtitle;
         return $event;
     }
 
@@ -353,30 +396,60 @@ class get_attempt_journey extends external_api {
             'hasduration' => false,
             'hasactivity' => false,
             'activity' => [],
+            'thumbicon' => false,
+            'thumbtitle' => '',
+            'issubmitted' => false,
         ];
     }
 
     /**
      * Image for a warning.
      *
-     * "Do not move away from active tab" uses the same tab-switch graphic the
-     * proctoring report shows for that warning. The capture stored on the row
-     * is a different picture and is not the report thumbnail.
+     * Tab-switch and "quiz window was not in focus" use the same graphics the
+     * proctoring report shows for those warnings. The capture stored on the
+     * row is a different picture and is not the report thumbnail.
      *
      * @param \stdClass $warning Warning or finding row
      * @return string Data URL, or an empty string
      */
     protected static function thumbnail(\stdClass $warning): string {
-        $status = (string) ($warning->status ?? '');
-        $kind = (string) ($warning->kind ?? '');
-        if ($status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED || $kind === 'tabswitch') {
-            return self::pix_data_url('tabswitch.png');
+        $icon = self::thumbnail_icon($warning);
+        if ($icon !== '') {
+            return self::pix_data_url($icon);
         }
         $table = 'quizaccess_quizproctoring_da';
         if (empty($warning->userimg)) {
             return '';
         }
         return quizaccess_quizproctoring_get_image_data_url($warning, $table);
+    }
+
+    /**
+     * Whether this warning uses a report graphic rather than a camera frame.
+     *
+     * @param \stdClass $warning Warning or finding row
+     * @return bool
+     */
+    protected static function thumbnail_is_icon(\stdClass $warning): bool {
+        return self::thumbnail_icon($warning) !== '';
+    }
+
+    /**
+     * Report graphic for a warning, when the report does not show the capture.
+     *
+     * @param \stdClass $warning Warning or finding row
+     * @return string Pix filename, or an empty string
+     */
+    protected static function thumbnail_icon(\stdClass $warning): string {
+        $status = (string) ($warning->status ?? '');
+        $kind = (string) ($warning->kind ?? '');
+        if ($status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED || $kind === 'tabswitch') {
+            return 'tabswitch.png';
+        }
+        if ($status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED || $kind === 'splitscreen') {
+            return 'splitscreen.png';
+        }
+        return '';
     }
 
     /**
@@ -454,6 +527,34 @@ class get_attempt_journey extends external_api {
     }
 
     /**
+     * Caption the image report shows for this status.
+     *
+     * @param string $status Stored image status
+     * @return string
+     */
+    protected static function report_title(string $status): string {
+        if ($status !== '' && get_string_manager()->string_exists($status, 'quizaccess_quizproctoring')) {
+            return get_string($status, 'quizaccess_quizproctoring', '');
+        }
+        return '';
+    }
+
+    /**
+     * Report caption for a finding kind, using the status the gallery labels.
+     *
+     * @param string $kind Finding kind
+     * @return string
+     */
+    protected static function report_title_for_kind(string $kind): string {
+        foreach (quizaccess_quizproctoring_finding_kinds() as $status => $mapped) {
+            if ($mapped === $kind) {
+                return self::report_title($status);
+            }
+        }
+        return '';
+    }
+
+    /**
      * Return structure.
      *
      * @return external_single_structure
@@ -470,7 +571,10 @@ class get_attempt_journey extends external_api {
                     'detail' => new external_value(PARAM_TEXT, 'Warning detail'),
                     'hasthumb' => new external_value(PARAM_BOOL, 'Whether a thumbnail is shown'),
                     'thumburl' => new external_value(PARAM_RAW, 'Thumbnail data URL'),
+                    'thumbicon' => new external_value(PARAM_BOOL, 'Whether the thumbnail is a report graphic'),
+                    'thumbtitle' => new external_value(PARAM_TEXT, 'Caption shown when the thumbnail is opened'),
                     'isstart' => new external_value(PARAM_BOOL, 'Whether this is the start of the attempt'),
+                    'issubmitted' => new external_value(PARAM_BOOL, 'Whether this is the quiz submission'),
                     'istab' => new external_value(PARAM_BOOL, 'Whether this is a tab leave and return'),
                     'leftstr' => new external_value(PARAM_TEXT, 'When the student left'),
                     'leftquestion' => new external_value(PARAM_TEXT, 'Question when the student left'),

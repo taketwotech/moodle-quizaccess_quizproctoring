@@ -72,7 +72,10 @@ if ($proctoringimageshow == 1) {
     // on the first visit and the attempts table stays empty until refresh.
     $lightboxjs = (new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/lightbox.min.js'))->out(false);
 
-    $columns = [true, true, true, true, true, false, false];
+    $showscore = quizaccess_quizproctoring_session_mode($storerecord) !== 'monitor';
+    $columns = $showscore
+        ? [true, true, true, true, true, false, false]
+        : [true, true, true, true, false, false];
     if ($enableaudio) {
         $columns[] = false;
     }
@@ -110,8 +113,12 @@ if ($proctoringimageshow == 1) {
 
     $headers = [
         get_string("attempts", "quizaccess_quizproctoring"),
-        get_string("proctorscore", "quizaccess_quizproctoring") .
-        $OUTPUT->render(new help_icon('proctorscore', 'quizaccess_quizproctoring')),
+    ];
+    if ($showscore) {
+        $headers[] = get_string("proctorscore", "quizaccess_quizproctoring") .
+            $OUTPUT->render(new help_icon('proctorscore', 'quizaccess_quizproctoring'));
+    }
+    $headers = array_merge($headers, [
         get_string("started", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('started', 'quizaccess_quizproctoring')),
         get_string("submitted", "quizaccess_quizproctoring") .
@@ -122,7 +129,7 @@ if ($proctoringimageshow == 1) {
         $OUTPUT->render(new help_icon('proctoringimages', 'quizaccess_quizproctoring')),
         get_string("proctoringidentity", "quizaccess_quizproctoring") .
         $OUTPUT->render(new help_icon('proctoringidentity', 'quizaccess_quizproctoring')),
-    ];
+    ]);
 
     if ($enableaudio) {
         $headers[] = get_string("proctoringaudio", "quizaccess_quizproctoring") .

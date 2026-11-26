@@ -1066,6 +1066,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                 return 'focus-image';
                             case 'pending':
                                 return 'pending-image';
+                            case 'failed':
+                                return 'failed-image';
                             case 'notproctored':
                                 return 'notproctored-image';
                             default:

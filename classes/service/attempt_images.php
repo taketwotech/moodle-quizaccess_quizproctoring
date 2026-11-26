@@ -95,15 +95,16 @@ function quizaccess_quizproctoring_service_attempt_images(
         "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $filterwhere",
         $params
     );
-    // Tab badges are the full evidence counts. They stay the same when the
-    // other tab is opened and when the webcam list is limited to warnings.
+    // The webcam badge counts warning images only. Screen captures keep their
+    // own total. Neither badge changes when the other tab is opened.
     $countscreen = quizaccess_quizproctoring_screen_evidence_sql('scrc');
+    $warningimages = quizaccess_quizproctoring_warning_image_sql('wcwarn');
     $countparams = [
         'cuserid' => $userid,
         'cquizid' => $quizid,
         'cattemptid' => $attemptid,
         'cmainimage' => 'M',
-    ] + $countscreen['params'];
+    ] + $countscreen['params'] + $warningimages['params'];
     $countwhere = "userid = :cuserid
         AND quizid = :cquizid
         AND attemptid = :cattemptid
@@ -111,7 +112,7 @@ function quizaccess_quizproctoring_service_attempt_images(
         AND image_status <> :cmainimage";
     $webcamtotal = $DB->count_records_sql(
         "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
-          WHERE $countwhere AND {$countscreen['sql_not']}",
+          WHERE $countwhere AND {$warningimages['sql']}",
         $countparams
     );
     $screentotal = $DB->count_records_sql(
@@ -130,10 +131,6 @@ function quizaccess_quizproctoring_service_attempt_images(
     ]);
     $identityexists = $sqlm && !empty($sqlm->userimg);
     $hasmain = $evidencetype !== 'screen' && $identityexists;
-    if ($identityexists) {
-        // The identity photo belongs to the webcam count on every tab.
-        $webcamtotal++;
-    }
     $totalrecord = $totalimages + ($hasmain ? 1 : 0);
     $totalpages = $totalrecord > 0 ? (int) ceil($totalrecord / $perpage) : 1;
 
@@ -188,6 +185,8 @@ function quizaccess_quizproctoring_service_attempt_images(
             $imagestatusstr = 'main image';
         } else if ($img->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
             $imagestatusstr = 'pending';
+        } else if ($img->status === QUIZACCESS_QUIZPROCTORING_REPROCESSFAILED) {
+            $imagestatusstr = 'failed';
         } else if ($img->status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
             $imagestatusstr = 'notproctored';
         } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {

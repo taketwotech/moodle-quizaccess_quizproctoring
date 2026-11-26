@@ -14,7 +14,7 @@
     Example context (json):
     {
         "events": [{
-            "time": "24 November 2026, 5:31 PM",
+            "time": "24 Nov, 17:31",
             "label": "Started",
             "question": "",
             "hasquestion": false,
@@ -28,7 +28,7 @@
 }}
 <ol class="attempt-journey-list">
     {{#events}}
-    <li class="{{#isstart}}attempt-journey-start{{/isstart}}{{#istab}} attempt-journey-tab{{/istab}}{{#hasthumb}} attempt-journey-warning{{/hasthumb}}">
+    <li class="{{#isstart}}attempt-journey-start{{/isstart}}{{#issubmitted}} attempt-journey-submitted{{/issubmitted}}{{#istab}} attempt-journey-tab{{/istab}}{{#hasthumb}} attempt-journey-warning{{/hasthumb}}">
         <span class="attempt-journey-time">{{time}}</span>
         <div class="attempt-journey-body">
             {{#istab}}
@@ -75,8 +75,8 @@
             {{/istab}}
         </div>
         {{#hasthumb}}
-        <a href="{{thumburl}}" class="image-link attempt-journey-thumb-link" data-lightbox="attempt-journey" data-title="{{label}}">
-            <img class="attempt-journey-thumb{{#istab}} attempt-journey-thumb-icon{{/istab}}" src="{{thumburl}}" alt="{{label}}" />
+        <a href="{{thumburl}}" class="image-link attempt-journey-thumb-link" data-lightbox="attempt-journey" data-title="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}">
+            <img class="attempt-journey-thumb{{#istab}} attempt-journey-thumb-icon{{/istab}}{{#thumbicon}} attempt-journey-thumb-icon{{/thumbicon}}" src="{{thumburl}}" alt="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}" />
         </a>
         {{/hasthumb}}
     </li>

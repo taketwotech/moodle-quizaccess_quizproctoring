@@ -57,9 +57,17 @@ class attempt_report extends \table_sql {
      * @param int $quizid Quiz id
      * @param int $courseid Course id
      * @param int $groupid Group filter, 0 for everyone
-     * @param string $scoreband Proctor score filter
+     * @param string $scoreband Proctoring risk level: high, medium or low
+     * @param bool $showscore Whether this quiz calculates a proctoring score
      */
-    public function __construct(int $cmid, int $quizid, int $courseid, int $groupid = 0, string $scoreband = '') {
+    public function __construct(
+        int $cmid,
+        int $quizid,
+        int $courseid,
+        int $groupid = 0,
+        string $scoreband = '',
+        bool $showscore = true
+    ) {
         global $DB;
         parent::__construct('attemptoverviewtable');
         $this->cmid = $cmid;
@@ -67,10 +75,16 @@ class attempt_report extends \table_sql {
         $this->courseid = $courseid;
         $this->quiz = $DB->get_record('quiz', ['id' => $quizid], 'id, grade, sumgrades, decimalpoints', MUST_EXIST);
 
-        $this->define_columns([
-            'attempt',
-            'fullname',
-            'score',
+        $columns = ['attempt', 'fullname'];
+        $headers = [
+            get_string('attempts', 'quizaccess_quizproctoring'),
+            get_string('fullname', 'quizaccess_quizproctoring'),
+        ];
+        if ($showscore) {
+            $columns[] = 'score';
+            $headers[] = get_string('attemptreportscore', 'quizaccess_quizproctoring');
+        }
+        $columns = array_merge($columns, [
             'sumgrades',
             'imagecount',
             'alertcount',
@@ -78,10 +92,7 @@ class attempt_report extends \table_sql {
             'report',
             'deleteimages',
         ]);
-        $this->define_headers([
-            get_string('attempts', 'quizaccess_quizproctoring'),
-            get_string('fullname', 'quizaccess_quizproctoring'),
-            get_string('attemptreportscore', 'quizaccess_quizproctoring'),
+        $headers = array_merge($headers, [
             get_string('grades', 'quizaccess_quizproctoring'),
             get_string('proctoringevidence', 'quizaccess_quizproctoring'),
             get_string('proctoralert', 'quizaccess_quizproctoring'),
@@ -89,6 +100,8 @@ class attempt_report extends \table_sql {
             get_string('generatereport', 'quizaccess_quizproctoring'),
             get_string('actions', 'quizaccess_quizproctoring'),
         ]);
+        $this->define_columns($columns);
+        $this->define_headers($headers);
         $this->no_sorting('report');
         $this->no_sorting('deleteimages');
         $this->sortable(true, 'attempt', SORT_DESC);
@@ -128,25 +141,24 @@ class attempt_report extends \table_sql {
      * @param int $quizid Quiz id
      * @param int $courseid Course id
      * @param int $groupid Group filter
-     * @param string $scoreband Proctor score filter
+     * @param string $scoreband Proctoring risk level: high, medium or low
      * @return array
      */
     protected function build_sql(int $quizid, int $courseid, int $groupid, string $scoreband = ''): array {
         global $DB;
 
         $screenin = quizaccess_quizproctoring_screen_evidence_sql('ovscr');
-        $screenout = quizaccess_quizproctoring_screen_evidence_sql('ovnot');
+        $warnings = quizaccess_quizproctoring_warning_image_sql('ovwarn');
         $params = [
             'quizid' => $quizid,
             'quizidpick' => $quizid,
             'status' => 'M',
             'quizidimg' => $quizid,
-            'quizidmimg' => $quizid,
             'quizidau' => $quizid,
             'quizidalert' => $quizid,
         ];
         $params += $screenin['params'];
-        $params += $screenout['params'];
+        $params += $warnings['params'];
 
         $groupjoin = '';
         if ($groupid > 0 && $DB->record_exists('groups', ['id' => $groupid, 'courseid' => $courseid])) {
@@ -161,9 +173,8 @@ class attempt_report extends \table_sql {
                    COALESCE(alc.alertcount, 0) AS alertcount,
                    COALESCE(img.images, 0) AS images,
                    COALESCE(img.screens, 0) AS screens,
-                   COALESCE(mimg.mains, 0) AS mains,
                    COALESCE(au.audios, 0) AS audios,
-                   (COALESCE(img.images, 0) + COALESCE(mimg.mains, 0)) AS imagecount";
+                   COALESCE(img.images, 0) AS imagecount";
 
         $from = "{quiz_attempts} qa
             JOIN {user} ON {user}.id = qa.userid
@@ -178,23 +189,13 @@ class attempt_report extends \table_sql {
             LEFT JOIN {quizaccess_quizproctoring_sc} sc ON sc.attemptid = qa.id
             LEFT JOIN (
                 SELECT attemptid,
-                       SUM(CASE WHEN userimg IS NOT NULL AND userimg <> ''
-                                 AND (image_status IS NULL OR image_status <> 'M')
-                                 AND {$screenout['sql_not']}
-                            THEN 1 ELSE 0 END) AS images,
+                       SUM(CASE WHEN {$warnings['sql']} THEN 1 ELSE 0 END) AS images,
                        SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND {$screenin['sql_is']}
                             THEN 1 ELSE 0 END) AS screens
                   FROM {quizaccess_quizproctoring_da}
                  WHERE quizid = :quizidimg AND deleted = 0
               GROUP BY attemptid
             ) img ON img.attemptid = qa.id
-            LEFT JOIN (
-                SELECT attemptid, COUNT(1) AS mains
-                  FROM {quizaccess_quizproctoring_ma}
-                 WHERE quizid = :quizidmimg AND deleted = 0
-                   AND userimg IS NOT NULL AND userimg <> ''
-              GROUP BY attemptid
-            ) mimg ON mimg.attemptid = qa.id
             LEFT JOIN (
                 SELECT attemptid, COUNT(1) AS audios
                   FROM {quizaccess_quizproctoring_au}
@@ -210,14 +211,17 @@ class attempt_report extends \table_sql {
             ) alc ON alc.attemptid = qa.id";
 
         $where = 'qa.quiz = :quizid';
-        if ($scoreband === 'gt75') {
-            $where .= ' AND sc.score > 75';
-        } else if ($scoreband === '50to75') {
-            $where .= ' AND sc.score >= 50 AND sc.score <= 75';
-        } else if ($scoreband === '25to50') {
-            $where .= ' AND sc.score > 25 AND sc.score < 50';
-        } else if ($scoreband === 'le25') {
-            $where .= ' AND sc.score <= 25';
+        $riskbands = [
+            'high' => 'serious',
+            'medium' => 'review',
+            'low' => 'clean',
+        ];
+        if (isset($riskbands[$scoreband])) {
+            // Use the score, not the stored band. A 55 saved while high risk
+            // was under 60 would otherwise stay in the high-risk list.
+            $where .= ' AND sc.score IS NOT NULL AND '
+                . quizaccess_quizproctoring_score_level_sql('sc.score', $riskbands[$scoreband], 'risk');
+            $params += quizaccess_quizproctoring_score_level_params($riskbands[$scoreband], 'risk');
         }
 
         return [$fields, $from, $where, $params];
@@ -327,15 +331,14 @@ class attempt_report extends \table_sql {
                 get_string('scorenotyet', 'quizaccess_quizproctoring'),
                 'attempt-overview-unscored'
             );
-        } else if ($row->band === 'notassessable') {
-            $score = $this->pill(get_string('scoreband_notassessable', 'quizaccess_quizproctoring'), 'muted');
         } else {
             $tones = [
                 'clean' => 'green',
                 'review' => 'amber',
                 'serious' => 'red',
             ];
-            $score = $this->pill((int) $row->score . '%', $tones[$row->band] ?? 'muted');
+            $level = quizaccess_quizproctoring_score_level((int) $row->score);
+            $score = $this->pill((int) $row->score . '%', $tones[$level] ?? 'muted');
         }
         return \html_writer::tag('button', $score, [
             'type' => 'button',
@@ -407,7 +410,7 @@ class attempt_report extends \table_sql {
         ];
         $evidence = \html_writer::link(
             '#',
-            get_string('evidenceimages', 'quizaccess_quizproctoring', (int) $row->images + (int) $row->mains),
+            get_string('evidenceimages', 'quizaccess_quizproctoring', (int) $row->images),
             $imageattrs
         );
         $evidence .= \html_writer::link(
@@ -526,9 +529,6 @@ class attempt_report extends \table_sql {
     public function export_score(\stdClass $row): string {
         if ($row->score === null || $row->band === null) {
             return get_string('scorenotyet', 'quizaccess_quizproctoring');
-        }
-        if ($row->band === 'notassessable') {
-            return get_string('scoreband_notassessable', 'quizaccess_quizproctoring');
         }
         return (int) $row->score . '%';
     }

@@ -274,9 +274,12 @@ class tabsessions {
                 if (!is_array($row)) {
                     continue;
                 }
+                $slot = (int) ($row['slot'] ?? 0);
                 $activityui[] = [
                     'timestr' => (string) ($row['timestr'] ?? ''),
-                    'questionlabel' => (string) ($row['questionlabel'] ?? ''),
+                    'questionlabel' => $slot > 0
+                        ? get_string('journeyquestion', 'quizaccess_quizproctoring', $slot)
+                        : (string) ($row['questionlabel'] ?? ''),
                     'actionlabel' => (string) ($row['actionlabel'] ?? ''),
                     'statelabel' => (string) ($row['statelabel'] ?? ''),
                     'ischanged' => !empty($row['ischanged']),
@@ -373,7 +376,8 @@ class tabsessions {
                 $seen[$slot] = $ischanged ? 'changed' : 'answered';
             }
             $out[] = [
-                'questionlabel' => self::question_label($slot, (string) $row->questionname),
+                'slot' => $slot,
+                'questionlabel' => get_string('journeyquestion', 'quizaccess_quizproctoring', $slot),
                 'timecreated' => (int) $row->timecreated,
                 'timestr' => userdate((int) $row->timecreated, get_string('strftimerecent', 'langconfig')),
                 'actionlabel' => $ischanged
