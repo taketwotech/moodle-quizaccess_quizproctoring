@@ -45,7 +45,7 @@
             {{#rows}}
             <tr>
                 <td>{{label}}</td>
-                <td>{{value}}</td>
+                <td>{{#islink}}<a href="{{url}}">{{value}}</a>{{/islink}}{{^islink}}{{value}}{{/islink}}</td>
             </tr>
             {{/rows}}
         </tbody>

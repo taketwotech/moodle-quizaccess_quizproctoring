@@ -59,6 +59,12 @@
                 <span class="legend-swatch legend-approved" aria-hidden="true"></span>
                 {{#str}} yesapproveimage_label, quizaccess_quizproctoring {{/str}}
             </li>
+            {{#hasteacherapproved}}
+            <li class="legend-item">
+                <span class="legend-swatch legend-approved-teacher" aria-hidden="true"></span>
+                {{#str}} approvedbyteacher, quizaccess_quizproctoring {{/str}}
+            </li>
+            {{/hasteacherapproved}}
             {{#haspending}}
             <li class="legend-item">
                 <span class="legend-swatch legend-pending" aria-hidden="true"></span>

@@ -138,6 +138,22 @@ $functions = [
         'readonlysession' => true,
         'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
     ],
+    'quizaccess_quizproctoring_approve_journey_image' => [
+        'classname' => 'quizaccess_quizproctoring\external\approve_journey_image',
+        'methodname' => 'execute',
+        'description' => 'Approve one impersonation image in the attempt journey.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
+    ],
+    'quizaccess_quizproctoring_recalculate_attempt_score' => [
+        'classname' => 'quizaccess_quizproctoring\external\recalculate_attempt_score',
+        'methodname' => 'execute',
+        'description' => 'Recalculate the proctor score after a teacher approved an image.',
+        'type' => 'write',
+        'ajax' => true,
+        'capabilities' => 'quizaccess/quizproctoring:quizproctoringoverallreport',
+    ],
     'quizaccess_quizproctoring_get_attempt_summary' => [
         'classname' => 'quizaccess_quizproctoring\external\get_attempt_summary',
         'methodname' => 'execute',

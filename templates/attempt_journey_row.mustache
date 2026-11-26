@@ -1,0 +1,64 @@
+{{!
+    @template quizaccess_quizproctoring/attempt_journey_row
+
+    One row in the attempt journey.
+}}
+<li class="{{#isstart}}attempt-journey-start{{/isstart}}{{#issubmitted}} attempt-journey-submitted{{/issubmitted}}{{#istab}} attempt-journey-tab{{/istab}}{{#isapproved}} attempt-journey-approved{{/isapproved}}{{#hasthumb}}{{^isapproved}} attempt-journey-warning{{/isapproved}}{{/hasthumb}}" data-imageid="{{imageid}}">
+    <span class="attempt-journey-time">{{time}}</span>
+    <div class="attempt-journey-body">
+        {{#istab}}
+        <span class="attempt-journey-kind">
+            <i class="fa fa-external-link" aria-hidden="true"></i>
+            {{label}}
+        </span>
+        <div class="attempt-journey-route">
+            <span>
+                {{#str}} journeylefttab, quizaccess_quizproctoring {{/str}}:
+                {{leftstr}}{{#hasleftquestion}} — {{leftquestion}}{{/hasleftquestion}}
+            </span>
+            <span aria-hidden="true">→</span>
+            <span>
+                {{returnedlabel}}:
+                {{returnedstr}}{{#hasreturnedquestion}} — {{returnedquestion}}{{/hasreturnedquestion}}
+            </span>
+        </div>
+        {{#hasduration}}
+        <span class="attempt-journey-duration">
+            {{#str}} journeytimeaway, quizaccess_quizproctoring {{/str}}: {{durationstr}}
+        </span>
+        {{/hasduration}}
+        {{#hasactivity}}
+        <div class="attempt-journey-activity">
+            <strong>{{#str}} journeyactivityafter, quizaccess_quizproctoring {{/str}}</strong>
+            <ul>
+                {{#activity}}
+                <li>
+                    <span class="attempt-journey-activity-time">{{timestr}}</span>
+                    <span class="attempt-journey-action{{#ischanged}} is-changed{{/ischanged}}">{{actionlabel}}</span>
+                    <span>{{questionlabel}}</span>
+                    <span class="attempt-journey-state">{{statelabel}}</span>
+                </li>
+                {{/activity}}
+            </ul>
+        </div>
+        {{/hasactivity}}
+        {{/istab}}
+        {{^istab}}
+        <span class="attempt-journey-kind">{{label}}</span>
+        {{#hasquestion}}<span class="attempt-journey-question">{{question}}</span>{{/hasquestion}}
+        {{#detail}}<span class="attempt-journey-extra">{{detail}}</span>{{/detail}}
+        {{/istab}}
+    </div>
+    {{#hasthumb}}
+    <div class="attempt-journey-media">
+        <a href="{{thumburl}}" class="image-link attempt-journey-thumb-link" data-lightbox="attempt-journey" data-title="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}">
+            <img class="attempt-journey-thumb{{#istab}} attempt-journey-thumb-icon{{/istab}}{{#thumbicon}} attempt-journey-thumb-icon{{/thumbicon}}" src="{{thumburl}}" alt="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}" />
+        </a>
+        {{#canapprove}}
+        <button type="button" class="btn btn-sm btn-outline-success attempt-journey-approve" data-imageid="{{imageid}}">
+            {{#str}} approveimage, quizaccess_quizproctoring {{/str}}
+        </button>
+        {{/canapprove}}
+    </div>
+    {{/hasthumb}}
+</li>

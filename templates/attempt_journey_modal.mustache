@@ -1,84 +1,39 @@
 {{!
     @template quizaccess_quizproctoring/attempt_journey_modal
 
-    Journey popup for one attempt. The first row is the start. A tab leave
-    shows how long the student was away, which question, and answers saved
-    after they came back. Other warnings show their question and thumbnail.
+    Journey popup for one attempt. Impersonation images can be approved.
+    Approved images move to their own list, and recalculate is offered once
+    a teacher has used that button.
 
     Context variables required for this template:
-    * events - time, label, question, hasquestion, detail, hasthumb, thumburl,
-      istab, leftstr, leftquestion, hasleftquestion, returnedlabel, returnedstr,
-      returnedquestion, hasreturnedquestion, durationstr, hasduration,
-      hasactivity, activity
-
-    Example context (json):
-    {
-        "events": [{
-            "time": "24 Nov, 17:31",
-            "label": "Started",
-            "question": "",
-            "hasquestion": false,
-            "detail": "",
-            "hasthumb": false,
-            "thumburl": "",
-            "isstart": true,
-            "istab": false
-        }]
-    }
+    * cmid - Course module id
+    * attemptid - Quiz attempt id
+    * showrecalculate - Whether the recalculate button is shown
+    * hasapproved - Whether any image is already approved
+    * events - Journey rows, including approved rows flagged with isapproved
 }}
-<ol class="attempt-journey-list">
-    {{#events}}
-    <li class="{{#isstart}}attempt-journey-start{{/isstart}}{{#issubmitted}} attempt-journey-submitted{{/issubmitted}}{{#istab}} attempt-journey-tab{{/istab}}{{#hasthumb}} attempt-journey-warning{{/hasthumb}}">
-        <span class="attempt-journey-time">{{time}}</span>
-        <div class="attempt-journey-body">
-            {{#istab}}
-            <span class="attempt-journey-kind">
-                <i class="fa fa-external-link" aria-hidden="true"></i>
-                {{label}}
-            </span>
-            <div class="attempt-journey-route">
-                <span>
-                    {{#str}} journeylefttab, quizaccess_quizproctoring {{/str}}:
-                    {{leftstr}}{{#hasleftquestion}} — {{leftquestion}}{{/hasleftquestion}}
-                </span>
-                <span aria-hidden="true">→</span>
-                <span>
-                    {{returnedlabel}}:
-                    {{returnedstr}}{{#hasreturnedquestion}} — {{returnedquestion}}{{/hasreturnedquestion}}
-                </span>
-            </div>
-            {{#hasduration}}
-            <span class="attempt-journey-duration">
-                {{#str}} journeytimeaway, quizaccess_quizproctoring {{/str}}: {{durationstr}}
-            </span>
-            {{/hasduration}}
-            {{#hasactivity}}
-            <div class="attempt-journey-activity">
-                <strong>{{#str}} journeyactivityafter, quizaccess_quizproctoring {{/str}}</strong>
-                <ul>
-                    {{#activity}}
-                    <li>
-                        <span class="attempt-journey-activity-time">{{timestr}}</span>
-                        <span class="attempt-journey-action{{#ischanged}} is-changed{{/ischanged}}">{{actionlabel}}</span>
-                        <span>{{questionlabel}}</span>
-                        <span class="attempt-journey-state">{{statelabel}}</span>
-                    </li>
-                    {{/activity}}
-                </ul>
-            </div>
-            {{/hasactivity}}
-            {{/istab}}
-            {{^istab}}
-            <span class="attempt-journey-kind">{{label}}</span>
-            {{#hasquestion}}<span class="attempt-journey-question">{{question}}</span>{{/hasquestion}}
-            {{#detail}}<span class="attempt-journey-extra">{{detail}}</span>{{/detail}}
-            {{/istab}}
-        </div>
-        {{#hasthumb}}
-        <a href="{{thumburl}}" class="image-link attempt-journey-thumb-link" data-lightbox="attempt-journey" data-title="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}">
-            <img class="attempt-journey-thumb{{#istab}} attempt-journey-thumb-icon{{/istab}}{{#thumbicon}} attempt-journey-thumb-icon{{/thumbicon}}" src="{{thumburl}}" alt="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}" />
-        </a>
-        {{/hasthumb}}
-    </li>
-    {{/events}}
-</ol>
+<div class="attempt-journey">
+    <div class="attempt-journey-toolbar">
+        <button type="button" class="btn btn-primary attempt-journey-recalculate{{^showrecalculate}} hidden{{/showrecalculate}}"
+            data-cmid="{{cmid}}" data-attemptid="{{attemptid}}">
+            {{#str}} recalculateproctorscore, quizaccess_quizproctoring {{/str}}
+        </button>
+    </div>
+    <ol class="attempt-journey-list">
+        {{#events}}
+        {{^isapproved}}
+        {{> quizaccess_quizproctoring/attempt_journey_row }}
+        {{/isapproved}}
+        {{/events}}
+    </ol>
+    <div class="attempt-journey-approved-wrap{{^hasapproved}} hidden{{/hasapproved}}">
+        <h3 class="attempt-journey-approved-title">{{#str}} journeyapproved, quizaccess_quizproctoring {{/str}}</h3>
+        <ol class="attempt-journey-list attempt-journey-approved-list">
+            {{#events}}
+            {{#isapproved}}
+            {{> quizaccess_quizproctoring/attempt_journey_row }}
+            {{/isapproved}}
+            {{/events}}
+        </ol>
+    </div>
+</div>

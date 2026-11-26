@@ -107,10 +107,20 @@ class get_attempt_journey extends external_api {
         $sessions = tabsessions::get_for_attempt((int) $attempt->id);
         $used = [];
         $seen = [];
+        $approved = [];
+        $latestapproval = 0;
         foreach ($warnings as $warning) {
             $time = (int) $warning->timecreated;
             $kind = $kinds[$warning->status];
             $seen[] = ['time' => $time, 'kind' => $kind];
+            if (!empty($warning->teacherapproved)) {
+                $latestapproval = max($latestapproval, (int) $warning->timemodified);
+                $event = self::warning_event($warning, $kind, $time, $steps, $timeformat);
+                $event['isapproved'] = true;
+                $event['canapprove'] = false;
+                $approved[] = $event;
+                continue;
+            }
             if ($kind === 'tabswitch') {
                 $match = self::match_session($time, $sessions, $used);
                 if ($match !== null) {
@@ -193,19 +203,46 @@ class get_attempt_journey extends external_api {
             return $a['timevalue'] <=> $b['timevalue'];
         });
         $blank = self::empty_tab();
+        foreach ($approved as &$event) {
+            $event += $blank;
+            unset($event['timevalue']);
+        }
+        unset($event);
         foreach ($events as &$event) {
             $event += $blank;
             unset($event['timevalue']);
         }
         unset($event);
+        $events = array_merge($events, $approved);
 
         return [
             'title' => get_string('attemptjourneytitle', 'quizaccess_quizproctoring', (object) [
                 'name' => fullname($user),
                 'attempt' => (int) $attempt->attempt,
             ]),
+            'cmid' => $cmid,
+            'attemptid' => (int) $attempt->id,
+            'showrecalculate' => self::score_needs_recalculate((int) $attempt->id, $latestapproval),
+            'hasapproved' => !empty($approved),
             'events' => $events,
         ];
+    }
+
+    /**
+     * The recalculate button is only for an approval the current score does not include yet.
+     *
+     * @param int $attemptid Quiz attempt id
+     * @param int $latestapproval When the newest approval was saved
+     * @return bool
+     */
+    protected static function score_needs_recalculate(int $attemptid, int $latestapproval): bool {
+        global $DB;
+
+        if ($latestapproval <= 0) {
+            return false;
+        }
+        $calculated = $DB->get_field('quizaccess_quizproctoring_sc', 'timecalculated', ['attemptid' => $attemptid]);
+        return $latestapproval > (int) $calculated;
     }
 
     /**
@@ -282,6 +319,8 @@ class get_attempt_journey extends external_api {
         $event = self::event($time, $timeformat, $label, self::question_at($time, $steps), $detail, $thumb, false);
         $event['thumbicon'] = self::thumbnail_is_icon($warning);
         $event['thumbtitle'] = self::report_title((string) $warning->status);
+        $event['imageid'] = (int) $warning->id;
+        $event['canapprove'] = $kind === 'facemismatch' && empty($warning->teacherapproved);
         return $event;
     }
 
@@ -399,6 +438,9 @@ class get_attempt_journey extends external_api {
             'thumbicon' => false,
             'thumbtitle' => '',
             'issubmitted' => false,
+            'imageid' => 0,
+            'canapprove' => false,
+            'isapproved' => false,
         ];
     }
 
@@ -562,6 +604,10 @@ class get_attempt_journey extends external_api {
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'title' => new external_value(PARAM_TEXT, 'Popup title'),
+            'cmid' => new external_value(PARAM_INT, 'Course module id'),
+            'attemptid' => new external_value(PARAM_INT, 'Quiz attempt id'),
+            'showrecalculate' => new external_value(PARAM_BOOL, 'Whether recalculate is offered'),
+            'hasapproved' => new external_value(PARAM_BOOL, 'Whether any image was approved'),
             'events' => new external_multiple_structure(
                 new external_single_structure([
                     'time' => new external_value(PARAM_TEXT, 'When this happened'),
@@ -573,6 +619,9 @@ class get_attempt_journey extends external_api {
                     'thumburl' => new external_value(PARAM_RAW, 'Thumbnail data URL'),
                     'thumbicon' => new external_value(PARAM_BOOL, 'Whether the thumbnail is a report graphic'),
                     'thumbtitle' => new external_value(PARAM_TEXT, 'Caption shown when the thumbnail is opened'),
+                    'imageid' => new external_value(PARAM_INT, 'Captured image id'),
+                    'canapprove' => new external_value(PARAM_BOOL, 'Whether the teacher can approve this image'),
+                    'isapproved' => new external_value(PARAM_BOOL, 'Whether a teacher already approved this image'),
                     'isstart' => new external_value(PARAM_BOOL, 'Whether this is the start of the attempt'),
                     'issubmitted' => new external_value(PARAM_BOOL, 'Whether this is the quiz submission'),
                     'istab' => new external_value(PARAM_BOOL, 'Whether this is a tab leave and return'),

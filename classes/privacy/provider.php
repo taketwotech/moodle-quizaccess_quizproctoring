@@ -77,6 +77,8 @@ class provider implements
             'attemptid' => 'privacy:metadata:quizaccess_quizproctoring_da:attemptid',
             'userimg' => 'privacy:metadata:quizaccess_quizproctoring_da:userimg',
             'status' => 'privacy:metadata:quizaccess_quizproctoring_da:status',
+            'teacherapproved' => 'privacy:metadata:quizaccess_quizproctoring_da:teacherapproved',
+            'teacherapprovedby' => 'privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby',
             'response' => 'privacy:metadata:quizaccess_quizproctoring_da:response',
             'timecreated' => 'privacy:metadata:quizaccess_quizproctoring_da:timecreated',
         ], 'privacy:metadata:quizaccess_quizproctoring_da');

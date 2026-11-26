@@ -91,6 +91,64 @@ define([
                     return null;
                 });
             });
+            root.on('click', '.attempt-journey-approve', function(event) {
+                event.preventDefault();
+                var button = $(this);
+                var imageid = parseInt(button.attr('data-imageid'), 10);
+                var cmid = parseInt(root.find('.attempt-journey-recalculate').attr('data-cmid'), 10);
+                Promise.all([
+                    Str.get_string('approveimage', 'quizaccess_quizproctoring'),
+                    Str.get_string('approveimageconfirm', 'quizaccess_quizproctoring'),
+                    Str.get_string('yes', 'moodle'),
+                    Str.get_string('cancel', 'moodle'),
+                ]).then(function(strings) {
+                    Notification.confirm(strings[0], strings[1], strings[2], strings[3], function() {
+                        Service.call('approve_journey_image', {
+                            cmid: cmid,
+                            imageid: imageid,
+                        }).then(function() {
+                            var item = button.closest('li');
+                            item.addClass('attempt-journey-approved').removeClass('attempt-journey-warning');
+                            button.remove();
+                            var wrap = root.find('.attempt-journey-approved-wrap');
+                            wrap.removeClass('hidden');
+                            wrap.find('.attempt-journey-approved-list').append(item);
+                            root.find('.attempt-journey-recalculate').removeClass('hidden');
+                            return null;
+                        }).catch(Notification.exception);
+                    });
+                    return null;
+                }).catch(Notification.exception);
+            });
+            root.on('click', '.attempt-journey-recalculate', function(event) {
+                event.preventDefault();
+                var button = $(this);
+                if (button.prop('disabled')) {
+                    return;
+                }
+                button.prop('disabled', true);
+                Service.call('recalculate_attempt_score', {
+                    cmid: parseInt(button.attr('data-cmid'), 10),
+                    attemptid: parseInt(button.attr('data-attemptid'), 10),
+                }).then(function(result) {
+                    button.addClass('hidden').prop('disabled', false);
+                    var attemptid = button.attr('data-attemptid');
+                    var scorebutton = $('#attemptoverviewtable')
+                        .find('.attempt-overview-journey[data-attemptid="' + attemptid + '"]');
+                    if (result.hasscore) {
+                        scorebutton.find('.attempt-overview-pill, .attempt-overview-unscored').text(result.score);
+                        return Str.get_string('recalculatescoreupdated', 'quizaccess_quizproctoring', result.score)
+                            .then(function(text) {
+                                Notification.addNotification({message: text, type: 'success'});
+                                return null;
+                            });
+                    }
+                    return null;
+                }).catch(function(error) {
+                    button.prop('disabled', false);
+                    Notification.exception(error);
+                });
+            });
             root.on(ModalEvents.hidden || 'modal:hidden', function() {
                 modal.destroy();
             });

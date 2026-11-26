@@ -1233,5 +1233,38 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112501, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026112600) {
+        // A teacher can approve an impersonation image. 1 means approved.
+        $table = new xmldb_table('quizaccess_quizproctoring_da');
+        $approved = new xmldb_field(
+            'teacherapproved',
+            XMLDB_TYPE_INTEGER,
+            '1',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'response'
+        );
+        $approver = new xmldb_field(
+            'teacherapprovedby',
+            XMLDB_TYPE_INTEGER,
+            '10',
+            null,
+            XMLDB_NOTNULL,
+            null,
+            '0',
+            'teacherapproved'
+        );
+        if ($dbman->table_exists($table) && !$dbman->field_exists($table, $approved)) {
+            $dbman->add_field($table, $approved);
+        }
+        if ($dbman->table_exists($table) && !$dbman->field_exists($table, $approver)) {
+            $dbman->add_field($table, $approver);
+        }
+
+        upgrade_plugin_savepoint(true, 2026112600, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

@@ -216,7 +216,8 @@ function quizaccess_quizproctoring_warning_image_sql(string $paramprefix = 'warn
     $empty = $paramprefix . 'empty';
     $params[$empty] = '';
     return [
-        'sql' => "status <> :{$empty} AND status NOT IN ($inlist) AND {$screen['sql_not']}",
+        'sql' => "status <> :{$empty} AND status NOT IN ($inlist) AND {$screen['sql_not']}" .
+            " AND (teacherapproved = 0 OR teacherapproved IS NULL)",
         'params' => $params,
     ];
 }
@@ -3779,13 +3780,13 @@ function quizaccess_quizproctoring_build_findings($attempt) {
             'remote' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
         ],
         'timecreated ASC',
-        'id, userid, quizid, attemptid, status, timecreated, userimg'
+        'id, userid, quizid, attemptid, status, timecreated, userimg, teacherapproved'
     );
 
     $open = [];
     $findings = [];
     foreach ($rows as $row) {
-        if (!isset($kinds[$row->status])) {
+        if (!empty($row->teacherapproved) || !isset($kinds[$row->status])) {
             continue;
         }
         $kind = $kinds[$row->status];

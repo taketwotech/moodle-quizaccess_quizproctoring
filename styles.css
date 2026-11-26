@@ -530,6 +530,10 @@ label[for="id_consentcheckbox"] {
     border: 2px solid green;
 }
 
+.approved-by-teacher-image img {
+    border: 2px dashed #15803d;
+}
+
 .notproctored-image img {
     border: 2px solid #960;
 }
@@ -676,6 +680,10 @@ label[for="id_consentcheckbox"] {
 
 .legend-approved {
     background-color: green;
+}
+
+.legend-approved-teacher {
+    background: repeating-linear-gradient(135deg, #15803d, #15803d 3px, #dcfce7 3px, #dcfce7 6px);
 }
 
 .legend-pending {
@@ -2676,6 +2684,36 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
 
 .attempt-journey-list li.attempt-journey-warning {
     border-left-color: #f97316;
+}
+
+.attempt-journey-list li.attempt-journey-approved {
+    border-left-color: #16a34a;
+    background: #f7fbf7;
+}
+
+.attempt-journey-toolbar {
+    margin-bottom: 12px;
+}
+
+.attempt-journey-toolbar .hidden,
+.attempt-journey-approved-wrap.hidden {
+    display: none;
+}
+
+.attempt-journey-approved-title {
+    margin: 16px 0 8px;
+    font-size: 1rem;
+}
+
+.attempt-journey-media {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.attempt-journey-approve {
+    white-space: nowrap;
 }
 
 .attempt-journey-list li.attempt-journey-tab {

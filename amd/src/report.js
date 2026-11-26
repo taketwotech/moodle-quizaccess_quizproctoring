@@ -950,6 +950,11 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                     return image.imagestatus &&
                                         image.imagestatus.toLowerCase() === 'focus';
                                 });
+                                var hasteacherapproved = !!response.hasteacherapproved ||
+                                    response.images.some(function(image) {
+                                        return image.imagestatus &&
+                                            image.imagestatus.toLowerCase() === 'approvedbyteacher';
+                                    });
                                 var images = response.images.map(function(image) {
                                     return {
                                         url: image.img,
@@ -970,6 +975,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                     images: images,
                                     hasfocus: hasfocus && evidencetype === 'webcam',
                                     haspending: haspending && evidencetype === 'webcam',
+                                    hasteacherapproved: hasteacherapproved && evidencetype === 'webcam' && includeAll,
                                     emptymessage: emptyMessage,
                                     currentPage: response.currentPage,
                                     totalPages: response.totalPages,
@@ -1070,6 +1076,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                 return 'failed-image';
                             case 'notproctored':
                                 return 'notproctored-image';
+                            case 'approvedbyteacher':
+                                return 'approved-by-teacher-image';
                             default:
                                 return 'green-image';
                         }

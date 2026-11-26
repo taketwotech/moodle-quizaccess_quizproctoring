@@ -88,6 +88,7 @@ class attempt_report extends \table_sql {
             'sumgrades',
             'imagecount',
             'alertcount',
+            'issubmitbyteacher',
             'isautosubmit',
             'report',
             'deleteimages',
@@ -95,7 +96,8 @@ class attempt_report extends \table_sql {
         $headers = array_merge($headers, [
             get_string('grades', 'quizaccess_quizproctoring'),
             get_string('proctoringevidence', 'quizaccess_quizproctoring'),
-            get_string('proctoralert', 'quizaccess_quizproctoring'),
+            get_string('alerts', 'quizaccess_quizproctoring'),
+            get_string('teachersubmitted', 'quizaccess_quizproctoring'),
             get_string('isautosubmit', 'quizaccess_quizproctoring'),
             get_string('generatereport', 'quizaccess_quizproctoring'),
             get_string('actions', 'quizaccess_quizproctoring'),
@@ -169,7 +171,7 @@ class attempt_report extends \table_sql {
         $fields = "qa.id AS attemptid, qa.attempt, qa.userid, qa.sumgrades, qa.timefinish,
                    {user}.firstname, {user}.lastname, {user}.firstnamephonetic, {user}.lastnamephonetic,
                    {user}.middlename, {user}.alternatename, {user}.username, {user}.email,
-                   qmp.isautosubmit, sc.score, sc.band,
+                   qmp.isautosubmit, qmp.issubmitbyteacher, sc.score, sc.band,
                    COALESCE(alc.alertcount, 0) AS alertcount,
                    COALESCE(img.images, 0) AS images,
                    COALESCE(img.screens, 0) AS screens,
@@ -340,12 +342,14 @@ class attempt_report extends \table_sql {
             $level = quizaccess_quizproctoring_score_level((int) $row->score);
             $score = $this->pill((int) $row->score . '%', $tones[$level] ?? 'muted');
         }
+        $journey = get_string('journeyopen', 'quizaccess_quizproctoring');
         return \html_writer::tag('button', $score, [
             'type' => 'button',
             'class' => 'attempt-overview-journey',
             'data-cmid' => $this->cmid,
             'data-attemptid' => (int) $row->attemptid,
-            'aria-label' => get_string('journeyopen', 'quizaccess_quizproctoring'),
+            'title' => $journey,
+            'aria-label' => $journey,
         ]);
     }
 
@@ -464,6 +468,19 @@ class attempt_report extends \table_sql {
                 $alertcount .
             '</span>' .
         '</span>';
+    }
+
+    /**
+     * Whether a teacher ended this attempt.
+     *
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_issubmitbyteacher($row) {
+        if (!empty($row->issubmitbyteacher)) {
+            return $this->pill(get_string('yes', 'quizaccess_quizproctoring'), 'red');
+        }
+        return $this->pill(get_string('no', 'quizaccess_quizproctoring'), 'green');
     }
 
     /**

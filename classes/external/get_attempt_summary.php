@@ -111,11 +111,16 @@ class get_attempt_summary extends external_api {
             'overdue' => get_string('stateoverdue', 'quiz'),
         ];
 
+        $reviewurl = (new \moodle_url('/mod/quiz/review.php', [
+            'attempt' => $attempt->id,
+        ]))->out(false);
+
         return [
             self::row('attemptstudent', fullname($user)),
             self::row('username', $user->username),
             self::row('email', $user->email),
             self::row('attemptnumber', (string) (int) $attempt->attempt),
+            self::row('userreport_attemptid', (string) (int) $attempt->id, $reviewurl),
             self::row('quizstatus', $states[$attempt->state] ?? ($attempt->state ?: '-')),
             self::row('proctoringmode', self::proctoring_mode($attempt)),
             self::row('startedat', $started),
@@ -217,12 +222,9 @@ class get_attempt_summary extends external_api {
             }
             $split = preg_split('/:\s+/', $part, 2);
             if (count($split) === 2 && $split[0] !== '' && $split[1] !== '') {
-                $rows[] = ['label' => $split[0], 'value' => $split[1]];
+                $rows[] = self::pair($split[0], $split[1]);
             } else {
-                $rows[] = [
-                    'label' => get_string('deviceinformation', 'quizaccess_quizproctoring'),
-                    'value' => $part,
-                ];
+                $rows[] = self::pair(get_string('deviceinformation', 'quizaccess_quizproctoring'), $part);
             }
         }
 
@@ -234,12 +236,27 @@ class get_attempt_summary extends external_api {
      *
      * @param string $stringid Language string for the label
      * @param string $value Display value
+     * @param string $url Optional link for the value
      * @return array
      */
-    protected static function row(string $stringid, string $value): array {
+    protected static function row(string $stringid, string $value, string $url = ''): array {
+        return self::pair(get_string($stringid, 'quizaccess_quizproctoring'), $value, $url);
+    }
+
+    /**
+     * One label and value pair.
+     *
+     * @param string $label Row label
+     * @param string $value Display value
+     * @param string $url Optional link for the value
+     * @return array
+     */
+    protected static function pair(string $label, string $value, string $url = ''): array {
         return [
-            'label' => get_string($stringid, 'quizaccess_quizproctoring'),
+            'label' => $label,
             'value' => $value,
+            'url' => $url,
+            'islink' => $url !== '',
         ];
     }
 
@@ -252,6 +269,8 @@ class get_attempt_summary extends external_api {
         $pair = new external_single_structure([
             'label' => new external_value(PARAM_TEXT, 'Row label'),
             'value' => new external_value(PARAM_TEXT, 'Row value'),
+            'url' => new external_value(PARAM_URL, 'Optional link for the value', VALUE_DEFAULT, ''),
+            'islink' => new external_value(PARAM_BOOL, 'Whether the value is a link', VALUE_DEFAULT, false),
         ]);
 
         return new external_single_structure([

@@ -67,8 +67,10 @@ function quizaccess_quizproctoring_service_attempt_images(
         'mainimage' => 'M',
     ];
     if (!$all) {
-        // Warnings only. A paused capture is not a warning and not an approval.
-        $where = "status <> :emptystatus AND status <> :notproctored AND " . $where;
+        // Warnings only. A paused capture is not a warning, and a teacher-approved
+        // impersonation image has left the warning list.
+        $where = "status <> :emptystatus AND status <> :notproctored" .
+            " AND (teacherapproved = 0 OR teacherapproved IS NULL) AND " . $where;
         $params['emptystatus'] = '';
         $params['notproctored'] = QUIZACCESS_QUIZPROCTORING_NOTPROCTORED;
     }
@@ -196,6 +198,11 @@ function quizaccess_quizproctoring_service_attempt_images(
             // Only periodic attempt-page stills ("Keep a screen capture every" /
             // screenok) are green. Away / same-screen captures are findings.
             $imagestatusstr = 'green';
+        } else if (!empty($img->teacherapproved)) {
+            // Still an approved image, with its own label so a teacher approval
+            // is not the same as a capture that was clean from the start.
+            $imagestatusstr = 'approvedbyteacher';
+            $status = get_string('approvedbyteacher', 'quizaccess_quizproctoring');
         } else if ($img->status != '') {
             $imagestatusstr = 'warning';
         } else {
@@ -233,10 +240,18 @@ function quizaccess_quizproctoring_service_attempt_images(
         'deleted' => 0,
     ]);
 
+    $hasteacherapproved = $DB->record_exists_select(
+        'quizaccess_quizproctoring_da',
+        'userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+            AND deleted = 0 AND teacherapproved = 1',
+        ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid]
+    );
+
     return [
         'images' => $imgarray,
         'hasfocus' => $hasfocus,
         'haspending' => $haspending,
+        'hasteacherapproved' => $hasteacherapproved,
         'pendingcount' => quizaccess_quizproctoring_count_pending_images($quizid, $userid, $attemptid),
         'allowreprocess' => quizaccess_quizproctoring_session_mode(
             quizaccess_quizproctoring_effective_settings(

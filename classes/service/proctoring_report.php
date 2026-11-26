@@ -195,7 +195,8 @@ if ($needfullcounts) {
                 SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
                     THEN 1 ELSE 0 END) AS totalscreens,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
-                    AND status <> 'notproctored' AND status <> 'reprocessfailed' AND $notscreensql
+                    AND status <> 'notproctored' AND status <> 'reprocessfailed'
+                    AND (teacherapproved = 0 OR teacherapproved IS NULL) AND $notscreensql
                     THEN 1 ELSE 0 END) AS warnings
             FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizidimg AND deleted = 0
@@ -246,7 +247,8 @@ if ($needfullcounts) {
                 SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
                     THEN 1 ELSE 0 END) AS totalscreens,
                 SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
-                    AND status <> 'notproctored' AND status <> 'reprocessfailed' AND $notscreensql
+                    AND status <> 'notproctored' AND status <> 'reprocessfailed'
+                    AND (teacherapproved = 0 OR teacherapproved IS NULL) AND $notscreensql
                     THEN 1 ELSE 0 END) AS warnings
             FROM {quizaccess_quizproctoring_da}
             WHERE quizid = :quizid AND deleted = 0 AND userid $insql
