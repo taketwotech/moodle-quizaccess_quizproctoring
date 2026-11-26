@@ -11777,6 +11777,18 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state, vElement
             );
         };
+        videoTrack.onunmute = function() {
+            if (shouldSuppressMediaAlerts()) {
+                return;
+            }
+            postLiveStudentMediaStatus(
+                mediaStreamHasLiveVideo(localMediaStream),
+                mediaStreamHasLiveAudio(localMediaStream)
+            );
+            if (!parentVideoHandedOff) {
+                scheduleParentStreamRelay();
+            }
+        };
         videoTrack.onmute = function() {
             window.setTimeout(function() {
                 if (shouldSuppressMediaAlerts()) {
@@ -11808,6 +11820,15 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                 }
                 void reacquireOnlineProctoringWebcam(
                     cmid, attemptid, mainimage, requireaudiopermission, enablerecordaudio, state, vElement
+                );
+            };
+            audioTrack.onunmute = function() {
+                if (shouldSuppressMediaAlerts()) {
+                    return;
+                }
+                postLiveStudentMediaStatus(
+                    mediaStreamHasLiveVideo(localMediaStream),
+                    mediaStreamHasLiveAudio(localMediaStream)
                 );
             };
             audioTrack.onmute = function() {
