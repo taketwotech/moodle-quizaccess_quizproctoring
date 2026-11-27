@@ -39,7 +39,9 @@ $context = context_module::instance($cm->id);
 $PAGE->set_context($context);
 require_capability('mod/quiz:attempt', $context);
 
-$proctorsettings = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid]);
+$proctorsettings = quizaccess_quizproctoring_effective_settings(
+    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+);
 // Screen sharing only never asks for the microphone, so a stored "record audio"
 // setting must not accept uploads while it is on.
 if (!empty($proctorsettings->screenshareonly)) {

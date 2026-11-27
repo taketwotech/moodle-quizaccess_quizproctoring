@@ -38,6 +38,54 @@ require_once(__DIR__ . '/../lib.php');
 final class session_test extends \advanced_testcase {
 
     /**
+     * Screen sharing is ignored when the quiz requires Safe Exam Browser.
+     *
+     * @covers ::quizaccess_quizproctoring_quiz_requires_seb
+     * @covers ::quizaccess_quizproctoring_effective_settings
+     * @covers ::quizaccess_quizproctoring_screenshare_only_enabled
+     */
+    public function test_screenshare_disabled_when_seb_required(): void {
+        global $DB;
+        $this->resetAfterTest();
+
+        $withshare = $this->quiz_row();
+        $withshare->enablescreenshare = 1;
+        $withshare->screenshareonly = 1;
+        $DB->update_record('quizaccess_quizproctoring', $withshare);
+
+        $this->assertFalse(quizaccess_quizproctoring_quiz_requires_seb($withshare->quizid));
+        $this->assertTrue(quizaccess_quizproctoring_screenshare_only_enabled($withshare->quizid));
+        $effective = quizaccess_quizproctoring_effective_settings($withshare);
+        $this->assertSame(1, (int) $effective->enablescreenshare);
+        $this->assertSame(1, (int) $effective->screenshareonly);
+
+        if (!$DB->get_manager()->table_exists('quizaccess_seb_quizsettings')) {
+            $this->markTestSkipped('quizaccess_seb is not installed');
+        }
+
+        $sebquiz = $this->quiz_row();
+        $sebquiz->enablescreenshare = 1;
+        $sebquiz->screenshareonly = 1;
+        $DB->update_record('quizaccess_quizproctoring', $sebquiz);
+        $cm = get_coursemodule_from_instance('quiz', $sebquiz->quizid, 0, false, MUST_EXIST);
+        $DB->insert_record('quizaccess_seb_quizsettings', (object) [
+            'quizid' => $sebquiz->quizid,
+            'cmid' => $cm->id,
+            'templateid' => 0,
+            'requiresafeexambrowser' => 1,
+            'usermodified' => 2,
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ]);
+
+        $this->assertTrue(quizaccess_quizproctoring_quiz_requires_seb($sebquiz->quizid));
+        $this->assertFalse(quizaccess_quizproctoring_screenshare_only_enabled($sebquiz->quizid));
+        $effective = quizaccess_quizproctoring_effective_settings($sebquiz);
+        $this->assertSame(0, (int) $effective->enablescreenshare);
+        $this->assertSame(0, (int) $effective->screenshareonly);
+    }
+
+    /**
      * Screen sharing only bills as monitor. An unknown mode falls back to monitor.
      *
      * @covers ::quizaccess_quizproctoring_session_mode

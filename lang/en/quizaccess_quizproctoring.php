@@ -33,15 +33,16 @@ $string['actionas_help'] = 'Permanently remove all audios associated with this u
 $string['actions'] = 'Delete Images';
 $string['actions_help'] = 'Permanently remove all images associated with this user\'s attempt.';
 $string['activeplan'] = 'Active Plan:';
-$string['alerts'] = 'Teacher Remarks';
+$string['alerts'] = 'Remarks';
 $string['alerts_help'] = 'Proctoring alerts sent during this quiz attempt.';
 $string['allimages'] = 'All Images';
-$string['approvedbyteacher'] = 'Approved by teacher';
-$string['approveimage'] = 'Approved image';
+$string['approvedbyteacher'] = 'Approved';
+$string['approveimage'] = 'Approve';
 $string['approveimageconfirm'] = 'Are you sure you want to approve this image?';
 $string['attemptdetails'] = 'Details';
 $string['attemptduration'] = 'Duration';
 $string['attemptinformation'] = 'Information';
+$string['attemptinprogress'] = 'This quiz attempt is still in progress.';
 $string['attemptjourneytitle'] = '{$a->name}, attempt {$a->attempt}';
 $string['attemptminutes'] = '{$a} minutes';
 $string['attemptnumber'] = 'Attempt Number';
@@ -134,7 +135,9 @@ Students must share their entire screen. Sharing a single tab or window is rejec
 
 The screen is not streamed to anyone. While the student is answering questions, a still of the shared screen is taken when they leave the quiz tab. Stills are not taken on the summary page or after they leave the quiz.
 
-ProctorLink supports screen sharing on desktop computers only. Students can still attempt the quiz from a phone or tablet, and they are not asked to share their screen on those devices.';
+ProctorLink supports screen sharing on desktop computers only. Students can still attempt the quiz from a phone or tablet, and they are not asked to share their screen on those devices.
+
+Screen sharing cannot be used when the quiz requires Safe Exam Browser. The option is disabled in that case, and students are not asked to share their screen.';
 $string['enablestudentvideo'] = 'Enable user video during quiz';
 $string['enablestudentvideo_help'] = 'When enabled, users can view their own video during the quiz.';
 $string['enableteacherproctor'] = 'Live proctoring';
@@ -299,8 +302,8 @@ $string['privacy:metadata:quizaccess_quizproctoring_da:attemptid'] = 'The attemp
 $string['privacy:metadata:quizaccess_quizproctoring_da:quizid'] = 'The quiz the capture was taken in.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:response'] = 'The analysis returned for the capture.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:status'] = 'What the capture was classified as.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Whether a teacher approved this capture.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'The teacher who approved this capture.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Whether this capture was approved.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'The user who approved this capture.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:timecreated'] = 'When the capture was taken.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userid'] = 'The user the capture belongs to.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userimg'] = 'The stored webcam image or screen capture.';
@@ -359,8 +362,7 @@ $string['proctoringtimeinterval_help'] = 'Set the time interval to define how fr
 $string['proctorscore'] = 'Proctor score';
 $string['proctorscore_help'] = 'A score out of 100 built from what was observed during the
  attempt, where 100 means nothing was found. It ranks attempts for human review and is not a
- finding of misconduct. Coverage shows how much of the attempt we actually saw: a score from thin
- coverage is marked as not assessable.';
+ finding of misconduct. Coverage is the percentage of the attempt that was observed.';
 $string['profilemandatory'] = 'Profile picture is required. Please upload your profile picture to proceed.';
 $string['pullverdicts'] = 'Pull finished ProctorLink analyses';
 $string['purchaseplan'] = 'Purchase Plan';
@@ -501,8 +503,8 @@ $string['tabwarning'] = 'Do not move away from active tab.';
 $string['tabwarningmultiple'] = 'Do not move away from active tab. You have only {$a} warnings left.';
 $string['tabwarningoneleft'] = 'Do not move away from active tab. You have only 1 warning left.';
 $string['takepicture'] = 'Take picture';
-$string['teachersubmitted'] = 'Terminated by Teacher';
-$string['teachersubmitted_help'] = 'Indicates whether the quiz was terminated by a teacher.';
+$string['teachersubmitted'] = 'Terminated';
+$string['teachersubmitted_help'] = 'Indicates whether the quiz was terminated.';
 $string['tenminutes'] = '10 minutes';
 $string['thirtyseconds'] = '30 seconds';
 $string['threeminutes'] = '3 minutes';

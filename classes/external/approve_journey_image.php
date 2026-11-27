@@ -23,7 +23,7 @@ use core_external\external_value;
 use moodle_exception;
 
 /**
- * Record that a teacher approved one impersonation image.
+ * Record that one impersonation image was approved.
  *
  * @package    quizaccess_quizproctoring
  * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
@@ -44,7 +44,7 @@ class approve_journey_image extends external_api {
     }
 
     /**
-     * Mark the impersonation image approved by the current teacher.
+     * Mark the impersonation image approved by the current user.
      *
      * @param int $cmid Course module id
      * @param int $imageid Captured image id
@@ -73,6 +73,11 @@ class approve_journey_image extends external_api {
         $context = \context_module::instance($cm->id);
         self::validate_context($context);
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+
+        $attempt = $DB->get_record('quiz_attempts', ['id' => $image->attemptid], 'id, state', MUST_EXIST);
+        if ((string) $attempt->state === 'inprogress') {
+            throw new moodle_exception('attemptinprogress', 'quizaccess_quizproctoring');
+        }
 
         $image->teacherapproved = 1;
         $image->teacherapprovedby = (int) $USER->id;

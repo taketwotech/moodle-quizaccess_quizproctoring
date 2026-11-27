@@ -1389,7 +1389,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
                         var teacherHtml = '';
                         if (teacher) {
                             teacherHtml = '<div class="alert-teacher">' +
-                                '<strong>Teacher:</strong> ' + teacher +
+                                '<strong>' + teacher + '</strong>' +
                                 '</div>';
                         }
 

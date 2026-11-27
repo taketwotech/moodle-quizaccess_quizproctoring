@@ -215,7 +215,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             && !empty($this->quiz->browsersecurity)
             && $this->quiz->browsersecurity === 'securewindow'
             && optional_param('consentcheckbox', 0, PARAM_INT) === 1
-            && $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $this->quiz->id])
+            && quizaccess_quizproctoring_screenshare_only_enabled($this->quiz->id)
         ) {
             $SESSION->proctoringcheckedquizzes[$this->quiz->id] = true;
             $this->store_screenshareonly_identity($attemptid);
@@ -550,7 +550,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // attempt.php sent the student straight back to this form on every
         // Start. Write the row here complete instead, reusing one left by an
         // earlier Start so repeated attempts do not pile up rows.
-        if ($DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $this->quiz->id])) {
+        if (quizaccess_quizproctoring_screenshare_only_enabled($this->quiz->id)) {
             $this->store_screenshareonly_identity($attemptid);
             return $errors;
         }
@@ -759,13 +759,24 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->hideIf('screenshareonly', 'enableproctoring', 'eq', '0');
         $mform->hideIf('screenshareonly', 'enablescreenshare', 'eq', '0');
 
+        // Screen sharing is not available with Safe Exam Browser. Disable the
+        // selects when Moodle's SEB field is anything other than "No".
+        $quizid = (int) $quizform->get_instance();
+        $sebenabled = $quizid && quizaccess_quizproctoring_quiz_requires_seb($quizid);
+        if (core_plugin_manager::instance()->get_plugin_info('quizaccess_seb')) {
+            $mform->disabledIf('enablescreenshare', 'seb_requiresafeexambrowser', 'noteq', 0);
+            $mform->disabledIf('screenshareonly', 'seb_requiresafeexambrowser', 'noteq', 0);
+        }
+
         // Other options hide while "Screen sharing only" is Yes. A form rule
         // cannot also require screen sharing to be on, so turning screen sharing
         // off sets it back to No here; otherwise those options would stay hidden
         // behind a field the teacher can no longer see. A native event, so
         // Moodle's form dependency handling re-evaluates what to show.
         global $PAGE;
-        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/screenshare_form', 'init');
+        $PAGE->requires->js_call_amd('quizaccess_quizproctoring/screenshare_form', 'init', [
+            $sebenabled ? 1 : 0,
+        ]);
 
         // Allow admin or teacher to capture all images not just warning images.
         $mform->addElement(
@@ -995,7 +1006,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // cannot be the alert type that satisfies a threshold.
         $screenshareonly = !empty($data['enableproctoring'])
             && !empty($data['enablescreenshare'])
-            && !empty($data['screenshareonly']);
+            && !empty($data['screenshareonly'])
+            && !quizaccess_quizproctoring_form_requires_seb($data);
         $countface = !$screenshareonly && !empty($data['warn_on_facetrack']);
         if (
             !empty($data['enableproctoring']) && $threshold !== 0 &&
@@ -1089,9 +1101,14 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->enableeyecheck = 0;
             $record->enablerecordaudio = isset($quiz->enablerecordaudio) ? $quiz->enablerecordaudio : 0;
             $record->enableobjectdetect = 0;
-            $record->enablescreenshare = isset($quiz->enablescreenshare)
-                ? (int)$quiz->enablescreenshare : 0;
-            $record->screenshareonly = ($record->enablescreenshare && !empty($quiz->screenshareonly)) ? 1 : 0;
+            if (quizaccess_quizproctoring_form_requires_seb($quiz)) {
+                $record->enablescreenshare = 0;
+                $record->screenshareonly = 0;
+            } else {
+                $record->enablescreenshare = isset($quiz->enablescreenshare)
+                    ? (int)$quiz->enablescreenshare : 0;
+                $record->screenshareonly = ($record->enablescreenshare && !empty($quiz->screenshareonly)) ? 1 : 0;
+            }
             // With warnings unlimited the choice is hidden and cannot auto-submit
             // anything, so both are stored on: a teacher who later sets a
             // threshold gets the old behaviour rather than a quiz that counts

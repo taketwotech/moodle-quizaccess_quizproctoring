@@ -1269,6 +1269,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function postProctoringImageRequest(requestData) {
         proctorCaptureInFlight = true;
         Service.call('store_image', requestData).then(function(response) {
+            noteWebcamIntervalResponse(response, requestData.attemptid);
             response = parseProctoringAjaxResponse(response);
             if (response && response.errorcode) {
                 handleRealtimeWarningResponse(response, response.error || '', requestData.cmid, requestData.attemptid);
@@ -1279,6 +1280,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             }
             return null;
         }).catch(function(xhr) {
+            var payload = parseProctoringAjaxResponse(xhr && (xhr.responseJSON || xhr));
+            if (payload && (payload.intervalwait || payload.errorcode)) {
+                noteWebcamIntervalResponse(payload, requestData.attemptid);
+            } else {
+                retryWebcamIntervalAfterMiss(requestData.attemptid);
+            }
             handleRealtimeWarningXhrError(xhr, '', requestData.cmid, requestData.attemptid);
         }).always(function() {
             proctorCaptureInFlight = false;
@@ -2615,8 +2622,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var liveProctoringParentActive = false;
     var quizIframeWatchTimer = null;
     var liveProctorImageInterval = null;
+    var liveProctorPollState = null;
     var localProctorImageInterval = null;
     var localProctorImageTimeoutId = null;
+    var localProctorCaptureCamera = null;
+    var localProctorAllowCapture = null;
     var lastProctorImageAt = 0;
     var proctorVisibleCatchUpId = null;
     var proctorCaptureInFlight = false;
@@ -3283,18 +3293,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 // Ignore.
             }
         }
-        if (liveProctorImageInterval) {
-            clearInterval(liveProctorImageInterval);
-            liveProctorImageInterval = null;
-        }
-        if (localProctorImageTimeoutId) {
-            window.clearTimeout(localProctorImageTimeoutId);
-            localProctorImageTimeoutId = null;
-        }
-        if (localProctorImageInterval) {
-            clearInterval(localProctorImageInterval);
-            localProctorImageInterval = null;
-        }
+        stopLiveIframeProctorImageCapture();
+        stopLocalProctorImageCapture();
         // Summary and view are outside the attempt questions. Drop any screen
         // still that was queued, and do not grab another while this page shows.
         pauseScreenStillCapture();
@@ -4645,18 +4645,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             quizIframeWatchTimer = null;
         }
         quizIframeWatchStarted = false;
-        if (liveProctorImageInterval) {
-            clearInterval(liveProctorImageInterval);
-            liveProctorImageInterval = null;
-        }
-        if (localProctorImageTimeoutId) {
-            window.clearTimeout(localProctorImageTimeoutId);
-            localProctorImageTimeoutId = null;
-        }
-        if (localProctorImageInterval) {
-            clearInterval(localProctorImageInterval);
-            localProctorImageInterval = null;
-        }
+        stopLiveIframeProctorImageCapture();
+        stopLocalProctorImageCapture();
         proctorCaptureInFlight = false;
         if (localMediaStream) {
             try {
@@ -7264,6 +7254,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 screenShareGranted = false;
                 stopVisibleBaselineCapture();
                 stopAwayScreenCapture();
+                stopScreenOkSchedule();
                 if (screenShareRequired) {
                     showScreenShareGate();
                     syncStartButtonForScreenShare();
@@ -7330,6 +7321,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      */
     function screenShareAppliesHere() {
         if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+            return false;
+        }
+        // Safe Exam Browser does not support screen sharing. The quiz setting
+        // is already forced off in PHP; this also covers a cached screenshare
+        // flag if the student is actually inside SEB.
+        if (/\bSEB\//i.test(navigator.userAgent || '')) {
             return false;
         }
         // iPadOS reports itself as a Mac. A touch screen is what separates it
@@ -7580,6 +7577,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function pauseScreenStillCapture() {
         stopAwayScreenCapture();
         stopVisibleBaselineCapture();
+        stopScreenOkSchedule();
     }
 
     /**
@@ -7715,7 +7713,22 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             mainimage: mainimage,
             screenevent: eventname,
             screenimg: screenimg || ''
+        }).then(function(response) {
+            if (eventname !== 'screenok') {
+                return null;
+            }
+            response = parseProctoringAjaxResponse(response);
+            if (response && Number(response.intervalwait) > 0) {
+                alignScreenOkClock(Number(response.intervalwait), attemptid);
+                return null;
+            }
+            writeProctorStamp('screenok', attemptid, lastScreenOkAt || Date.now());
+            return null;
         }).catch(function() {
+            if (eventname === 'screenok') {
+                lastScreenOkAt = readProctorStamp('screenok', attemptid) || 0;
+                armScreenOkCapture(5000);
+            }
             return null;
         });
     }
@@ -7758,6 +7771,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      */
     var SCREEN_OK_INTERVAL = 0;
     var lastScreenOkAt = 0;
+    var screenOkTimer = null;
+    var screenOkGrabInFlight = false;
     /** The attempt these stills belong to, set when capture starts. */
     var screenOkContext = {cmid: null, attemptid: null, mainimage: false};
 
@@ -7779,6 +7794,29 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      * @return {void}
      */
     /**
+     * Ms until the next on-screen still.
+     *
+     * The first still waits out a full interval. That start is remembered so a
+     * question-page reload does not take the still straight away.
+     *
+     * @return {number}
+     */
+    function screenOkRemainingMs() {
+        if (!SCREEN_OK_INTERVAL || !screenOkContext.attemptid) {
+            return SCREEN_OK_INTERVAL;
+        }
+        var stored = readProctorStamp('screenok', screenOkContext.attemptid);
+        if (stored > lastScreenOkAt) {
+            lastScreenOkAt = stored;
+        }
+        if (!lastScreenOkAt) {
+            lastScreenOkAt = Date.now();
+            writeProctorStamp('screenok', screenOkContext.attemptid, lastScreenOkAt);
+        }
+        return Math.max(0, SCREEN_OK_INTERVAL - (Date.now() - lastScreenOkAt));
+    }
+
+    /**
      * Keep one still of the shared screen at the configured interval.
      *
      * Green evidence: it records that the exam page was showing, which is what
@@ -7789,14 +7827,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      * @return {void}
      */
     function maybeStoreScreenOk(img) {
-        if (!img || !SCREEN_OK_INTERVAL || !screenStillCaptureAllowed()) {
+        if (!img || !SCREEN_OK_INTERVAL || !screenOkContext.attemptid || !screenStillCaptureAllowed()) {
+            armScreenOkCapture(1000);
             return;
         }
-        var now = Date.now();
-        if (lastScreenOkAt && now - lastScreenOkAt < SCREEN_OK_INTERVAL) {
+        var remaining = screenOkRemainingMs();
+        if (remaining > 0) {
+            armScreenOkCapture(remaining);
             return;
         }
-        lastScreenOkAt = now;
+        lastScreenOkAt = Date.now();
         recordScreenEvent(
             'screenok',
             screenOkContext.cmid,
@@ -7804,6 +7844,109 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             screenOkContext.mainimage,
             img
         );
+        armScreenOkCapture(SCREEN_OK_INTERVAL);
+    }
+
+    /**
+     * Queue the next on-screen quiz still.
+     *
+     * @param {number} delayms
+     * @return {void}
+     */
+    function armScreenOkCapture(delayms) {
+        if (screenOkTimer) {
+            window.clearTimeout(screenOkTimer);
+            screenOkTimer = null;
+        }
+        if (!SCREEN_OK_INTERVAL) {
+            return;
+        }
+        screenOkTimer = window.setTimeout(runScreenOkCapture, Math.max(0, delayms));
+    }
+
+    /**
+     * Take the on-screen still when its interval has elapsed.
+     *
+     * A missed moment (hidden tab, grab still in flight) retries shortly. It
+     * does not wait out another full interval.
+     *
+     * @return {void}
+     */
+    function runScreenOkCapture() {
+        screenOkTimer = null;
+        if (!SCREEN_OK_INTERVAL || !screenOkContext.attemptid || quizTerminationInProgress) {
+            return;
+        }
+        var remaining = screenOkRemainingMs();
+        if (remaining > 0) {
+            armScreenOkCapture(remaining);
+            return;
+        }
+        if (screenOkGrabInFlight || !screenShareGranted ||
+                !screenStillCaptureAllowed() || !screenShotDuringAttempt()) {
+            armScreenOkCapture(1000);
+            return;
+        }
+        screenOkGrabInFlight = true;
+        requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82})
+            .then(function(img) {
+                screenOkGrabInFlight = false;
+                if (!img) {
+                    armScreenOkCapture(1000);
+                    return null;
+                }
+                maybeStoreScreenOk(img);
+                return null;
+            }, function() {
+                screenOkGrabInFlight = false;
+                armScreenOkCapture(1000);
+            });
+    }
+
+    /**
+     * Start or realign the on-screen still schedule for this attempt.
+     *
+     * @param {boolean} [dueNow] Capture soon when the interval has already elapsed
+     * @return {void}
+     */
+    function startScreenOkSchedule(dueNow) {
+        if (!SCREEN_OK_INTERVAL || !screenOkContext.attemptid) {
+            return;
+        }
+        if (screenOkGrabInFlight) {
+            return;
+        }
+        var remaining = screenOkRemainingMs();
+        if (remaining === 0) {
+            armScreenOkCapture(dueNow ? 800 : 200);
+            return;
+        }
+        if (!screenOkTimer || dueNow) {
+            armScreenOkCapture(remaining);
+        }
+    }
+
+    /**
+     * @param {number} waitseconds Seconds the server still wants us to wait
+     * @param {number} attemptid Attempt id
+     * @return {void}
+     */
+    function alignScreenOkClock(waitseconds, attemptid) {
+        var waitms = Math.max(1000, Number(waitseconds) * 1000);
+        var at = Date.now() - Math.max(0, SCREEN_OK_INTERVAL - waitms);
+        lastScreenOkAt = at;
+        writeProctorStamp('screenok', attemptid, at);
+        armScreenOkCapture(waitms);
+    }
+
+    /**
+     * @return {void}
+     */
+    function stopScreenOkSchedule() {
+        if (screenOkTimer) {
+            window.clearTimeout(screenOkTimer);
+            screenOkTimer = null;
+        }
     }
 
     /**
@@ -7813,6 +7956,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      * @return {void}
      */
     function startVisibleBaselineCapture() {
+        startScreenOkSchedule(false);
         if (baselineTimer) {
             return;
         }
@@ -7829,13 +7973,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         if (hash && document.visibilityState === 'visible') {
                             visibleScreenHash = hash;
                         }
-                        // The same still, kept at a slower interval, is the
-                        // evidence that the quiz was on screen between alerts.
-                        // Taken from this capture rather than its own: the
-                        // screen is already being grabbed for the fingerprint,
-                        // and a second grab would double what the hidden iframe
-                        // is asked to do.
-                        maybeStoreScreenOk(img);
                     });
                 })
                 .catch(function() {});
@@ -8154,6 +8291,103 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Remember the last accepted capture across question-page loads.
+     *
+     * @param {string} kind image or screenok
+     * @param {number} attemptid Attempt id
+     * @return {string}
+     */
+    function proctorStampKey(kind, attemptid) {
+        return 'proctorlink-' + kind + '-' + (attemptid || 0);
+    }
+
+    /**
+     * @param {string} kind image or screenok
+     * @param {number} attemptid Attempt id
+     * @return {number}
+     */
+    function readProctorStamp(kind, attemptid) {
+        if (!attemptid) {
+            return 0;
+        }
+        try {
+            var stored = Number(sessionStorage.getItem(proctorStampKey(kind, attemptid)));
+            return stored > 0 ? stored : 0;
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    /**
+     * @param {string} kind image or screenok
+     * @param {number} attemptid Attempt id
+     * @param {number} at Timestamp in ms
+     * @return {void}
+     */
+    function writeProctorStamp(kind, attemptid, at) {
+        if (!attemptid || !at) {
+            return;
+        }
+        try {
+            sessionStorage.setItem(proctorStampKey(kind, attemptid), String(at));
+        } catch (e) {
+            // Private mode can refuse storage. The in-memory clock still applies.
+        }
+    }
+
+    /**
+     * Pull the webcam clock back to the server's last stored capture.
+     *
+     * @param {number} waitseconds Seconds the server still wants us to wait
+     * @param {number} attemptid Attempt id
+     * @return {void}
+     */
+    function alignProctorClockToServer(waitseconds, attemptid) {
+        var waitms = Math.max(1000, Number(waitseconds) * 1000);
+        var at = Date.now() - Math.max(0, proctorTimeIntervalMs - waitms);
+        lastProctorImageAt = at;
+        writeProctorStamp('image', attemptid, at);
+        if (localProctorCaptureCamera) {
+            armLocalProctorCapture(waitms);
+        }
+        if (liveProctorPollState) {
+            armLiveProctorPoll(waitms);
+        }
+    }
+
+    /**
+     * @param {*} response store_image payload
+     * @param {number} attemptid Attempt id
+     * @return {void}
+     */
+    function noteWebcamIntervalResponse(response, attemptid) {
+        response = parseProctoringAjaxResponse(response);
+        if (response && Number(response.intervalwait) > 0) {
+            alignProctorClockToServer(Number(response.intervalwait), attemptid);
+            return;
+        }
+        if (lastProctorImageAt) {
+            writeProctorStamp('image', attemptid, lastProctorImageAt);
+        }
+    }
+
+    /**
+     * The picture never landed. Line the clock up with the last one that did.
+     *
+     * @param {number} attemptid Attempt id
+     * @return {void}
+     */
+    function retryWebcamIntervalAfterMiss(attemptid) {
+        lastProctorImageAt = readProctorStamp('image', attemptid) || 0;
+        if (localProctorCaptureCamera) {
+            armLocalProctorCapture(5000);
+        }
+        if (liveProctorPollState) {
+            armLiveProctorPoll(5000);
+        }
+    }
+
+    /**
      * @param {number} [setinterval] seconds
      * @return {number}
      */
@@ -8184,7 +8418,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      * @return {boolean}
      */
     function shouldSkipProctorIntervalCapture() {
-        return msUntilNextProctorCapture(proctorTimeIntervalMs) > 250;
+        return msUntilNextProctorCapture(proctorTimeIntervalMs) > 0;
     }
 
     /**
@@ -8206,6 +8440,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             clearInterval(localProctorImageInterval);
             localProctorImageInterval = null;
         }
+        localProctorCaptureCamera = null;
+        localProctorAllowCapture = null;
     }
 
     /**
@@ -8213,9 +8449,66 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      */
     function stopLiveIframeProctorImageCapture() {
         if (liveProctorImageInterval) {
-            clearInterval(liveProctorImageInterval);
+            window.clearTimeout(liveProctorImageInterval);
+            window.clearInterval(liveProctorImageInterval);
             liveProctorImageInterval = null;
         }
+        liveProctorPollState = null;
+    }
+
+    /**
+     * Queue the next webcam interval snapshot.
+     *
+     * @param {number} delayms
+     * @return {void}
+     */
+    function armLocalProctorCapture(delayms) {
+        if (localProctorImageTimeoutId) {
+            window.clearTimeout(localProctorImageTimeoutId);
+            localProctorImageTimeoutId = null;
+        }
+        if (!localProctorCaptureCamera) {
+            return;
+        }
+        localProctorImageTimeoutId = window.setTimeout(
+            runLocalProctorCapture,
+            Math.max(0, delayms)
+        );
+    }
+
+    /**
+     * Take one webcam snapshot when it is due, then wait exactly one interval.
+     *
+     * A tick that cannot take a picture (hidden tab, camera not ready, request
+     * still in flight) retries in a second. The old fixed interval treated that
+     * miss as a full extra gap.
+     *
+     * @return {void}
+     */
+    function runLocalProctorCapture() {
+        localProctorImageTimeoutId = null;
+        var camera = localProctorCaptureCamera;
+        if (!camera || quizTerminationInProgress) {
+            return;
+        }
+        var intervalms = proctorTimeIntervalMs;
+        var remaining = msUntilNextProctorCapture(intervalms);
+        if (remaining > 0) {
+            armLocalProctorCapture(remaining);
+            return;
+        }
+        if (shouldSuppressMediaAlerts() || mediaAcquireInProgress || proctorCaptureInFlight ||
+                (localProctorAllowCapture && !localProctorAllowCapture())) {
+            armLocalProctorCapture(1000);
+            return;
+        }
+        var before = lastProctorImageAt;
+        camera.proctoringimage();
+        if (lastProctorImageAt === before) {
+            armLocalProctorCapture(1000);
+            return;
+        }
+        armLocalProctorCapture(intervalms);
     }
 
     /**
@@ -8235,27 +8528,21 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         stopLiveIframeProctorImageCapture();
         var intervalms = getProctorIntervalMs(setinterval);
         proctorTimeIntervalMs = intervalms;
+        localProctorCaptureCamera = camera;
+        localProctorAllowCapture = allowCapture || null;
+        if (camera.attemptid) {
+            var stored = readProctorStamp('image', camera.attemptid);
+            if (stored > lastProctorImageAt) {
+                lastProctorImageAt = stored;
+            }
+        }
         var delayms = msUntilNextProctorCapture(intervalms);
         if (!lastProctorImageAt) {
             delayms = immediate ? 400 : 800;
-        } else if (delayms < 400 && immediate) {
-            delayms = 400;
+        } else if (delayms < 200) {
+            delayms = 200;
         }
-        localProctorImageTimeoutId = window.setTimeout(function() {
-            localProctorImageTimeoutId = null;
-            stopLocalProctorImageCapture();
-            var tick = function() {
-                if (shouldSuppressMediaAlerts() || quizTerminationInProgress || mediaAcquireInProgress) {
-                    return;
-                }
-                if (allowCapture && !allowCapture()) {
-                    return;
-                }
-                camera.proctoringimage();
-            };
-            tick();
-            localProctorImageInterval = setInterval(tick, intervalms);
-        }, delayms);
+        armLocalProctorCapture(delayms);
     }
 
     /**
@@ -8413,6 +8700,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     attemptid: camera.attemptid,
                     mainimage: camera.mainimage
                 }).then(function(response) {
+                    noteWebcamIntervalResponse(response, camera.attemptid);
                     response = parseProctoringAjaxResponse(response);
                     if (shouldSuppressMediaAlerts()) {
                         return;
@@ -8440,6 +8728,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         );
                     }
                     return null;
+                }).catch(function() {
+                    retryWebcamIntervalAfterMiss(camera.attemptid);
                 }).always(function() {
                     proctorCaptureInFlight = false;
                 });
@@ -8968,15 +9258,17 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Ask the live student frame for one interval snapshot.
+     *
      * @param {Object} state
-     * @return {void}
+     * @return {string} sent, wait or retry
      */
     function pollLiveStudentIframe(state) {
         if (shouldSuppressMediaAlerts() || quizTerminationInProgress) {
-            return;
+            return 'retry';
         }
         if (document.visibilityState === 'hidden') {
-            return;
+            return 'retry';
         }
         var pollWin = getActiveStudentIframeWindow();
         if (state.iframeReady && (!USE_AUDIO || mobileAudioPermissionSettled)) {
@@ -9004,7 +9296,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 state.iframeMissCount = 0;
             }
             if (proctorCaptureInFlight || shouldSkipProctorIntervalCapture()) {
-                return;
+                return 'wait';
             }
             state.responseReceived = false;
             try {
@@ -9015,15 +9307,67 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             } catch (error) {
                 state.iframeReady = false;
                 liveStudentIframeReady = false;
+                return 'retry';
             }
-            return;
+            return 'sent';
         }
         if (pollWin) {
             postStudentIframeInit(pollWin, liveUseParentMedia);
-            return;
+            return 'retry';
         }
         state.iframeReady = false;
         liveStudentIframeReady = false;
+        return 'retry';
+    }
+
+    /**
+     * Queue the next live-frame snapshot on the quiz interval.
+     *
+     * @param {number} delayms
+     * @return {void}
+     */
+    function armLiveProctorPoll(delayms) {
+        if (liveProctorImageInterval) {
+            window.clearTimeout(liveProctorImageInterval);
+            liveProctorImageInterval = null;
+        }
+        if (!liveProctorPollState) {
+            return;
+        }
+        liveProctorImageInterval = window.setTimeout(function() {
+            liveProctorImageInterval = null;
+            var state = liveProctorPollState;
+            if (!state || quizTerminationInProgress) {
+                return;
+            }
+            var intervalms = getProctorIntervalMs(state.setinterval);
+            proctorTimeIntervalMs = intervalms;
+            var remaining = msUntilNextProctorCapture(intervalms);
+            if (remaining > 0) {
+                armLiveProctorPoll(remaining);
+                return;
+            }
+            var result = pollLiveStudentIframe(state);
+            if (result === 'sent') {
+                var sentClock = lastProctorImageAt;
+                var pollState = state;
+                armLiveProctorPoll(intervalms);
+                // The frame comes back on a later message. If it never does, the
+                // clock did not move and waiting the whole interval would skip one.
+                window.setTimeout(function() {
+                    if (liveProctorPollState !== pollState || lastProctorImageAt !== sentClock) {
+                        return;
+                    }
+                    armLiveProctorPoll(1000);
+                }, 8000);
+                return;
+            }
+            if (result === 'wait') {
+                armLiveProctorPoll(Math.max(1000, msUntilNextProctorCapture(intervalms)));
+                return;
+            }
+            armLiveProctorPoll(1000);
+        }, Math.max(0, delayms));
     }
 
     /**
@@ -9054,12 +9398,22 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         stopLocalProctorImageCapture();
         stopLiveIframeProctorImageCapture();
-        liveProctorImageInterval = setInterval(function() {
-            pollLiveStudentIframe(state);
-        }, getProctorIntervalMs(state.setinterval));
-        if (immediate || !shouldSkipProctorIntervalCapture()) {
-            pollLiveStudentIframe(state);
+        liveProctorPollState = state;
+        var intervalms = getProctorIntervalMs(state.setinterval);
+        proctorTimeIntervalMs = intervalms;
+        if (state.attemptid) {
+            var stored = readProctorStamp('image', state.attemptid);
+            if (stored > lastProctorImageAt) {
+                lastProctorImageAt = stored;
+            }
         }
+        var delayms = msUntilNextProctorCapture(intervalms);
+        if (!lastProctorImageAt) {
+            delayms = immediate ? 400 : 800;
+        } else if (delayms < 200) {
+            delayms = 200;
+        }
+        armLiveProctorPoll(delayms);
     }
 
     /**
@@ -9281,6 +9635,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             intervalSeconds = 300;
         }
         proctorTimeIntervalMs = intervalSeconds * 1000;
+        if (attemptid) {
+            var storedImageAt = readProctorStamp('image', attemptid);
+            if (storedImageAt > lastProctorImageAt) {
+                lastProctorImageAt = storedImageAt;
+            }
+        }
         if (!verifyduringattempt) {
             initPreflightSession({
                 cmid: cmid,
@@ -10246,14 +10606,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         } catch (e) {
             // Ignore.
         }
-        if (localProctorImageInterval) {
-            clearInterval(localProctorImageInterval);
-            localProctorImageInterval = null;
-        }
-        if (liveProctorImageInterval) {
-            clearInterval(liveProctorImageInterval);
-            liveProctorImageInterval = null;
-        }
+        stopLocalProctorImageCapture();
+        stopLiveIframeProctorImageCapture();
         if (localMediaStream) {
             try {
                 localMediaStream.getTracks().forEach(function(track) {
@@ -10986,6 +11340,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         // The periodic stills belong to this attempt. Captured here because the
         // baseline timer that produces them has no attempt of its own.
         screenOkContext = {cmid: cmid, attemptid: attemptid, mainimage: mainimage};
+        if (screenShareGranted) {
+            startScreenOkSchedule(false);
+        }
         bindSplitScreenWatch(cmid, attemptid, mainimage);
         document.addEventListener('visibilitychange', function() {
             if (typeof onVisibility === 'function') {
@@ -10998,6 +11355,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 stopAwayScreenCapture();
                 visibilitychange(cmid, attemptid, mainimage);
                 scheduleProctorCatchUpOnVisible();
+                startScreenOkSchedule(true);
                 if (screenStillCaptureAllowed()) {
                     startVisibleBaselineCapture();
                 } else {

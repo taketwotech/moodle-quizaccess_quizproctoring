@@ -63,6 +63,7 @@ class api extends \external_api {
             'left' => new \external_value(PARAM_INT, 'Warnings still remaining', VALUE_OPTIONAL),
             'iseyecheck' => new \external_value(PARAM_INT, 'Eye-check state', VALUE_OPTIONAL),
             'eyeoffdisable' => new \external_value(PARAM_INT, 'Stored eye-check flag', VALUE_OPTIONAL),
+            'intervalwait' => new \external_value(PARAM_INT, 'Seconds until the next interval capture', VALUE_OPTIONAL),
         ]);
     }
 
@@ -563,7 +564,7 @@ class api extends \external_api {
             ),
             'hasfocus' => new \external_value(PARAM_BOOL, 'Attempt has a focus image'),
             'haspending' => new \external_value(PARAM_BOOL, 'Attempt has a pending image'),
-            'hasteacherapproved' => new \external_value(PARAM_BOOL, 'Attempt has an image approved by a teacher'),
+            'hasteacherapproved' => new \external_value(PARAM_BOOL, 'Attempt has an approved image'),
             'pendingcount' => new \external_value(PARAM_INT, 'Pending images'),
             'allowreprocess' => new \external_value(PARAM_BOOL, 'Reprocess is available'),
             'totalRecords' => new \external_value(PARAM_INT, 'Rows including the identity photo'),

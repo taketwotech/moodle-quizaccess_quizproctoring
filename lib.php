@@ -158,6 +158,13 @@ define('QUIZACCESS_QUIZPROCTORING_IMAGE_NAME_MAX', 50);
 /** User preference key for reporting page pagination (records per page). */
 define('QUIZACCESS_QUIZPROCTORING_PREF_REPORTING_PAGINATION', 'quizaccess_quizproctoring_reporting_pagination');
 
+/**
+ * Plugin config prefix for a saved proctor-score recalculation.
+ *
+ * The full name is this prefix, the quiz id, and the attempt id.
+ */
+define('QUIZACCESS_QUIZPROCTORING_RECALCULATED_PREFIX', 'recalculated_');
+
 /** Allowed values for reporting pagination. */
 define('QUIZACCESS_QUIZPROCTORING_PAGINATION_OPTIONS', [10, 25, 50, 100]);
 
@@ -252,6 +259,50 @@ function quizaccess_quizproctoring_set_reporting_pagination($length) {
     }
     set_user_preference(QUIZACCESS_QUIZPROCTORING_PREF_REPORTING_PAGINATION, $length);
     return true;
+}
+
+/**
+ * Plugin config name for a saved recalculation of one attempt.
+ *
+ * The key includes the quiz id so the flag belongs to that quiz, and the
+ * attempt id so another attempt in the same quiz can still be recalculated.
+ *
+ * @param int $quizid Quiz id
+ * @param int $attemptid Quiz attempt id
+ * @return string
+ */
+function quizaccess_quizproctoring_recalculated_config_name(int $quizid, int $attemptid): string {
+    return QUIZACCESS_QUIZPROCTORING_RECALCULATED_PREFIX . $quizid . '_' . $attemptid;
+}
+
+/**
+ * Whether recalculation was already saved for this attempt.
+ *
+ * @param int $quizid Quiz id
+ * @param int $attemptid Quiz attempt id
+ * @return bool
+ */
+function quizaccess_quizproctoring_is_score_recalculated(int $quizid, int $attemptid): bool {
+    $value = get_config(
+        'quizaccess_quizproctoring',
+        quizaccess_quizproctoring_recalculated_config_name($quizid, $attemptid)
+    );
+    return $value !== false && $value !== null && $value !== '';
+}
+
+/**
+ * Remember that this attempt's proctor score was recalculated.
+ *
+ * @param int $quizid Quiz id
+ * @param int $attemptid Quiz attempt id
+ * @return void
+ */
+function quizaccess_quizproctoring_mark_score_recalculated(int $quizid, int $attemptid): void {
+    set_config(
+        quizaccess_quizproctoring_recalculated_config_name($quizid, $attemptid),
+        time(),
+        'quizaccess_quizproctoring'
+    );
 }
 
 /**
@@ -1477,6 +1528,80 @@ function quizaccess_quizproctoring_is_mobile_device() {
 }
 
 /**
+ * Whether this quiz requires Safe Exam Browser.
+ *
+ * Uses Moodle's quizaccess_seb setting when that plugin is installed. Screen
+ * sharing is not available in SEB, so callers force it off when this is true.
+ *
+ * @param int $quizid Quiz id
+ * @return bool
+ */
+function quizaccess_quizproctoring_quiz_requires_seb($quizid) {
+    global $DB;
+    static $cache = [];
+    static $tableexists = null;
+
+    $quizid = (int) $quizid;
+    if ($quizid <= 0) {
+        return false;
+    }
+    if (array_key_exists($quizid, $cache)) {
+        return $cache[$quizid];
+    }
+    if ($tableexists === null) {
+        $tableexists = $DB->get_manager()->table_exists('quizaccess_seb_quizsettings');
+    }
+    if (!$tableexists) {
+        $cache[$quizid] = false;
+        return false;
+    }
+    $value = $DB->get_field('quizaccess_seb_quizsettings', 'requiresafeexambrowser', ['quizid' => $quizid]);
+    $cache[$quizid] = !empty($value);
+    return $cache[$quizid];
+}
+
+/**
+ * Whether submitted quiz form data requires Safe Exam Browser.
+ *
+ * Prefers the live seb_requiresafeexambrowser field so a teacher toggling SEB
+ * on the same save is respected, then falls back to the stored quiz setting.
+ *
+ * @param stdClass|array $quiz Submitted quiz settings
+ * @return bool
+ */
+function quizaccess_quizproctoring_form_requires_seb($quiz) {
+    if (is_array($quiz)) {
+        $quiz = (object) $quiz;
+    }
+    if (isset($quiz->seb_requiresafeexambrowser)) {
+        return (int) $quiz->seb_requiresafeexambrowser !== 0;
+    }
+    if (!empty($quiz->instance)) {
+        return quizaccess_quizproctoring_quiz_requires_seb($quiz->instance);
+    }
+    if (!empty($quiz->id)) {
+        return quizaccess_quizproctoring_quiz_requires_seb($quiz->id);
+    }
+    return false;
+}
+
+/**
+ * Whether screen-sharing-only mode applies for this quiz right now.
+ *
+ * False when Safe Exam Browser is required, even if the stored flag is on.
+ *
+ * @param int $quizid Quiz id
+ * @return bool
+ */
+function quizaccess_quizproctoring_screenshare_only_enabled($quizid) {
+    global $DB;
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid])
+    );
+    return !empty($settings->screenshareonly);
+}
+
+/**
  * Quiz proctoring settings as they apply while an attempt runs.
  *
  * Screen sharing only uses neither the webcam nor the microphone, so everything
@@ -1485,11 +1610,26 @@ function quizaccess_quizproctoring_is_mobile_device() {
  * webcam then still has the teacher's own choices, instead of the zeroes an
  * earlier save would have left behind.
  *
+ * Screen sharing is also forced off when the quiz requires Safe Exam Browser,
+ * even if the stored enablescreenshare flag is still on.
+ *
  * @param stdClass|false|null $settings Row from quizaccess_quizproctoring
  * @return stdClass|false|null The row to act on, unchanged unless screen sharing only
  */
 function quizaccess_quizproctoring_effective_settings($settings) {
-    if (empty($settings) || empty($settings->screenshareonly)) {
+    if (empty($settings)) {
+        return $settings;
+    }
+
+    $quizid = (int) ($settings->quizid ?? 0);
+    if ($quizid && quizaccess_quizproctoring_quiz_requires_seb($quizid)
+            && (!empty($settings->enablescreenshare) || !empty($settings->screenshareonly))) {
+        $settings = clone $settings;
+        $settings->enablescreenshare = 0;
+        $settings->screenshareonly = 0;
+    }
+
+    if (empty($settings->screenshareonly)) {
         return $settings;
     }
 
@@ -1627,8 +1767,12 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // (works for both live and non-live proctoring).
     // Before the iframe shortcut below: after preflight the attempt page is
     // loaded inside the proctoring shell iframe, so that is where the count has
-    // to happen.
-    $screenshareonly = (int) $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid]);
+    // to happen. Effective settings so a stored screenshare-only flag is ignored
+    // when Safe Exam Browser is required.
+    $quizaproctoring = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
+    $screenshareonly = (int) ($quizaproctoring->screenshareonly ?? 0);
     if ($screenshareonly && !empty($attemptid)) {
         quizaccess_quizproctoring_count_screenshareonly_session($USER->id, $quizid, $attemptid);
     }
@@ -1664,7 +1808,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
             0,
             0,
             0,
-            0,
+            quizaccess_quizproctoring_capture_interval($quizaproctoring),
             0,
             (int) $USER->id,
             '',
@@ -1676,11 +1820,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
             1,
             0,
         ], $frameupload, [
-            quizaccess_quizproctoring_session_mode(
-                quizaccess_quizproctoring_effective_settings(
-                    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
-                )
-            ),
+            quizaccess_quizproctoring_session_mode($quizaproctoring),
         ]));
         return;
     }
@@ -1688,9 +1828,6 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // Update main image attempt id as soon as user landed on attempt page.
     $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
     $warningsleft = 0;
-    $quizaproctoring = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
-    );
     $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
     $SESSION->proctorlink_version = $plugin->release;
     set_config('proctorlink_version', $plugin->release, 'quizaccess_quizproctoring');
@@ -1760,7 +1897,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
         (int) $quizaproctoring->enablestudentvideo,
         (int) $quizaproctoring->enablerecordaudio,
         (int) $quizaproctoring->enableobjectdetect,
-        $quizaproctoring->time_interval === null ? null : (int) $quizaproctoring->time_interval,
+        quizaccess_quizproctoring_capture_interval($quizaproctoring),
         (int) $warningsleft,
         (int) $USER->id,
         (string) $usergroup,
@@ -1992,7 +2129,7 @@ function quizproctoring_ajax_storeimage(
     $storeallimg = false
 ) {
     try {
-        quizproctoring_storeimage(
+        $wait = quizproctoring_storeimage(
             $data,
             $cmid,
             $attemptid,
@@ -2002,9 +2139,124 @@ function quizproctoring_ajax_storeimage(
             $response,
             $storeallimg
         );
+        // The picture was inside the configured interval. Tell the browser how
+        // long is left so it waits out that remainder instead of another full gap.
+        if (is_int($wait) && $wait > 0) {
+            throw new \quizaccess_quizproctoring\ajax_result([
+                'success' => 1,
+                'intervalwait' => $wait,
+            ]);
+        }
     } catch (quizproctoring_autosubmit_exception $e) {
         throw new \quizaccess_quizproctoring\ajax_result($e->redirectpayload);
     }
+}
+
+/**
+ * Seconds between webcam interval captures.
+ *
+ * The quiz setting wins when it is set. Otherwise the site time-interval
+ * setting applies, so a quiz saved without one still follows the plugin.
+ *
+ * @param stdClass|false|null $settings Quiz proctoring settings
+ * @return int Seconds, or 0 when neither source is set
+ */
+function quizaccess_quizproctoring_capture_interval($settings): int {
+    $interval = 0;
+    if (!empty($settings) && isset($settings->time_interval)) {
+        $interval = (int) $settings->time_interval;
+    }
+    if ($interval <= 0) {
+        $interval = (int) get_config('quizaccess_quizproctoring', 'img_check_time');
+    }
+    return max(0, $interval);
+}
+
+/**
+ * How long until the next interval capture of this kind may be stored.
+ *
+ * Webcam snapshots use the quiz time interval. Stills that show the quiz is
+ * still on screen use the site screen-capture interval. Warnings are not
+ * interval captures and always return 0.
+ *
+ * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id
+ * @param string $status Image status about to be stored
+ * @param stdClass|false|null $settings Quiz proctoring settings
+ * @return int Seconds to wait, or 0 when the capture should be stored now
+ */
+function quizaccess_quizproctoring_interval_capture_wait(
+    int $quizid,
+    int $attemptid,
+    string $status,
+    $settings
+): int {
+    global $DB, $USER;
+
+    $screenok = $status === QUIZACCESS_QUIZPROCTORING_SCREENOK;
+    if ($screenok) {
+        $interval = (int) get_config('quizaccess_quizproctoring', 'screenok_interval');
+    } else if (
+        $status === '' ||
+        $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING ||
+        $status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED
+    ) {
+        $interval = quizaccess_quizproctoring_capture_interval($settings);
+    } else {
+        return 0;
+    }
+    if ($interval <= 0 || $attemptid <= 0) {
+        return 0;
+    }
+
+    if ($screenok) {
+        $last = $DB->get_field_sql(
+            "SELECT MAX(timecreated)
+               FROM {quizaccess_quizproctoring_da}
+              WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+                AND deleted = 0 AND status = :status",
+            [
+                'userid' => $USER->id,
+                'quizid' => $quizid,
+                'attemptid' => $attemptid,
+                'status' => QUIZACCESS_QUIZPROCTORING_SCREENOK,
+            ]
+        );
+    } else {
+        $last = $DB->get_field_sql(
+            "SELECT MAX(timecreated)
+               FROM {quizaccess_quizproctoring_da}
+              WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+                AND deleted = 0 AND image_status <> 'M'
+                AND (status = '' OR status IS NULL OR status = :pending OR status = :notproctored)",
+            [
+                'userid' => $USER->id,
+                'quizid' => $quizid,
+                'attemptid' => $attemptid,
+                'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+                'notproctored' => QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
+            ]
+        );
+    }
+    if (!$last) {
+        // The first on-screen still waits out one full interval from the
+        // start of the attempt, the same gap as every still after it.
+        if ($screenok) {
+            $started = (int) $DB->get_field('quiz_attempts', 'timestart', ['id' => $attemptid]);
+            if ($started > 0) {
+                $elapsed = time() - $started;
+                if ($elapsed < $interval) {
+                    return $interval - $elapsed;
+                }
+            }
+        }
+        return 0;
+    }
+    $elapsed = time() - (int) $last;
+    if ($elapsed >= $interval) {
+        return 0;
+    }
+    return $interval - $elapsed;
 }
 
 /**
@@ -2022,6 +2274,7 @@ function quizproctoring_ajax_storeimage(
  * @param string $status Status string
  * @param string $response Response string
  * @param boolean $storeallimg Store all images flag
+ * @return int|null Seconds until another interval capture may be stored, otherwise null
  */
 function quizproctoring_storeimage(
     $data,
@@ -2038,34 +2291,17 @@ function quizproctoring_storeimage(
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
     );
 
-    // Keep green / pending interval snapshots to the quiz time interval.
-    // Warning images (face missing, tab switch, etc.) are still stored immediately.
-    if (
-        !$mainimage && (
-            $status === '' ||
-            $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING ||
-            $status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED
-        )
-    ) {
-        $interval = (int) ($quizaccessquizproctoring->time_interval ?? 0);
-        if ($interval > 0) {
-            $last = $DB->get_field_sql(
-                "SELECT MAX(timecreated)
-                   FROM {quizaccess_quizproctoring_da}
-                  WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
-                    AND deleted = 0 AND image_status <> 'M'
-                    AND (status = '' OR status IS NULL OR status = :pending OR status = :notproctored)",
-                [
-                    'userid' => $USER->id,
-                    'quizid' => $quizid,
-                    'attemptid' => $attemptid,
-                    'pending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
-                    'notproctored' => QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
-                ]
-            );
-            if ($last && (time() - (int) $last) < $interval) {
-                return;
-            }
+    // Webcam interval shots and "quiz still on screen" stills follow their
+    // configured interval. Warning images are stored immediately.
+    if (!$mainimage) {
+        $wait = quizaccess_quizproctoring_interval_capture_wait(
+            (int) $quizid,
+            (int) $attemptid,
+            (string) $status,
+            $quizaccessquizproctoring
+        );
+        if ($wait > 0) {
+            return $wait;
         }
     }
 

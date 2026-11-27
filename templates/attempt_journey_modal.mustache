@@ -1,21 +1,24 @@
 {{!
     @template quizaccess_quizproctoring/attempt_journey_modal
 
-    Journey popup for one attempt. Impersonation images can be approved.
-    Approved images move to their own list, and recalculate is offered once
-    a teacher has used that button.
+    Journey popup for one attempt. Impersonation images can be approved
+    once the attempt is no longer in progress. Approved images move to
+    their own list. Recalculate is offered once an image is approved, and
+    stays hidden while the attempt is in progress and after that attempt
+    was recalculated.
 
     Context variables required for this template:
     * cmid - Course module id
     * attemptid - Quiz attempt id
     * showrecalculate - Whether the recalculate button is shown
+    * recalculated - 1 when recalculation was already saved for this attempt
     * hasapproved - Whether any image is already approved
     * events - Journey rows, including approved rows flagged with isapproved
 }}
-<div class="attempt-journey">
+<div class="attempt-journey" data-recalculated="{{recalculated}}">
     <div class="attempt-journey-toolbar">
         <button type="button" class="btn btn-primary attempt-journey-recalculate{{^showrecalculate}} hidden{{/showrecalculate}}"
-            data-cmid="{{cmid}}" data-attemptid="{{attemptid}}">
+            data-cmid="{{cmid}}" data-attemptid="{{attemptid}}" data-recalculated="{{recalculated}}">
             {{#str}} recalculateproctorscore, quizaccess_quizproctoring {{/str}}
         </button>
     </div>

@@ -23,7 +23,7 @@ use core_external\external_value;
 use moodle_exception;
 
 /**
- * Rebuild the proctor score after a teacher approved an image.
+ * Rebuild the proctor score after an image was approved.
  *
  * @package    quizaccess_quizproctoring
  * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
@@ -71,7 +71,14 @@ class recalculate_attempt_score extends external_api {
         self::validate_context($context);
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
+        if ((string) $attempt->state === 'inprogress') {
+            throw new moodle_exception('attemptinprogress', 'quizaccess_quizproctoring');
+        }
+
         $row = quizaccess_quizproctoring_score_attempt($attempt);
+        // Saved for this quiz attempt even when the score row is unchanged, so
+        // the next page load does not offer the button again.
+        quizaccess_quizproctoring_mark_score_recalculated((int) $attempt->quiz, (int) $attempt->id);
         if (!$row) {
             return [
                 'score' => '',

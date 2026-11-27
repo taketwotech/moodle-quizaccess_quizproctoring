@@ -33,15 +33,16 @@ $string['actionas_help'] = 'Supprimer définitivement tous les audios associés 
 $string['actions'] = 'Supprimer les images';
 $string['actions_help'] = 'Supprimer définitivement toutes les images associées à la tentative de cet utilisateur.';
 $string['activeplan'] = 'Plan actif :';
-$string['alerts'] = 'Remarques de l\'enseignant';
+$string['alerts'] = 'Remarques';
 $string['alerts_help'] = 'Alertes de surveillance envoyées pendant cette tentative de quiz.';
 $string['allimages'] = 'Toutes les images';
-$string['approvedbyteacher'] = 'Approuvé par l\'enseignant';
-$string['approveimage'] = 'Image approuvée';
+$string['approvedbyteacher'] = 'Approuvé';
+$string['approveimage'] = 'Approuver';
 $string['approveimageconfirm'] = 'Voulez-vous vraiment approuver cette image ?';
 $string['attemptdetails'] = 'Détails';
 $string['attemptduration'] = 'Durée';
 $string['attemptinformation'] = 'Informations';
+$string['attemptinprogress'] = 'Cette tentative de quiz est toujours en cours.';
 $string['attemptjourneytitle'] = '{$a->name}, tentative {$a->attempt}';
 $string['attemptminutes'] = '{$a} minutes';
 $string['attemptnumber'] = 'Numéro de tentative';
@@ -134,7 +135,9 @@ Les étudiants doivent partager leur écran entier. Le partage d\'un seul onglet
 
 L\'écran n\'est diffusé à personne. Pendant que l\'étudiant répond aux questions, une capture de l\'écran partagé est prise lorsqu\'il quitte l\'onglet du quiz. Aucune capture n\'est prise sur la page de résumé ni après qu\'il a quitté le quiz.
 
-ProctorLink prend en charge le partage d\'écran uniquement sur ordinateur. Les étudiants peuvent toujours passer le quiz depuis un téléphone ou une tablette, et il ne leur est pas demandé de partager leur écran sur ces appareils.';
+ProctorLink prend en charge le partage d\'écran uniquement sur ordinateur. Les étudiants peuvent toujours passer le quiz depuis un téléphone ou une tablette, et il ne leur est pas demandé de partager leur écran sur ces appareils.
+
+Le partage d\'écran ne peut pas être utilisé lorsque le quiz exige Safe Exam Browser. L\'option est alors désactivée et les étudiants ne sont pas invités à partager leur écran.';
 $string['enablestudentvideo'] = 'Activer la vidéo de l\'utilisateur pendant le quiz';
 $string['enablestudentvideo_help'] = 'Lorsqu\'elle est activée, les utilisateurs peuvent voir leur propre vidéo pendant le quiz.';
 $string['enableteacherproctor'] = 'Surveillance en direct';
@@ -296,8 +299,8 @@ $string['privacy:metadata:quizaccess_quizproctoring_da:attemptid'] = 'La tentati
 $string['privacy:metadata:quizaccess_quizproctoring_da:quizid'] = 'Le quiz pendant lequel la capture a été prise.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:response'] = 'L\'analyse renvoyée pour la capture.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:status'] = 'La classification de la capture.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Indique si un enseignant a approuvé cette capture.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'L\'enseignant qui a approuvé cette capture.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Indique si cette capture a été approuvée.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'L\'utilisateur qui a approuvé cette capture.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:timecreated'] = 'Quand la capture a été prise.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userid'] = 'L\'utilisateur auquel appartient la capture.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userimg'] = 'L\'image de la webcam ou la capture d\'écran stockée.';
@@ -354,7 +357,7 @@ $string['proctoringreport'] = 'Rapport utilisateur de surveillance';
 $string['proctoringtimeinterval'] = 'Intervalle de temps';
 $string['proctoringtimeinterval_help'] = 'Définissez l\'intervalle de temps pour déterminer la fréquence des vérifications de surveillance pendant le quiz.';
 $string['proctorscore'] = 'Score de surveillance';
-$string['proctorscore_help'] = 'Un score sur 100 établi à partir de ce qui a été observé pendant la tentative, où 100 signifie que rien n\'a été trouvé. Il classe les tentatives pour une révision humaine et ne constitue pas une conclusion de fraude. La couverture indique quelle part de la tentative a réellement été vue : un score issu d\'une couverture faible est marqué comme non évaluable.';
+$string['proctorscore_help'] = 'Un score sur 100 établi à partir de ce qui a été observé pendant la tentative, où 100 signifie que rien n\'a été trouvé. Il classe les tentatives pour une révision humaine et ne constitue pas une conclusion de fraude. La couverture est le pourcentage de la tentative qui a été observé.';
 $string['profilemandatory'] = 'La photo de profil est obligatoire. Veuillez la télécharger pour continuer.';
 $string['pullverdicts'] = 'Récupérer les analyses ProctorLink terminées';
 $string['purchaseplan'] = 'Acheter un plan';
@@ -490,8 +493,8 @@ $string['tabwarning'] = 'Ne quittez pas l\'onglet actif.';
 $string['tabwarningmultiple'] = 'Ne quittez pas l\'onglet actif. Il vous reste {$a} avertissements.';
 $string['tabwarningoneleft'] = 'Ne quittez pas l\'onglet actif. Il ne vous reste qu\'un avertissement.';
 $string['takepicture'] = 'Prendre une photo';
-$string['teachersubmitted'] = 'Terminé par l\'enseignant';
-$string['teachersubmitted_help'] = 'Indique si le quiz a été terminé par un enseignant.';
+$string['teachersubmitted'] = 'Terminé';
+$string['teachersubmitted_help'] = 'Indique si le quiz a été terminé.';
 $string['tenminutes'] = '10 minutes';
 $string['thirtyseconds'] = '30 secondes';
 $string['threeminutes'] = '3 minutes';

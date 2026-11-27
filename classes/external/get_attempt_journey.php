@@ -77,6 +77,8 @@ class get_attempt_journey extends external_api {
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
         $user = $DB->get_record('user', ['id' => $attempt->userid], '*', MUST_EXIST);
+        // Approve and recalculate stay hidden until the student has finished.
+        $attemptinprogress = ((string) $attempt->state === 'inprogress');
         $timeformat = get_string('strftimerecent', 'langconfig');
         $kinds = quizaccess_quizproctoring_finding_kinds();
         $steps = self::question_steps($attempt);
@@ -218,6 +220,22 @@ class get_attempt_journey extends external_api {
         }
         unset($event);
         $events = array_merge($events, $approved);
+        if ($attemptinprogress) {
+            foreach ($events as &$event) {
+                $event['canapprove'] = false;
+            }
+            unset($event);
+        }
+
+        $recalculated = quizaccess_quizproctoring_is_score_recalculated(
+            (int) $attempt->quiz,
+            (int) $attempt->id
+        );
+        $hasapprovedimage = $DB->record_exists_select(
+            'quizaccess_quizproctoring_da',
+            'attemptid = :attemptid AND deleted = 0 AND teacherapproved = 1',
+            ['attemptid' => (int) $attempt->id]
+        );
 
         return [
             'title' => get_string('attemptjourneytitle', 'quizaccess_quizproctoring', (object) [
@@ -226,11 +244,8 @@ class get_attempt_journey extends external_api {
             ]),
             'cmid' => $cmid,
             'attemptid' => (int) $attempt->id,
-            'showrecalculate' => $DB->record_exists_select(
-                'quizaccess_quizproctoring_da',
-                'attemptid = :attemptid AND deleted = 0 AND teacherapproved = 1',
-                ['attemptid' => (int) $attempt->id]
-            ),
+            'showrecalculate' => !$attemptinprogress && !$recalculated && $hasapprovedimage,
+            'recalculated' => $recalculated ? 1 : 0,
             'hasapproved' => !empty($approved),
             'events' => $events,
         ];
@@ -687,6 +702,7 @@ class get_attempt_journey extends external_api {
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
             'attemptid' => new external_value(PARAM_INT, 'Quiz attempt id'),
             'showrecalculate' => new external_value(PARAM_BOOL, 'Whether recalculate is offered'),
+            'recalculated' => new external_value(PARAM_INT, '1 when recalculation was already saved for this attempt'),
             'hasapproved' => new external_value(PARAM_BOOL, 'Whether any image was approved'),
             'events' => new external_multiple_structure(
                 new external_single_structure([
@@ -700,8 +716,8 @@ class get_attempt_journey extends external_api {
                     'thumbicon' => new external_value(PARAM_BOOL, 'Whether the thumbnail is a report graphic'),
                     'thumbtitle' => new external_value(PARAM_TEXT, 'Caption shown when the thumbnail is opened'),
                     'imageid' => new external_value(PARAM_INT, 'Captured image id'),
-                    'canapprove' => new external_value(PARAM_BOOL, 'Whether the teacher can approve this image'),
-                    'isapproved' => new external_value(PARAM_BOOL, 'Whether a teacher already approved this image'),
+                    'canapprove' => new external_value(PARAM_BOOL, 'Whether this image can be approved'),
+                    'isapproved' => new external_value(PARAM_BOOL, 'Whether this image is already approved'),
                     'isstart' => new external_value(PARAM_BOOL, 'Whether this is the start of the attempt'),
                     'issubmitted' => new external_value(PARAM_BOOL, 'Whether this is the quiz submission'),
                     'istab' => new external_value(PARAM_BOOL, 'Whether this is a tab leave and return'),

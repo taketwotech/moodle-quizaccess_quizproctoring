@@ -33,15 +33,16 @@ $string['actionas_help'] = 'Eliminar de forma permanente todos los audios asocia
 $string['actions'] = 'Eliminar imágenes';
 $string['actions_help'] = 'Eliminar de forma permanente todas las imágenes asociadas al intento de este usuario.';
 $string['activeplan'] = 'Plan activo:';
-$string['alerts'] = 'Observaciones del profesor';
+$string['alerts'] = 'Observaciones';
 $string['alerts_help'] = 'Alertas de supervisión enviadas durante este intento del cuestionario.';
 $string['allimages'] = 'Todas las imágenes';
-$string['approvedbyteacher'] = 'Aprobado por el profesor';
-$string['approveimage'] = 'Imagen aprobada';
+$string['approvedbyteacher'] = 'Aprobado';
+$string['approveimage'] = 'Aprobar';
 $string['approveimageconfirm'] = '¿Seguro que quiere aprobar esta imagen?';
 $string['attemptdetails'] = 'Detalles';
 $string['attemptduration'] = 'Duración';
 $string['attemptinformation'] = 'Información';
+$string['attemptinprogress'] = 'Este intento del cuestionario sigue en curso.';
 $string['attemptjourneytitle'] = '{$a->name}, intento {$a->attempt}';
 $string['attemptminutes'] = '{$a} minutos';
 $string['attemptnumber'] = 'Número de intento';
@@ -134,7 +135,9 @@ Los estudiantes deben compartir toda la pantalla. Compartir una sola pestaña o 
 
 La pantalla no se transmite a nadie. Mientras el estudiante responde las preguntas, se toma una captura de la pantalla compartida cuando sale de la pestaña del cuestionario. No se toman capturas en la página de resumen ni después de que sale del cuestionario.
 
-ProctorLink admite el uso compartido de pantalla solo en computadoras de escritorio. Los estudiantes pueden intentar el cuestionario desde un teléfono o una tableta, y en esos dispositivos no se les pide compartir la pantalla.';
+ProctorLink admite el uso compartido de pantalla solo en computadoras de escritorio. Los estudiantes pueden intentar el cuestionario desde un teléfono o una tableta, y en esos dispositivos no se les pide compartir la pantalla.
+
+No se puede usar el uso compartido de pantalla cuando el cuestionario requiere Safe Exam Browser. En ese caso la opción se deshabilita y no se pide a los estudiantes que compartan la pantalla.';
 $string['enablestudentvideo'] = 'Habilitar vídeo del usuario durante el cuestionario';
 $string['enablestudentvideo_help'] = 'Si se habilita, los usuarios pueden ver su propio vídeo durante el cuestionario.';
 $string['enableteacherproctor'] = 'Supervisión en vivo';
@@ -296,8 +299,8 @@ $string['privacy:metadata:quizaccess_quizproctoring_da:attemptid'] = 'El intento
 $string['privacy:metadata:quizaccess_quizproctoring_da:quizid'] = 'El cuestionario en el que se tomó la captura.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:response'] = 'El análisis devuelto para la captura.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:status'] = 'La clasificación de la captura.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Si un profesor aprobó esta captura.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'El profesor que aprobó esta captura.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Si esta captura fue aprobada.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'El usuario que aprobó esta captura.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:timecreated'] = 'Cuándo se tomó la captura.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userid'] = 'El usuario al que pertenece la captura.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userimg'] = 'La imagen de la cámara web o la captura de pantalla almacenada.';
@@ -354,7 +357,7 @@ $string['proctoringreport'] = 'Informe de supervisión del usuario';
 $string['proctoringtimeinterval'] = 'Intervalo de tiempo';
 $string['proctoringtimeinterval_help'] = 'Establezca el intervalo de tiempo que define con qué frecuencia se realizan las comprobaciones de supervisión durante el cuestionario.';
 $string['proctorscore'] = 'Puntuación de supervisión';
-$string['proctorscore_help'] = 'Una puntuación sobre 100 elaborada a partir de lo observado durante el intento, donde 100 significa que no se encontró nada. Ordena los intentos para la revisión humana y no es una conclusión de conducta indebida. La cobertura muestra qué parte del intento se observó realmente: una puntuación con poca cobertura se marca como no evaluable.';
+$string['proctorscore_help'] = 'Una puntuación sobre 100 elaborada a partir de lo observado durante el intento, donde 100 significa que no se encontró nada. Ordena los intentos para la revisión humana y no es una conclusión de conducta indebida. La cobertura es el porcentaje del intento que se observó.';
 $string['profilemandatory'] = 'Se requiere una foto de perfil. Cargue su foto de perfil para continuar.';
 $string['pullverdicts'] = 'Obtener los análisis finalizados de ProctorLink';
 $string['purchaseplan'] = 'Comprar plan';
@@ -490,8 +493,8 @@ $string['tabwarning'] = 'No se aleje de la pestaña activa.';
 $string['tabwarningmultiple'] = 'No se aleje de la pestaña activa. Solo le quedan {$a} advertencias.';
 $string['tabwarningoneleft'] = 'No se aleje de la pestaña activa. Solo le queda 1 advertencia.';
 $string['takepicture'] = 'Tomar foto';
-$string['teachersubmitted'] = 'Finalizado por el profesor';
-$string['teachersubmitted_help'] = 'Indica si el cuestionario fue finalizado por un profesor.';
+$string['teachersubmitted'] = 'Finalizado';
+$string['teachersubmitted_help'] = 'Indica si el cuestionario fue finalizado.';
 $string['tenminutes'] = '10 minutos';
 $string['thirtyseconds'] = '30 segundos';
 $string['threeminutes'] = '3 minutos';

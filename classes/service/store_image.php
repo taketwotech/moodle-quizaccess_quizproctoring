@@ -186,7 +186,7 @@ if ($devicesync) {
 if (
     !$framesync &&
     !$tab && !$splitscreen && $screenevent === '' &&
-    $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $cm->instance])
+    quizaccess_quizproctoring_screenshare_only_enabled($cm->instance)
 ) {
     throw new \quizaccess_quizproctoring\ajax_result(['success' => 1]);
 }

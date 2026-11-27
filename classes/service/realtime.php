@@ -68,7 +68,7 @@ $realtimecm = get_coursemodule_from_id('quiz', $cmid);
 if (
     $realtimecm &&
     in_array($validate, quizaccess_quizproctoring_webcam_statuses(), true) &&
-    $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $realtimecm->instance])
+    quizaccess_quizproctoring_screenshare_only_enabled($realtimecm->instance)
 ) {
     throw new \quizaccess_quizproctoring\ajax_result(['status' => 'ignored']);
 }

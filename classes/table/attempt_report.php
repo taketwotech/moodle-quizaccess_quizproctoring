@@ -80,9 +80,13 @@ class attempt_report extends \table_sql {
             get_string('userreport_attemptid', 'quizaccess_quizproctoring'),
             get_string('fullname', 'quizaccess_quizproctoring'),
         ];
+        // Null where the heading has no _help string. Help is rendered beside
+        // the sort link by define_help_for_headers, same as the older reports.
+        $helpicons = [null, null];
         if ($showscore) {
             $columns[] = 'score';
             $headers[] = get_string('attemptreportscore', 'quizaccess_quizproctoring');
+            $helpicons[] = new \help_icon('proctorscore', 'quizaccess_quizproctoring');
         }
         $columns = array_merge($columns, [
             'sumgrades',
@@ -102,8 +106,18 @@ class attempt_report extends \table_sql {
             get_string('generatereport', 'quizaccess_quizproctoring'),
             get_string('actions', 'quizaccess_quizproctoring'),
         ]);
+        $helpicons = array_merge($helpicons, [
+            new \help_icon('grades', 'quizaccess_quizproctoring'),
+            null,
+            new \help_icon('alerts', 'quizaccess_quizproctoring'),
+            new \help_icon('teachersubmitted', 'quizaccess_quizproctoring'),
+            new \help_icon('isautosubmit', 'quizaccess_quizproctoring'),
+            new \help_icon('generatereport', 'quizaccess_quizproctoring'),
+            new \help_icon('actions', 'quizaccess_quizproctoring'),
+        ]);
         $this->define_columns($columns);
         $this->define_headers($headers);
+        $this->define_help_for_headers($helpicons);
         $this->no_sorting('report');
         $this->no_sorting('deleteimages');
         $this->sortable(true, 'attemptid', SORT_DESC);

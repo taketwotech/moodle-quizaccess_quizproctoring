@@ -113,7 +113,10 @@ define([
                             var wrap = root.find('.attempt-journey-approved-wrap');
                             wrap.removeClass('hidden');
                             wrap.find('.attempt-journey-approved-list').append(item);
-                            root.find('.attempt-journey-recalculate').removeClass('hidden');
+                            var recalculate = root.find('.attempt-journey-recalculate');
+                            if (recalculate.attr('data-recalculated') !== '1') {
+                                recalculate.removeClass('hidden');
+                            }
                             return Str.get_string('approvedbyteacher', 'quizaccess_quizproctoring').then(function(approved) {
                                 var extra = item.find('.attempt-journey-extra');
                                 var note = '(' + approved + ')';

@@ -33,15 +33,16 @@ $string['actionas_help'] = 'Bu kullanıcının denemesine ait tüm sesleri kalı
 $string['actions'] = 'Görselleri Sil';
 $string['actions_help'] = 'Bu kullanıcının denemesine ait tüm resimleri kalıcı olarak kaldırır.';
 $string['activeplan'] = 'Aktif Plan:';
-$string['alerts'] = 'Öğretmen Açıklamaları';
+$string['alerts'] = 'Açıklamalar';
 $string['alerts_help'] = 'Bu test denemesi sırasında gönderilen gözetim uyarıları.';
 $string['allimages'] = 'Tüm Görseller';
-$string['approvedbyteacher'] = 'Öğretmen tarafından onaylandı';
-$string['approveimage'] = 'Onaylanan görüntü';
+$string['approvedbyteacher'] = 'Onaylandı';
+$string['approveimage'] = 'Onayla';
 $string['approveimageconfirm'] = 'Bu görüntüyü onaylamak istediğinizden emin misiniz?';
 $string['attemptdetails'] = 'Ayrıntılar';
 $string['attemptduration'] = 'Süre';
 $string['attemptinformation'] = 'Bilgi';
+$string['attemptinprogress'] = 'Bu test denemesi hâlâ devam ediyor.';
 $string['attemptjourneytitle'] = '{$a->name}, deneme {$a->attempt}';
 $string['attemptminutes'] = '{$a} dakika';
 $string['attemptnumber'] = 'Deneme numarası';
@@ -134,7 +135,9 @@ $string['enablescreenshare_help'] = 'Öğrencilerin denemeye başlamadan önce e
 
 Ekran kimseye yayınlanmaz. Öğrenci soruları yanıtlarken test sekmesinden ayrıldığında paylaşılan ekranın bir görüntüsü alınır. Özet sayfasında veya öğrencinin testten ayrılmasından sonra görüntü alınmaz.
 
-ProctorLink ekran paylaşımını yalnızca masaüstü bilgisayarlarda destekler. Öğrenciler testi telefon veya tabletten yine deneyebilir ve bu cihazlarda ekran paylaşımı istenmez.';
+ProctorLink ekran paylaşımını yalnızca masaüstü bilgisayarlarda destekler. Öğrenciler testi telefon veya tabletten yine deneyebilir ve bu cihazlarda ekran paylaşımı istenmez.
+
+Test Safe Exam Browser gerektiriyorsa ekran paylaşımı kullanılamaz. Bu durumda seçenek devre dışı bırakılır ve öğrencilerden ekran paylaşımı istenmez.';
 $string['enablestudentvideo'] = 'Kullanıcı videosunu test sırasında etkinleştir';
 $string['enablestudentvideo_help'] = 'Etkinleştirildiğinde, kullanıcılar test sırasında kendi videolarını görebilir.';
 $string['enableteacherproctor'] = 'Canlı gözetim';
@@ -296,8 +299,8 @@ $string['privacy:metadata:quizaccess_quizproctoring_da:attemptid'] = 'Yakalaman�
 $string['privacy:metadata:quizaccess_quizproctoring_da:quizid'] = 'Yakalamanın alındığı test.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:response'] = 'Yakalama için dönen analiz.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:status'] = 'Yakalamanın nasıl sınıflandırıldığı.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Bir öğretmenin bu kaydı onaylayıp onaylamadığı.';
-$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'Bu kaydı onaylayan öğretmen.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapproved'] = 'Bu kaydın onaylanıp onaylanmadığı.';
+$string['privacy:metadata:quizaccess_quizproctoring_da:teacherapprovedby'] = 'Bu kaydı onaylayan kullanıcı.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:timecreated'] = 'Yakalamanın alındığı zaman.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userid'] = 'Yakalamanın ait olduğu kullanıcı.';
 $string['privacy:metadata:quizaccess_quizproctoring_da:userimg'] = 'Saklanan web kamerası görseli veya ekran yakalaması.';
@@ -354,7 +357,7 @@ $string['proctoringreport'] = 'Gözetim Kullanıcı Raporu';
 $string['proctoringtimeinterval'] = 'Zaman Aralığı';
 $string['proctoringtimeinterval_help'] = 'Gözetim kontrollerinin test sırasında ne sıklıkla yapılacağını belirlemek için zaman aralığını ayarlayın.';
 $string['proctorscore'] = 'Gözetim puanı';
-$string['proctorscore_help'] = 'Deneme sırasında gözlemlenenlerden oluşturulan 100 üzerinden bir puan; 100, hiçbir şey bulunmadığı anlamına gelir. Denemeleri insan incelemesi için sıralar ve bir usulsüzlük kararı değildir. Kapsam, denemenin ne kadarının gerçekten görüldüğünü gösterir: ince kapsamdan gelen bir puan değerlendirilemez olarak işaretlenir.';
+$string['proctorscore_help'] = 'Deneme sırasında gözlemlenenlerden oluşturulan 100 üzerinden bir puan; 100, hiçbir şey bulunmadığı anlamına gelir. Denemeleri insan incelemesi için sıralar ve bir usulsüzlük kararı değildir. Kapsam, gözlemlenen denemenin yüzdesidir.';
 $string['profilemandatory'] = 'Profil resmi gereklidir. Devam etmek için lütfen profil resmi yükleyin.';
 $string['pullverdicts'] = 'Tamamlanan ProctorLink analizlerini çek';
 $string['purchaseplan'] = 'Plan Satın Al';
@@ -490,8 +493,8 @@ $string['tabwarning'] = 'Aktif sekmeden uzaklaşmayın.';
 $string['tabwarningmultiple'] = 'Aktif sekmeden uzaklaşmayın. Sadece {$a} uyarınız kaldı.';
 $string['tabwarningoneleft'] = 'Aktif sekmeden uzaklaşmayın. Sadece 1 uyarınız kaldı.';
 $string['takepicture'] = 'Fotoğraf Çek';
-$string['teachersubmitted'] = 'Öğretmen Tarafından Sonlandırıldı';
-$string['teachersubmitted_help'] = 'Testin bir öğretmen tarafından sonlandırılıp sonlandırılmadığını belirtir.';
+$string['teachersubmitted'] = 'Sonlandırıldı';
+$string['teachersubmitted_help'] = 'Testin sonlandırılıp sonlandırılmadığını belirtir.';
 $string['tenminutes'] = '10 dakika';
 $string['thirtyseconds'] = '30 saniye';
 $string['threeminutes'] = '3 dakika';

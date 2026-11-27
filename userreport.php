@@ -181,7 +181,7 @@ $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 // either say nothing about this attempt. Rows can still exist from an attempt
 // taken before the quiz was switched over, and they were being listed.
 $statusfilter = '';
-$screenshareonly = (bool) $DB->get_field('quizaccess_quizproctoring', 'screenshareonly', ['quizid' => $quizid]);
+$screenshareonly = quizaccess_quizproctoring_screenshare_only_enabled($quizid);
 if ($screenshareonly) {
     list($notinsql, $notinparams) = $DB->get_in_or_equal(
         quizaccess_quizproctoring_webcam_statuses(),
