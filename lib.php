@@ -3928,6 +3928,10 @@ function quizaccess_quizproctoring_finding_weights() {
         // Identity.
         'facemismatch' => [45, 45],
         'noface' => [10, 25],
+        // The attempt was submitted because the warning limit was reached.
+        // 50 points is the high-risk line, so this one finding puts the
+        // attempt there even when the warnings themselves cost less.
+        'proctorfailed' => [50, 50],
         // The record itself: we could not see, and the attempt carried on.
         'cameraoff' => [10, 25],
         'screenstopped' => [10, 25],
@@ -4403,6 +4407,50 @@ function quizaccess_quizproctoring_attempt_awaiting_image_response($attemptid, $
 }
 
 /**
+ * Add the proctor-failed finding when the warning limit submitted the attempt.
+ *
+ * The warnings that caused it may be cheap on their own. This finding is what
+ * makes that attempt high risk. It is rebuilt with every score, because the
+ * local findings are replaced each time.
+ *
+ * @param stdClass $attempt Row from quiz_attempts
+ * @param array $findings Findings already built for the attempt
+ * @return array
+ */
+function quizaccess_quizproctoring_proctor_failed_finding($attempt, array $findings): array {
+    global $DB;
+
+    $failed = $DB->record_exists_select(
+        'quizaccess_quizproctoring_ma',
+        'attemptid = :attemptid AND deleted = 0 AND isautosubmit = 1',
+        ['attemptid' => (int) $attempt->id]
+    );
+    if (!$failed) {
+        return $findings;
+    }
+
+    $when = (int) ($attempt->timefinish ?: time());
+    $finding = (object) [
+        'quizid' => (int) $attempt->quiz,
+        'userid' => (int) $attempt->userid,
+        'attemptid' => (int) $attempt->id,
+        'kind' => 'proctorfailed',
+        'source' => 'local',
+        'severity' => 0,
+        'corroborated' => 0,
+        'occurrences' => 1,
+        'timestart' => $when,
+        'timeend' => $when,
+        'detail' => null,
+        'timecreated' => time(),
+    ];
+    $finding->id = $DB->insert_record('quizaccess_quizproctoring_fi', $finding);
+    $findings[] = $finding;
+
+    return $findings;
+}
+
+/**
  * Build the findings for one finished attempt and store its score.
  *
  * Called from the scheduled task after the attempt ends, and safe to call
@@ -4447,6 +4495,7 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
         }
     }
 
+    $findings = quizaccess_quizproctoring_proctor_failed_finding($attempt, $findings);
     $result = quizaccess_quizproctoring_score_from_findings($findings);
     $coverage = quizaccess_quizproctoring_attempt_coverage($attempt, $settings);
 
@@ -4544,6 +4593,16 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
                          WHERE ipf.attemptid = qa.id
                            AND ipf.kind IN (:ipchange, :answerburst)
                     )
+                    OR (
+                        sc.score > :highrisk
+                        AND EXISTS (
+                            SELECT 1
+                              FROM {quizaccess_quizproctoring_ma} failed
+                             WHERE failed.attemptid = qa.id
+                               AND failed.deleted = 0
+                               AND failed.isautosubmit = 1
+                        )
+                    )
                )
           ORDER BY qa.timefinish ASC";
 
@@ -4554,6 +4613,7 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
         'pendingstatus' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
         'ipchange' => 'ipchange',
         'answerburst' => 'answerburst',
+        'highrisk' => 50,
     ], 0, $limit);
     $scored = 0;
     foreach ($attempts as $attempt) {

@@ -123,6 +123,23 @@ final class score_test extends \advanced_testcase {
     }
 
     /**
+     * A failed proctor costs 50, which is the high-risk line.
+     *
+     * @covers ::quizaccess_quizproctoring_score_from_findings
+     * @covers ::quizaccess_quizproctoring_score_level
+     */
+    public function test_proctor_failed_is_high_risk(): void {
+        $result = quizaccess_quizproctoring_score_from_findings([
+            $this->finding('proctorfailed'),
+            $this->finding('tabswitch'),
+        ]);
+
+        $this->assertSame(47, $result['score']);
+        $this->assertSame(50, $result['perkind']['proctorfailed']);
+        $this->assertSame('serious', quizaccess_quizproctoring_score_level($result['score']));
+    }
+
+    /**
      * Band boundaries, including coverage too thin to judge.
      *
      * @covers ::quizaccess_quizproctoring_score_band
