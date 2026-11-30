@@ -23,16 +23,16 @@
                 <h5 class="quiz-title mb-0 font-weight-bold text-primary" style="line-height: 1.25; font-size: 1.2rem;">{{quizname}}</h5>
             </div>
             <div class="d-flex align-items-center flex-wrap" style="gap: 8px;">
-                <span id="proctorlink-teacher-status" class="proctorlink-status-pill proctorlink-status-connecting" style="background-color: #fef9c3; color: #a16207; padding: 3px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; display: inline-flex; align-items: center;">
+                <span id="proctorlink-teacher-status" class="proctorlink-status-pill proctorlink-status-connecting d-none" style="background-color: #fef9c3; color: #a16207; padding: 3px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; display: none; align-items: center;">
                     Status: Connecting...
                 </span>
-                <span id="proctorlink-active-students" class="proctorlink-students-pill" style="background-color: #eff6ff; color: #1d4ed8; padding: 3px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; display: inline-flex; align-items: center;">
+                <span id="proctorlink-active-students" class="proctorlink-students-pill d-none" style="background-color: #eff6ff; color: #1d4ed8; padding: 3px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 500; display: none; align-items: center;">
                     Active Students: 0
                 </span>
             </div>
         </div>
         <div class="header-controls d-flex align-items-center flex-wrap mt-2 mt-md-0" style="gap: 14px;">
-            <div class="video-size-container d-flex align-items-center">
+            <div id="proctorlink-video-size-wrap" class="video-size-container d-none align-items-center">
                 <label for="proctorlink-video-size-select" class="small text-muted mb-0 mr-2 me-2 font-weight-bold text-nowrap">Video Size:</label>
                 <select id="proctorlink-video-size-select" class="form-select form-select-sm custom-select custom-select-sm" style="width: auto; height: 34px; font-size: 0.85rem; border-radius: 6px;">
                     <option value="small" selected>Small</option>
@@ -52,6 +52,7 @@
 </div>
 <script>
 (function() {
+    var sizeWrap = document.getElementById('proctorlink-video-size-wrap');
     var sizeSelect = document.getElementById('proctorlink-video-size-select');
     var iframe = document.getElementById('proctorlink-teacher-iframe');
     var statusBadge = document.getElementById('proctorlink-teacher-status');
@@ -69,10 +70,19 @@
     }
 
     window.addEventListener('message', function(event) {
+        if (iframe && iframe.contentWindow && event.source && event.source !== iframe.contentWindow) {
+            return;
+        }
         var data = event.data;
         if (!data || typeof data !== 'object') return;
         if (data.type === 'teacher-stats') {
+            if (sizeWrap) {
+                sizeWrap.classList.remove('d-none');
+                sizeWrap.classList.add('d-flex');
+            }
             if (statusBadge && data.status) {
+                statusBadge.classList.remove('d-none');
+                statusBadge.style.setProperty('display', 'inline-flex', 'important');
                 statusBadge.textContent = 'Status: ' + data.status;
                 if (data.status === 'Connected') {
                     statusBadge.className = 'proctorlink-status-pill proctorlink-status-connected';
@@ -89,6 +99,8 @@
                 }
             }
             if (studentsBadge && typeof data.activeStudents !== 'undefined') {
+                studentsBadge.classList.remove('d-none');
+                studentsBadge.style.setProperty('display', 'inline-flex', 'important');
                 studentsBadge.textContent = 'Active Students: ' + data.activeStudents;
                 studentsBadge.className = 'proctorlink-students-pill';
                 studentsBadge.style.setProperty('background-color', '#eff6ff', 'important');

@@ -2654,10 +2654,24 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var liveStudentIframeReady = false;
     /** @type {boolean} */
     var liveUseParentMedia = false;
+    /** @type {boolean} */
+    var parentMediaRelayUnsupported = false;
     // True after the teacher room has accepted a video track from this page.
     var parentVideoHandedOff = false;
     var parentMediaRelayTimer = null;
     var parentMediaWaitSince = 0;
+    var lastParentRelayPostAt = 0;
+    var parentMediaRelayConfirmed = false;
+    var parentMediaTrackPostCount = 0;
+    var parentMediaFirstPostAt = 0;
+    var parentMediaUseWebRtcBridge = false;
+    /** @type {RTCPeerConnection|null} */
+    var parentRtcPc = null;
+    var parentRtcOfferId = 0;
+    var parentRtcSenders = {};
+    var parentRtcClonedTracks = {};
+    var parentRtcPendingIce = [];
+    var parentRtcNegotiating = false;
     // Screen-share gate. The stream iframe is display:none for the student in
     // normal operation, so the only way the student can produce the user gesture
     // getDisplayMedia() requires is for us to surface that same iframe as a modal.
@@ -3808,10 +3822,14 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     /**
      * Restart webcam after summary/view stopped the tracks.
      *
+     * @param {Function} [onSettled] called after parent camera setup resolves or fails
      * @return {void}
      */
-    function restartAttemptMediaFromResume() {
+    function restartAttemptMediaFromResume(onSettled) {
         if (!attemptMediaResume) {
+            if (typeof onSettled === 'function') {
+                onSettled();
+            }
             return;
         }
         // A promise left from the camera opened before summary would resolve
@@ -3834,18 +3852,29 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             startOnlineProctoringWebcam(
                 args.cmid, args.attemptid, args.mainimage, ASK_AUDIO, args.enableRecordAudio
             ).then(function(stream) {
-                if (stream && (mediaStreamHasLiveVideo(stream) || mediaStreamHasLiveAudio(stream))) {
-                    liveUseParentMedia = true;
-                    scheduleParentStreamRelay();
+                if (typeof onSettled === 'function') {
+                    onSettled();
+                }
+                if (stream && (mediaStreamHasLiveVideo(stream) || mediaStreamHasLiveAudio(stream) ||
+                        stream.getTracks().some(function(track) {
+                            return track && track.readyState === 'live';
+                        }))) {
+                    syncLiveStudentParentMedia(stream, {allowRelay: true});
                 }
                 if (stream && mediaStreamHasLiveVideo(stream)) {
                     restartProctorIntervalCapture(true);
                 }
                 return null;
             }).catch(function() {
+                if (typeof onSettled === 'function') {
+                    onSettled();
+                }
                 return null;
             });
             return;
+        }
+        if (typeof onSettled === 'function') {
+            onSettled();
         }
         setupLocalMedia(
             args.cmid, args.mainimage, args.verifyduringattempt, args.attemptid,
@@ -3931,7 +3960,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         // Summary removes the publisher. One fresh load republishes the teacher
         // room. Blanking that iframe again drops the video; snapshots do not use it.
         var publisherWasRemoved = !studentPublisherIsActive();
-        restorePausedStudentPublisherIframe();
+        var deferPublisherForParentCamera = !hasLive && attemptMediaResume &&
+            attemptMediaResume.mode === 'live' && !isAndroidPhone() && !ismobiledevice();
+        if (!deferPublisherForParentCamera) {
+            restorePausedStudentPublisherIframe();
+        }
         hideStudentIframeFromStudent();
         revealAttemptVideoAfterReturn();
         if (isAndroidPhone()) {
@@ -3950,7 +3983,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         // Restart whenever the stream is gone. Android already returned above so
         // this page does not open a second camera there.
         if (attemptMediaResume) {
-            restartAttemptMediaFromResume();
+            restartAttemptMediaFromResume(
+                deferPublisherForParentCamera ? restorePausedStudentPublisherIframe : null
+            );
             return;
         }
         restartProctorIntervalCapture(true);
@@ -4640,6 +4675,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         liveProctorPollingResume = null;
         pausedStudentIframeSrc = null;
         quizAttemptSeenInIframe = false;
+        resetParentMediaHandoff();
         if (quizIframeWatchTimer) {
             clearInterval(quizIframeWatchTimer);
             quizIframeWatchTimer = null;
@@ -6276,8 +6312,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 if (!active || (!mediaStreamHasLiveVideo(active) && !mediaStreamHasLiveAudio(active))) {
                     reportMissingMediaIfNeeded(cmid, attemptid, mainimage);
                 } else {
-                    liveUseParentMedia = true;
-                    scheduleParentStreamRelay();
+                    syncLiveStudentParentMedia(active, {allowRelay: true});
                     if (mediaStreamHasLiveVideo(active)) {
                         restartProctorIntervalCapture(true);
                     } else {
@@ -6325,8 +6360,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 }
                 if (mediaStreamHasLiveVideo(stream) || mediaStreamHasLiveAudio(stream)) {
                     clearMediaDisabledAlertState();
-                    liveUseParentMedia = true;
-                    scheduleParentStreamRelay();
+                    syncLiveStudentParentMedia(stream, {allowRelay: true});
                     if (mediaStreamHasLiveVideo(stream)) {
                         restartProctorIntervalCapture(true);
                     } else {
@@ -6778,6 +6812,86 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Check whether the live student iframe has committed its external origin.
+     * Posting while it is still at about:blank logs origin mismatch warnings.
+     *
+     * @param {HTMLIFrameElement|null} iframeEl
+     * @return {boolean}
+     */
+    function canPostToLiveStudentIframe(iframeEl) {
+        if (!iframeEl || !iframeEl.contentWindow) {
+            return false;
+        }
+        var src = iframeEl.getAttribute('src') || '';
+        if (!src || src.indexOf('about:blank') !== -1) {
+            return false;
+        }
+        try {
+            var frameLoc = iframeEl.contentWindow.location;
+            if (frameLoc) {
+                var href = String(frameLoc.href || '');
+                if (!href || href === 'about:blank' || frameLoc.origin === 'null') {
+                    return false;
+                }
+                if (externalserver.indexOf(frameLoc.origin) !== 0) {
+                    return false;
+                }
+            }
+        } catch (e) {
+            // Cross-origin frame has committed and rejects same-origin inspection.
+        }
+        return true;
+    }
+
+    /**
+     * Tell the live student iframe that parent track relay is unavailable.
+     *
+     * @param {HTMLIFrameElement|null} iframeEl
+     * @return {void}
+     */
+    function notifyParentMediaUnavailable(iframeEl) {
+        if (!canPostToLiveStudentIframe(iframeEl)) {
+            return;
+        }
+        try {
+            iframeEl.contentWindow.postMessage({
+                type: 'parent-media-unavailable',
+                timestamp: Date.now()
+            }, externalserver);
+        } catch (notifyErr) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * Relay parent tracks when supported, or sync availability status to the iframe.
+     *
+     * @param {MediaStream|null} stream
+     * @param {{resetHandoff?: boolean, allowRelay?: boolean}} [options]
+     * @return {void}
+     */
+    function syncLiveStudentParentMedia(stream, options) {
+        if (options && options.resetHandoff) {
+            resetParentMediaHandoff();
+        }
+        if (options && options.allowRelay && !parentMediaRelayUnsupported && !isAndroidPhone()) {
+            liveUseParentMedia = true;
+        }
+        if (liveUseParentMedia && !parentMediaRelayUnsupported) {
+            scheduleParentStreamRelay();
+        }
+        if (liveUseParentMedia && !stream && !mediaAcquireInProgress && !mobileAudioAcquireInFlight) {
+            postLiveStudentMediaStatus(false, false);
+        }
+        if (!liveUseParentMedia && stream) {
+            postLiveStudentMediaStatus(
+                mediaStreamHasLiveVideo(stream),
+                mediaStreamHasLiveAudio(stream)
+            );
+        }
+    }
+
+    /**
      * Ask the live student iframe to prefer the parent MediaStream (desktop live).
      *
      * @param {Window} iframeWindow
@@ -6788,12 +6902,16 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (!iframeWindow) {
             return;
         }
+        var iframeEl = document.querySelector('.student-iframe-container iframe');
+        if (iframeEl && iframeEl.contentWindow === iframeWindow && !canPostToLiveStudentIframe(iframeEl)) {
+            return;
+        }
         try {
             iframeWindow.postMessage({
                 type: 'init',
                 timestamp: Date.now(),
                 lang: $('html').attr('lang') || 'en',
-                useParentMedia: Boolean(useParentMedia),
+                useParentMedia: Boolean(useParentMedia) && !parentMediaRelayUnsupported,
             }, externalserver);
         } catch (e) {
             // Ignore.
@@ -6864,7 +6982,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      */
     function postLiveStudentMediaStatus(hasVideo, hasAudio) {
         var iframeEl = document.querySelector('.student-iframe-container iframe');
-        if (!iframeEl || !iframeEl.contentWindow) {
+        if (!canPostToLiveStudentIframe(iframeEl)) {
             return;
         }
         try {
@@ -6880,6 +6998,38 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Tear down the local WebRTC track-relay bridge.
+     *
+     * @return {void}
+     */
+    function closeParentWebRtcBridge() {
+        if (parentRtcPc) {
+            try {
+                parentRtcPc.onicecandidate = null;
+                parentRtcPc.onconnectionstatechange = null;
+                parentRtcPc.close();
+            } catch (e) {
+                // Ignore.
+            }
+            parentRtcPc = null;
+        }
+        Object.keys(parentRtcClonedTracks).forEach(function(kind) {
+            var track = parentRtcClonedTracks[kind];
+            if (track) {
+                try {
+                    track.stop();
+                } catch (stopErr) {
+                    // Ignore.
+                }
+            }
+        });
+        parentRtcSenders = {};
+        parentRtcClonedTracks = {};
+        parentRtcPendingIce = [];
+        parentRtcNegotiating = false;
+    }
+
+    /**
      * Drop the handoff so the next live camera can be sent again.
      *
      * @return {void}
@@ -6887,10 +7037,134 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function resetParentMediaHandoff() {
         parentVideoHandedOff = false;
         parentMediaWaitSince = 0;
+        lastParentRelayPostAt = 0;
+        parentMediaTrackPostCount = 0;
+        parentMediaFirstPostAt = 0;
+        parentMediaRelayConfirmed = false;
+        closeParentWebRtcBridge();
         if (parentMediaRelayTimer) {
             window.clearInterval(parentMediaRelayTimer);
             parentMediaRelayTimer = null;
         }
+    }
+
+    /**
+     * Relay live parent tracks over a local WebRTC loopback connection when
+     * Safari blocks cross-process MediaStreamTrack transfer via postMessage.
+     *
+     * @param {HTMLIFrameElement} iframeEl
+     * @param {MediaStreamTrack[]} liveTracks
+     * @return {boolean}
+     */
+    function ensureParentWebRtcBridge(iframeEl, liveTracks) {
+        if (typeof window.RTCPeerConnection !== 'function' ||
+                !canPostToLiveStudentIframe(iframeEl)) {
+            return false;
+        }
+        var isNewPc = !parentRtcPc || parentRtcPc.connectionState === 'closed' ||
+            parentRtcPc.connectionState === 'failed';
+        if (isNewPc) {
+            closeParentWebRtcBridge();
+            try {
+                parentRtcPc = new window.RTCPeerConnection({iceServers: []});
+            } catch (pcErr) {
+                return false;
+            }
+            parentRtcPc.onicecandidate = function(ev) {
+                if (!ev.candidate || !canPostToLiveStudentIframe(iframeEl)) {
+                    return;
+                }
+                var cand = ev.candidate.toJSON ? ev.candidate.toJSON() : {
+                    candidate: ev.candidate.candidate,
+                    sdpMid: ev.candidate.sdpMid,
+                    sdpMLineIndex: ev.candidate.sdpMLineIndex
+                };
+                try {
+                    iframeEl.contentWindow.postMessage({
+                        type: 'parent-rtc-ice',
+                        offerId: parentRtcOfferId,
+                        candidate: cand
+                    }, externalserver);
+                } catch (icePostErr) {
+                    // Ignore.
+                }
+            };
+            parentRtcPc.onconnectionstatechange = function() {
+                if (parentRtcPc && (parentRtcPc.connectionState === 'failed' ||
+                        parentRtcPc.connectionState === 'closed')) {
+                    closeParentWebRtcBridge();
+                }
+            };
+        }
+
+        var needOffer = isNewPc;
+        ['video', 'audio'].forEach(function(kind) {
+            var sourceTrack = liveTracks.find(function(t) {
+                return t && t.kind === kind && t.readyState === 'live';
+            });
+            if (!sourceTrack) {
+                return;
+            }
+            var clone = null;
+            try {
+                clone = sourceTrack.clone();
+            } catch (cloneErr) {
+                return;
+            }
+            var prevClone = parentRtcClonedTracks[kind];
+            if (parentRtcSenders[kind] && typeof parentRtcSenders[kind].replaceTrack === 'function') {
+                parentRtcClonedTracks[kind] = clone;
+                parentRtcSenders[kind].replaceTrack(clone).catch(function() {
+                    return null;
+                });
+                if (prevClone && prevClone !== clone) {
+                    try {
+                        prevClone.stop();
+                    } catch (stopPrevErr) {
+                        // Ignore.
+                    }
+                }
+            } else {
+                parentRtcClonedTracks[kind] = clone;
+                try {
+                    parentRtcSenders[kind] = parentRtcPc.addTrack(clone, new MediaStream([clone]));
+                    needOffer = true;
+                } catch (addErr) {
+                    try {
+                        clone.stop();
+                    } catch (stopErr) {
+                        // Ignore.
+                    }
+                }
+            }
+        });
+
+        if (needOffer && !parentRtcNegotiating && parentRtcPc) {
+            parentRtcNegotiating = true;
+            parentRtcOfferId += 1;
+            var myOfferId = parentRtcOfferId;
+            var activePc = parentRtcPc;
+            activePc.createOffer().then(function(offer) {
+                return activePc.setLocalDescription(offer);
+            }).then(function() {
+                if (!canPostToLiveStudentIframe(iframeEl) || !activePc.localDescription) {
+                    return null;
+                }
+                iframeEl.contentWindow.postMessage({
+                    type: 'parent-rtc-offer',
+                    offerId: myOfferId,
+                    reset: isNewPc,
+                    sdp: activePc.localDescription.sdp
+                }, externalserver);
+                return null;
+            }).catch(function(err) {
+                console.warn('[QuizProctoring] Parent WebRTC bridge offer failed:', err);
+                return null;
+            }).finally(function() {
+                parentRtcNegotiating = false;
+            });
+        }
+        return true;
     }
 
     /**
@@ -6904,16 +7178,20 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         var iframeEl = document.querySelector('.student-iframe-container iframe');
-        if (!iframeEl || !iframeEl.contentWindow) {
+        if (!canPostToLiveStudentIframe(iframeEl)) {
+            return;
+        }
+        var now = Date.now();
+        if (lastParentRelayPostAt && (now - lastParentRelayPostAt) < 350) {
             return;
         }
         if (!parentMediaWaitSince) {
-            parentMediaWaitSince = Date.now();
+            parentMediaWaitSince = now;
         }
         // A muted video track has no frames. Sending it paints a blank tile
         // for the teacher. Wait briefly for the local preview to start, then
         // send anyway so a slow camera is not dropped entirely.
-        var allowMutedVideo = (Date.now() - parentMediaWaitSince) > 3000;
+        var allowMutedVideo = (now - parentMediaWaitSince) > 3000;
         var liveTracks = localMediaStream.getTracks().filter(function(track) {
             if (!track || track.readyState !== 'live' || track.enabled === false) {
                 return false;
@@ -6933,6 +7211,17 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             postLiveStudentMediaStatus(false, false);
             return;
         }
+        if (isWebKitBrowser() && !parentMediaRelayConfirmed &&
+                (parentMediaUseWebRtcBridge ||
+                    (parentMediaTrackPostCount >= 1 && parentMediaFirstPostAt &&
+                        (now - parentMediaFirstPostAt) >= 900))) {
+            parentMediaUseWebRtcBridge = true;
+            if (ensureParentWebRtcBridge(iframeEl, liveTracks)) {
+                lastParentRelayPostAt = Date.now();
+                postLiveStudentMediaStatus(hasVideo, hasAudio);
+                return;
+            }
+        }
         var clones = [];
         try {
             clones = liveTracks.map(function(track) {
@@ -6951,6 +7240,11 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             posted = false;
         }
         if (posted) {
+            lastParentRelayPostAt = Date.now();
+            parentMediaTrackPostCount += 1;
+            if (!parentMediaFirstPostAt) {
+                parentMediaFirstPostAt = lastParentRelayPostAt;
+            }
             postLiveStudentMediaStatus(hasVideo, hasAudio);
             return;
         }
@@ -6961,16 +7255,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 // Ignore.
             }
         });
+        parentMediaRelayUnsupported = true;
         liveUseParentMedia = false;
         resetParentMediaHandoff();
-        try {
-            iframeEl.contentWindow.postMessage({
-                type: 'parent-media-unavailable',
-                timestamp: Date.now()
-            }, externalserver);
-        } catch (notifyErr) {
-            // Ignore.
-        }
+        notifyParentMediaUnavailable(iframeEl);
     }
 
     /**
@@ -9142,7 +9430,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     function onLiveStudentIframeReady(state) {
         state.iframeReady = true;
         liveStudentIframeReady = true;
-        scheduleParentStreamRelay();
+        if (parentMediaRelayUnsupported) {
+            notifyParentMediaUnavailable(document.querySelector('.student-iframe-container iframe'));
+        }
+        syncLiveStudentParentMedia(localMediaStream);
         if (Number(state.enablerecordaudio) &&
                 !mediaStreamHasLiveAudio(localMediaStream) &&
                 !state.useParentLiveStream) {
@@ -9190,14 +9481,58 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         if (data.type === 'audio_ready') {
-            parentVideoHandedOff = true;
+            return;
+        }
+        if (data.type === 'parent-media-ack') {
+            parentMediaRelayConfirmed = true;
+            parentMediaUseWebRtcBridge = false;
+            return;
+        }
+        if (data.type === 'parent-media-relay-failed') {
+            if (isWebKitBrowser() && !parentMediaRelayConfirmed) {
+                parentMediaUseWebRtcBridge = true;
+                lastParentRelayPostAt = 0;
+                scheduleParentStreamRelay();
+            }
+            return;
+        }
+        if (data.type === 'parent-rtc-answer') {
+            if (parentRtcPc && data.offerId === parentRtcOfferId && data.sdp) {
+                var pcForAnswer = parentRtcPc;
+                pcForAnswer.setRemoteDescription({type: 'answer', sdp: data.sdp}).then(function() {
+                    var queued = parentRtcPendingIce.splice(0);
+                    return Promise.all(queued.map(function(cand) {
+                        return pcForAnswer.addIceCandidate(cand).catch(function() {
+                            return null;
+                        });
+                    }));
+                }).catch(function() {
+                    return null;
+                });
+            }
+            return;
+        }
+        if (data.type === 'parent-rtc-ice') {
+            if (parentRtcPc && data.offerId === parentRtcOfferId && data.candidate) {
+                if (parentRtcPc.remoteDescription) {
+                    parentRtcPc.addIceCandidate(data.candidate).catch(function() {
+                        return null;
+                    });
+                } else {
+                    parentRtcPendingIce.push(data.candidate);
+                }
+            }
             return;
         }
         if (data.type === 'ready' || data.type === 'need-parent-media') {
             if (data.type === 'ready') {
                 onLiveStudentIframeReady(state);
+            } else if (parentMediaRelayUnsupported) {
+                notifyParentMediaUnavailable(document.querySelector('.student-iframe-container iframe'));
+                syncLiveStudentParentMedia(localMediaStream);
             } else {
                 parentVideoHandedOff = false;
+                lastParentRelayPostAt = 0;
                 scheduleParentStreamRelay();
             }
             return;
@@ -9299,6 +9634,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 return 'wait';
             }
             state.responseReceived = false;
+            var pollEl = document.querySelector('.student-iframe-container iframe');
+            if (!canPostToLiveStudentIframe(pollEl)) {
+                return;
+            }
             try {
                 pollWin.postMessage({
                     type: 'get_proctoring_image',
@@ -12139,11 +12478,21 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
             if (shouldSuppressMediaAlerts()) {
                 return;
             }
+            if ((requireaudiopermission || ASK_AUDIO) && localMediaStream) {
+                var currentAudio = localMediaStream.getAudioTracks()[0];
+                if (!currentAudio || currentAudio.readyState !== 'live') {
+                    void reacquireOnlineProctoringWebcam(
+                        cmid, attemptid, mainimage, true, enablerecordaudio, state, vElement
+                    );
+                    return;
+                }
+            }
             postLiveStudentMediaStatus(
                 mediaStreamHasLiveVideo(localMediaStream),
                 mediaStreamHasLiveAudio(localMediaStream)
             );
             if (!parentVideoHandedOff) {
+                lastParentRelayPostAt = 0;
                 scheduleParentStreamRelay();
             }
         };
@@ -12162,7 +12511,7 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
         };
     }
 
-    if (requireaudiopermission) {
+    if (requireaudiopermission || ASK_AUDIO) {
         const audioTrack = stream.getAudioTracks()[0];
         if (audioTrack) {
             audioTrack.onended = function() {
@@ -12188,6 +12537,9 @@ function bindOnlineProctoringTrackHandlers(stream, vElement, cmid, attemptid, ma
                     mediaStreamHasLiveVideo(localMediaStream),
                     mediaStreamHasLiveAudio(localMediaStream)
                 );
+                if (!parentVideoHandedOff) {
+                    scheduleParentStreamRelay();
+                }
             };
             audioTrack.onmute = function() {
                 window.setTimeout(function() {
@@ -12262,7 +12614,7 @@ function reacquireOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudi
             userAudioHookStarted = false;
             startUserAudioRecording(stream, attemptid);
         }
-        tryRelayParentStreamToStudentIframe();
+        syncLiveStudentParentMedia(stream, {resetHandoff: true});
         state.reacquireAttempts = 0;
         if (mediaStreamHasLiveAudio(stream)) {
             mobileAudioPermissionSettled = true;
@@ -12355,7 +12707,7 @@ function startOnlineProctoringWebcam(cmid, attemptid, mainimage, requireaudioper
                 liveIframe.setAttribute('src', attemptMediaResume.liveIframeUrl);
             }
         }
-        scheduleParentStreamRelay();
+        syncLiveStudentParentMedia(stream);
         return stream;
     };
 

@@ -812,7 +812,7 @@ label[for="id_consentcheckbox"] {
 }
 
 #page-mod-quiz-accessrule-quizproctoring-room #page-header {
-    display: none;
+    display: none !important;
 }
 
 #page-mod-quiz-accessrule-quizproctoring-room #page-content {

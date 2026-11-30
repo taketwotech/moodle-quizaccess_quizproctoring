@@ -89,6 +89,7 @@ if (!empty($proctorrecord->enableteacherproctor)) {
         'teacher' => 'true',
         'examname' => $quizname,
         'coursename' => $coursename,
+        'embedheader' => 1,
     ];
 
     $teacheriframeurl = $teacherurl . '?' . http_build_query($teacherparams, '', '&', PHP_QUERY_RFC3986);
