@@ -1266,5 +1266,31 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112600, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026120300) {
+        // Upload ID, student video preview and store-all-images moved from each
+        // quiz onto site settings. Upload ID and store-all-images default No.
+        // Student video defaulted to Yes on the quiz form; only turn the site
+        // setting off when every enabled quiz had it off.
+        $anyvideoon = $DB->record_exists_select(
+            'quizaccess_quizproctoring',
+            'enablestudentvideo = 1 AND enableproctoring = 1'
+        );
+        $anyproctored = $DB->record_exists('quizaccess_quizproctoring', ['enableproctoring' => 1]);
+        $studentvideo = (!$anyproctored || $anyvideoon) ? 1 : 0;
+        set_config('storeallimages', 0, 'quizaccess_quizproctoring');
+        set_config('enableuploadidentity', 0, 'quizaccess_quizproctoring');
+        set_config('enablestudentvideo', $studentvideo, 'quizaccess_quizproctoring');
+
+        upgrade_plugin_savepoint(true, 2026120300, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026120301) {
+        // Keep site defaults: Enable upload ID and Store all images are No.
+        set_config('storeallimages', 0, 'quizaccess_quizproctoring');
+        set_config('enableuploadidentity', 0, 'quizaccess_quizproctoring');
+
+        upgrade_plugin_savepoint(true, 2026120301, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

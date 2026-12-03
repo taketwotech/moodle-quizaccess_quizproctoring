@@ -778,25 +778,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $sebenabled ? 1 : 0,
         ]);
 
-        // Allow admin or teacher to capture all images not just warning images.
-        $mform->addElement(
-            'selectyesno',
-            'storeallimages',
-            get_string('storeallimages', 'quizaccess_quizproctoring')
-        );
-        $mform->addHelpButton('storeallimages', 'storeallimages', 'quizaccess_quizproctoring');
-        $mform->setDefault('storeallimages', 0);
-        $mform->hideIf('storeallimages', 'enableproctoring', 'eq', '0');
-
-        $mform->addElement(
-            'selectyesno',
-            'enableuploadidentity',
-            get_string('enableuploadidentity', 'quizaccess_quizproctoring')
-        );
-        $mform->addHelpButton('enableuploadidentity', 'enableuploadidentity', 'quizaccess_quizproctoring');
-        $mform->setDefault('enableuploadidentity', 0);
-        $mform->hideIf('enableuploadidentity', 'enableproctoring', 'eq', '0');
-
         // Allow admin or teacher to setup profile picture match.
         $mform->addElement(
             'selectyesno',
@@ -807,16 +788,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->setDefault('enableprofilematch', 0);
         $mform->hideIf('enableprofilematch', 'enableproctoring', 'eq', '0');
         $mform->hideIf('enableprofilematch', 'proctoringmode', 'neq', 'verify_live');
-
-        // Allow admin or teacher to setup student video.
-        $mform->addElement(
-            'selectyesno',
-            'enablestudentvideo',
-            get_string('enablestudentvideo', 'quizaccess_quizproctoring')
-        );
-        $mform->addHelpButton('enablestudentvideo', 'enablestudentvideo', 'quizaccess_quizproctoring');
-        $mform->setDefault('enablestudentvideo', 1);
-        $mform->hideIf('enablestudentvideo', 'enableproctoring', 'eq', '0');
 
         // Eye tracking / object detection: kept in DB + runtime code, but off in quiz settings UI.
         $mform->addElement('hidden', 'enableeyecheckreal', 0);
@@ -962,10 +933,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // Everything else is hidden, and save_settings() turns off the ones
         // that would otherwise still take effect.
         $screenshareonlyhidden = [
-            'storeallimages',
-            'enableuploadidentity',
             'enableprofilematch',
-            'enablestudentvideo',
             'enablerecordaudio',
             'time_interval',
             // Not warning_threshold or warn_on_tabswitch: tab switches still
@@ -1068,8 +1036,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->proctoringmode = 'monitor';
             $record->enableteacherproctor = 0;
             $record->enableprofilematch = 0;
-            $record->enableuploadidentity = 0;
-            $record->enablestudentvideo = 1;
+            // Mirrored from site settings for the DB columns; runtime reads config.
+            $record->enableuploadidentity = (int) get_config('quizaccess_quizproctoring', 'enableuploadidentity');
+            $record->enablestudentvideo = (int) get_config('quizaccess_quizproctoring', 'enablestudentvideo');
             $record->enableeyecheckreal = 0;
             $record->enableeyecheck = 0;
             $record->enablerecordaudio = 0;
@@ -1078,7 +1047,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->screenshareonly = 0;
             $record->warn_on_tabswitch = 1;
             $record->warn_on_facetrack = 1;
-            $record->storeallimages = 0;
+            $record->storeallimages = (int) get_config('quizaccess_quizproctoring', 'storeallimages');
             $record->time_interval = 0;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
             self::apply_quiz_extra_settings($record, $quiz, $existing, $showquizextras);
@@ -1095,8 +1064,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->proctoringmode = $mode;
             $record->enableteacherproctor = ($mode === 'verify_live' && !empty($quiz->enableteacherproctor)) ? 1 : 0;
             $record->enableprofilematch = ($mode === 'verify_live' && !empty($quiz->enableprofilematch)) ? 1 : 0;
-            $record->enableuploadidentity = $quiz->enableuploadidentity;
-            $record->enablestudentvideo = $quiz->enablestudentvideo;
+            // Mirrored from site settings for the DB columns; runtime reads config.
+            $record->enableuploadidentity = (int) get_config('quizaccess_quizproctoring', 'enableuploadidentity');
+            $record->enablestudentvideo = (int) get_config('quizaccess_quizproctoring', 'enablestudentvideo');
             $record->enableeyecheckreal = 0;
             $record->enableeyecheck = 0;
             $record->enablerecordaudio = isset($quiz->enablerecordaudio) ? $quiz->enablerecordaudio : 0;
@@ -1123,7 +1093,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             } else {
                 $record->warn_on_facetrack = ($unlimited || !empty($quiz->warn_on_facetrack)) ? 1 : 0;
             }
-            $record->storeallimages = $quiz->storeallimages;
+            $record->storeallimages = (int) get_config('quizaccess_quizproctoring', 'storeallimages');
             $record->time_interval = $quiz->time_interval;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
             self::apply_quiz_extra_settings($record, $quiz, $existing, $showquizextras);

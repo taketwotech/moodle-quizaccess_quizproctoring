@@ -81,18 +81,9 @@ $domainblockedresponse = function () use ($mainimage, $attemptid, $img, $cmid) {
         $attemptstate = $DB->get_field('quiz_attempts', 'state', ['id' => $attemptid]);
         if ($attemptstate === 'inprogress') {
             // Still store the capture quietly when "Store all images" is enabled.
-            if (!empty($img)) {
+            if (!empty($img) && (int) get_config('quizaccess_quizproctoring', 'storeallimages')) {
                 $cm = get_coursemodule_from_id('quiz', $cmid);
-                if (
-                    $cm &&
-                    $DB->record_exists(
-                        'quizaccess_quizproctoring',
-                        [
-                            'quizid' => $cm->instance,
-                            'storeallimages' => 1,
-                        ]
-                    )
-                ) {
+                if ($cm) {
                     quizproctoring_ajax_storeimage(
                         $img,
                         $cmid,
@@ -615,13 +606,8 @@ if (!$mainentry || empty($mainentry->isautosubmit)) {
             break;
     }
     if (
-        ($DB->record_exists(
-            'quizaccess_quizproctoring',
-            [
-                'quizid' => $cm->instance,
-                'storeallimages' => 1,
-            ]
-        )) && !$mainimage && $validate === ''
+        (int) get_config('quizaccess_quizproctoring', 'storeallimages')
+        && !$mainimage && $validate === ''
     ) {
         quizproctoring_ajax_storeimage(
             $img,

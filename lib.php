@@ -1604,6 +1604,9 @@ function quizaccess_quizproctoring_screenshare_only_enabled($quizid) {
 /**
  * Quiz proctoring settings as they apply while an attempt runs.
  *
+ * Upload ID, student video preview and store-all-images are site settings, so
+ * their values always come from plugin config rather than the quiz row.
+ *
  * Screen sharing only uses neither the webcam nor the microphone, so everything
  * that depends on them is off for as long as it is on. Applied when the settings
  * are read rather than when they are saved: a quiz switched back to using the
@@ -1621,10 +1624,20 @@ function quizaccess_quizproctoring_effective_settings($settings) {
         return $settings;
     }
 
+    $settings = clone $settings;
+
+    // Site-wide: these three left the quiz form for plugin admin settings.
+    // Defaults match settings.php: upload ID and store-all-images No, student video Yes.
+    $storeall = get_config('quizaccess_quizproctoring', 'storeallimages');
+    $uploadid = get_config('quizaccess_quizproctoring', 'enableuploadidentity');
+    $studentvideo = get_config('quizaccess_quizproctoring', 'enablestudentvideo');
+    $settings->storeallimages = ($storeall === false) ? 0 : (int) $storeall;
+    $settings->enableuploadidentity = ($uploadid === false) ? 0 : (int) $uploadid;
+    $settings->enablestudentvideo = ($studentvideo === false) ? 1 : (int) $studentvideo;
+
     $quizid = (int) ($settings->quizid ?? 0);
     if ($quizid && quizaccess_quizproctoring_quiz_requires_seb($quizid)
             && (!empty($settings->enablescreenshare) || !empty($settings->screenshareonly))) {
-        $settings = clone $settings;
         $settings->enablescreenshare = 0;
         $settings->screenshareonly = 0;
     }
@@ -1633,7 +1646,6 @@ function quizaccess_quizproctoring_effective_settings($settings) {
         return $settings;
     }
 
-    $effective = clone $settings;
     $off = [
         // Webcam.
         'storeallimages',
@@ -1655,11 +1667,11 @@ function quizaccess_quizproctoring_effective_settings($settings) {
         'warning_email_threshold',
     ];
     foreach ($off as $field) {
-        if (property_exists($effective, $field)) {
-            $effective->$field = 0;
+        if (property_exists($settings, $field)) {
+            $settings->$field = 0;
         }
     }
-    return $effective;
+    return $settings;
 }
 
 /**

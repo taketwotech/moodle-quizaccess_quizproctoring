@@ -128,6 +128,29 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
+    // Site-wide behaviour that used to sit on each quiz. One choice for the
+    // whole site; screen-sharing-only quizzes still turn these off at runtime.
+    $settings->add(new admin_setting_configcheckbox(
+        'quizaccess_quizproctoring/enableuploadidentity',
+        get_string('enableuploadidentity', 'quizaccess_quizproctoring'),
+        get_string('enableuploadidentity_help', 'quizaccess_quizproctoring'),
+        0
+    ));
+
+    $settings->add(new admin_setting_configcheckbox(
+        'quizaccess_quizproctoring/enablestudentvideo',
+        get_string('enablestudentvideo', 'quizaccess_quizproctoring'),
+        get_string('enablestudentvideo_help', 'quizaccess_quizproctoring'),
+        1
+    ));
+
+    $settings->add(new admin_setting_configcheckbox(
+        'quizaccess_quizproctoring/storeallimages',
+        get_string('storeallimages', 'quizaccess_quizproctoring'),
+        get_string('storeallimages_help', 'quizaccess_quizproctoring'),
+        0
+    ));
+
     global $DB;
     $rolechoices = [];
     $roleids = array_values(array_unique(array_map('intval', get_roles_for_contextlevels(CONTEXT_COURSE))));
