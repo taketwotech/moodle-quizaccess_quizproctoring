@@ -190,13 +190,11 @@ $string['grades_help'] = 'The grade or marks obtained for this quiz attempt.';
 $string['help_timeinterval'] = 'Select time interval for image Proctoring';
 $string['hoverhelptext'] = 'Back to {$a} user image list';
 $string['imagesdeleted'] = 'Data Deleted Successfully';
-$string['imagestorage'] = 'Where proctoring images are stored';
+$string['imagestorage'] = 'Proctoring image storage';
 $string['imagestorage_dataroot'] = 'Site data directory (legacy)';
 $string['imagestorage_files'] = 'Moodle file storage';
-$string['imagestorage_help'] = 'Moodle file storage keeps proctoring images in the quiz activity, so a site
- configured for S3, Azure or another alternative file system stores them there too. Site data directory is how
- every release before v5.5 stored them, and is kept only so a site can be put back without downgrading. Images
- already stored in either place stay readable whichever option is selected.';
+$string['imagestorage_help'] = 'Supported: Moodle file storage, site data directory and S3.';
+$string['imagestorage_s3'] = 'S3';
 $string['isautosubmit'] = 'Proctor Failed';
 $string['isautosubmit_help'] = 'Indicates whether the quiz was automatically submitted after all the warning thresholds were exceeded (Yes = Auto Submitted).';
 $string['iseyedisabledbyteacher'] = 'Disabled by Teacher';
@@ -399,7 +397,7 @@ $string['scoreband_notassessable'] = 'Not assessable';
 $string['scorebasis'] = 'Data used for proctor score';
 $string['scorebasis_evidence'] = 'Evidence only';
 $string['scorebasis_evidenceandquiz'] = 'Evidence and quiz activity';
-$string['scorebasis_help'] = 'Choose which data is used to calculate the proctor score. Evidence and quiz activity uses camera, screen captures, and quiz answer activity. Evidence only uses camera and screen captures and does not access quiz answers.';
+$string['scorebasis_help'] = 'Choose which data is used to calculate the proctor score. Evidence and quiz activity uses camera, screen captures and quiz answer activity. Evidence only uses camera and screen captures and does not access quiz answers.';
 $string['scorecorroborated'] = 'An answer changed within a minute';
 $string['scorecoverage'] = '{$a}% of the attempt observed';
 $string['scorefilter'] = 'Proctoring Risk Level';

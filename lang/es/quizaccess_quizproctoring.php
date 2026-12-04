@@ -190,10 +190,11 @@ $string['grades_help'] = 'La calificación o puntuación obtenida en este intent
 $string['help_timeinterval'] = 'Seleccione el intervalo de tiempo para la supervisión por imagen';
 $string['hoverhelptext'] = 'Volver a la lista de imágenes del usuario {$a}';
 $string['imagesdeleted'] = 'Datos eliminados correctamente';
-$string['imagestorage'] = 'Dónde se almacenan las imágenes de supervisión';
+$string['imagestorage'] = 'Almacenamiento de imágenes de supervisión';
 $string['imagestorage_dataroot'] = 'Directorio de datos del sitio (heredado)';
 $string['imagestorage_files'] = 'Almacenamiento de archivos de Moodle';
-$string['imagestorage_help'] = 'El almacenamiento de archivos de Moodle guarda las imágenes de supervisión en la actividad del cuestionario, de modo que un sitio configurado para S3, Azure u otro sistema de archivos alternativo también las guarda allí. El directorio de datos del sitio es como las guardaba cada versión anterior a la v5.5 y se conserva solo para poder volver atrás sin degradar. Las imágenes ya almacenadas en cualquiera de los dos lugares siguen siendo legibles con cualquiera de las opciones.';
+$string['imagestorage_help'] = 'Compatible: almacenamiento de archivos de Moodle, directorio de datos del sitio y S3.';
+$string['imagestorage_s3'] = 'S3';
 $string['isautosubmit'] = 'Supervisión fallida';
 $string['isautosubmit_help'] = 'Indica si el cuestionario se envió automáticamente tras superar todos los umbrales de advertencia (Sí = enviado automáticamente).';
 $string['iseyedisabledbyteacher'] = 'Deshabilitado por el profesor';

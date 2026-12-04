@@ -84,7 +84,8 @@ if ($hassiteconfig && !empty($USER->id)) {
     ));
 
     // Where captured images are written. Reading always searches both places,
-    // so changing this never hides images a site already holds.
+    // so changing this never hides images a site already holds. S3 uses Moodle
+    // file storage (configure the site file system for S3).
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/image_storage',
         get_string('imagestorage', 'quizaccess_quizproctoring'),
@@ -93,6 +94,7 @@ if ($hassiteconfig && !empty($USER->id)) {
         [
             'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
             'dataroot' => get_string('imagestorage_dataroot', 'quizaccess_quizproctoring'),
+            's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
         ]
     ));
 

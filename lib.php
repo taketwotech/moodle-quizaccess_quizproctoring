@@ -452,7 +452,7 @@ function quizaccess_quizproctoring_get_user_profile_image_content($userid = null
  * downgrade. Reading never depends on this setting: both locations are always
  * searched.
  *
- * @return string Either 'files' or 'dataroot'
+ * @return string Either 'files' or 'dataroot' ('s3' uses Moodle file storage)
  */
 function quizaccess_quizproctoring_image_storage() {
     return get_config('quizaccess_quizproctoring', 'image_storage') === 'dataroot' ? 'dataroot' : 'files';

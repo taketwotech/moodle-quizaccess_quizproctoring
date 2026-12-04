@@ -190,10 +190,11 @@ $string['grades_help'] = 'La note ou les points obtenus pour cette tentative de 
 $string['help_timeinterval'] = 'Sélectionnez l\'intervalle de temps pour la surveillance d\'images';
 $string['hoverhelptext'] = 'Retour à la liste des images utilisateur {$a}';
 $string['imagesdeleted'] = 'Données supprimées avec succès';
-$string['imagestorage'] = 'Où les images de surveillance sont stockées';
+$string['imagestorage'] = 'Stockage des images de surveillance';
 $string['imagestorage_dataroot'] = 'Répertoire de données du site (ancien)';
 $string['imagestorage_files'] = 'Stockage de fichiers Moodle';
-$string['imagestorage_help'] = 'Le stockage de fichiers Moodle conserve les images de surveillance dans l\'activité quiz, de sorte qu\'un site configuré pour S3, Azure ou un autre système de fichiers les y conserve aussi. Le répertoire de données du site est la méthode de chaque version antérieure à la v5.5 et n\'est gardé que pour pouvoir revenir en arrière sans rétrograder. Les images déjà stockées dans l\'un ou l\'autre emplacement restent lisibles quelle que soit l\'option choisie.';
+$string['imagestorage_help'] = 'Pris en charge : stockage de fichiers Moodle, répertoire de données du site et S3.';
+$string['imagestorage_s3'] = 'S3';
 $string['isautosubmit'] = 'Échec de la surveillance';
 $string['isautosubmit_help'] = 'Indique si le quiz a été automatiquement soumis après dépassement de tous les seuils d\'avertissement (Oui = Auto soumis).';
 $string['iseyedisabledbyteacher'] = 'Désactivé par l\'enseignant';
