@@ -69,14 +69,8 @@ class warning_email_task extends adhoc_task {
 
         $context = \context_course::instance($course->id);
 
-        // Determine which role receives the email: quiz setting or site default; 0 = course teachers.
-        $proctoring = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $data->quizid]);
-        $roleid = 0;
-        if ($proctoring && isset($proctoring->warning_email_trigger_role) && (int)$proctoring->warning_email_trigger_role > 0) {
-            $roleid = (int)$proctoring->warning_email_trigger_role;
-        } else {
-            $roleid = (int)get_config('quizaccess_quizproctoring', 'warning_email_trigger_role');
-        }
+        // Site plugin setting selects which course role receives the email; 0 = course teachers.
+        $roleid = (int) get_config('quizaccess_quizproctoring', 'warning_email_trigger_role');
 
         if ($roleid > 0) {
             $teachers = get_role_users($roleid, $context);

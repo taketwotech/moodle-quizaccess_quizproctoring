@@ -1292,5 +1292,32 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120301, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026120400) {
+        // Email threshold, recipient role and demo video are site settings only.
+        // Store all images defaults to Yes.
+        unset_config('showquizextras', 'quizaccess_quizproctoring');
+        set_config('storeallimages', 1, 'quizaccess_quizproctoring');
+        if (get_config('quizaccess_quizproctoring', 'warning_email_threshold') === false) {
+            set_config('warning_email_threshold', 0, 'quizaccess_quizproctoring');
+        }
+        if (get_config('quizaccess_quizproctoring', 'proctoringvideo_link') === false) {
+            set_config('proctoringvideo_link', '', 'quizaccess_quizproctoring');
+        }
+
+        upgrade_plugin_savepoint(true, 2026120400, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026120401) {
+        unset_config('serviceoption', 'quizaccess_quizproctoring');
+
+        upgrade_plugin_savepoint(true, 2026120401, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026120402) {
+        unset_config('reporting_pagination', 'quizaccess_quizproctoring');
+
+        upgrade_plugin_savepoint(true, 2026120402, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

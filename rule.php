@@ -865,69 +865,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         }
         $mform->hideIf('warn_on_facetrack', 'proctoringmode', 'neq', 'verify_live');
 
-        // These three follow the site setting. They stay off the quiz form until
-        // that setting is 1.
-        $showquizextras = (int) get_config('quizaccess_quizproctoring', 'showquizextras') === 1;
-        if ($showquizextras) {
-            // Optional email trigger threshold when warnings are unlimited.
-            $emailthresholds = [];
-            $emailthresholds[0] = get_string('disabled', 'quizaccess_quizproctoring');
-            for ($i = 5; $i <= 30; $i += 5) {
-                $emailthresholds[$i] = $i;
-            }
-            $mform->addElement(
-                'select',
-                'warning_email_threshold',
-                get_string('warning_email_threshold', 'quizaccess_quizproctoring'),
-                $emailthresholds
-            );
-            $mform->addHelpButton(
-                'warning_email_threshold',
-                'warning_email_threshold',
-                'quizaccess_quizproctoring'
-            );
-            $mform->setDefault('warning_email_threshold', 0);
-            $mform->hideIf('warning_email_threshold', 'enableproctoring', 'eq', '0');
-            $mform->hideIf('warning_email_threshold', 'warning_threshold', 'neq', 0);
-
-            $rolechoices = [];
-            $course = $quizform->get_course();
-            $context = \context_course::instance($course->id);
-            $roles = get_assignable_roles($context);
-            $defaultroleid = 0;
-            foreach ($roles as $roleid => $rolename) {
-                $rolechoices[$roleid] = $rolename;
-                if ($defaultroleid === 0) {
-                    $defaultroleid = $roleid;
-                }
-            }
-            $savedroleid = (int) get_config('quizaccess_quizproctoring', 'warning_email_trigger_role');
-            $mform->addElement(
-                'select',
-                'warning_email_trigger_role',
-                get_string('warning_email_trigger_role', 'quizaccess_quizproctoring'),
-                $rolechoices
-            );
-            $mform->addHelpButton(
-                'warning_email_trigger_role',
-                'warning_email_trigger_role',
-                'quizaccess_quizproctoring'
-            );
-            $mform->setDefault(
-                'warning_email_trigger_role',
-                ($savedroleid > 0 && isset($rolechoices[$savedroleid])) ? $savedroleid : $defaultroleid
-            );
-            $mform->hideIf('warning_email_trigger_role', 'enableproctoring', 'eq', '0');
-            $mform->hideIf('warning_email_trigger_role', 'warning_threshold', 'neq', 0);
-
-            $mform->addElement(
-                'text',
-                'proctoringvideo_link',
-                get_string('proctoring_videolink', 'quizaccess_quizproctoring')
-            );
-            $mform->addHelpButton('proctoringvideo_link', 'proctoringlink', 'quizaccess_quizproctoring');
-            $mform->setType('proctoringvideo_link', PARAM_URL);
-        }
+        // Email threshold, recipient role and demo video link are site settings
+        // only; they are not shown on the quiz form.
 
         // Screen sharing only leaves just the three switches that lead to it.
         // Everything else is hidden, and save_settings() turns off the ones
@@ -941,11 +880,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             // is hidden and save_settings() stores it as No.
             'warn_on_facetrack',
         ];
-        if ($showquizextras) {
-            $screenshareonlyhidden[] = 'warning_email_threshold';
-            $screenshareonlyhidden[] = 'warning_email_trigger_role';
-            $screenshareonlyhidden[] = 'proctoringvideo_link';
-        }
         foreach ($screenshareonlyhidden as $name) {
             $mform->hideIf($name, 'screenshareonly', 'eq', '1');
         }
@@ -990,33 +924,22 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
     }
 
     /**
-     * Store the email and video fields, or keep the saved values when the
-     * site setting hides them.
+     * Mirror email and video fields from site plugin settings into the quiz row.
+     *
+     * Runtime always reads these from plugin config via
+     * quizaccess_quizproctoring_effective_settings(); the columns stay for
+     * backup compatibility.
      *
      * @param stdClass $record Row about to be inserted
-     * @param stdClass $quiz Submitted quiz settings
-     * @param stdClass|false $existing Previous quiz proctoring row
-     * @param bool $showquizextras Site setting is 1
      * @return void
      */
-    private static function apply_quiz_extra_settings($record, $quiz, $existing, $showquizextras) {
-        if ($showquizextras) {
-            $record->warning_email_threshold = isset($quiz->warning_email_threshold) ?
-                $quiz->warning_email_threshold : 0;
-            $roleid = isset($quiz->warning_email_trigger_role) ? (int) $quiz->warning_email_trigger_role : 0;
-            $record->warning_email_trigger_role = $roleid > 0 ? $roleid : self::get_first_trigger_role_id();
-            $record->proctoringvideo_link = isset($quiz->proctoringvideo_link) ? $quiz->proctoringvideo_link : '';
-            return;
-        }
-        if ($existing) {
-            $record->warning_email_threshold = $existing->warning_email_threshold;
-            $record->warning_email_trigger_role = $existing->warning_email_trigger_role;
-            $record->proctoringvideo_link = $existing->proctoringvideo_link;
-            return;
-        }
-        $record->warning_email_threshold = 0;
-        $record->warning_email_trigger_role = self::get_first_trigger_role_id();
-        $record->proctoringvideo_link = '';
+    private static function apply_site_extra_settings($record) {
+        $emailthreshold = get_config('quizaccess_quizproctoring', 'warning_email_threshold');
+        $record->warning_email_threshold = ($emailthreshold === false) ? 0 : (int) $emailthreshold;
+        $roleid = (int) get_config('quizaccess_quizproctoring', 'warning_email_trigger_role');
+        $record->warning_email_trigger_role = $roleid > 0 ? $roleid : self::get_first_trigger_role_id();
+        $videolink = get_config('quizaccess_quizproctoring', 'proctoringvideo_link');
+        $record->proctoringvideo_link = ($videolink === false) ? '' : (string) $videolink;
     }
 
     /**
@@ -1026,8 +949,6 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
      */
     public static function save_settings($quiz) {
         global $DB;
-        $existing = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
-        $showquizextras = (int) get_config('quizaccess_quizproctoring', 'showquizextras') === 1;
         if (empty($quiz->enableproctoring)) {
             $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
             $record = new stdClass();
@@ -1050,7 +971,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->storeallimages = (int) get_config('quizaccess_quizproctoring', 'storeallimages');
             $record->time_interval = 0;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
-            self::apply_quiz_extra_settings($record, $quiz, $existing, $showquizextras);
+            self::apply_site_extra_settings($record);
             $DB->insert_record('quizaccess_quizproctoring', $record);
         } else {
             $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
@@ -1096,7 +1017,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             $record->storeallimages = (int) get_config('quizaccess_quizproctoring', 'storeallimages');
             $record->time_interval = $quiz->time_interval;
             $record->warning_threshold = isset($quiz->warning_threshold) ? $quiz->warning_threshold : 0;
-            self::apply_quiz_extra_settings($record, $quiz, $existing, $showquizextras);
+            self::apply_site_extra_settings($record);
             // The options hidden by screen sharing only are saved as the teacher
             // left them, not zeroed: turning it back off would otherwise lose
             // their choices silently. They are ignored while it is on, by

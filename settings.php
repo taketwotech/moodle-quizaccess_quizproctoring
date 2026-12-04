@@ -33,17 +33,6 @@ if ($hassiteconfig && !empty($USER->id)) {
         'moodle/site:config'
     );
 
-    $choices = [
-        'take2' => 'ProctorLink',
-    ];
-    $settings->add(new admin_setting_configselect(
-        'quizaccess_quizproctoring/serviceoption',
-        get_string('serviceoption', 'quizaccess_quizproctoring'),
-        get_string('serviceoption_desc', 'quizaccess_quizproctoring'),
-        'take2',
-        $choices
-    ));
-
     $settings->add(new admin_setting_configpasswordunmask(
         'quizaccess_quizproctoring/accesstoken',
         get_string('accesstoken', 'quizaccess_quizproctoring'),
@@ -114,20 +103,6 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
-    // Reporting page pagination (default records per page).
-    $settings->add(new admin_setting_configselect(
-        'quizaccess_quizproctoring/reporting_pagination',
-        get_string('reportingpagination', 'quizaccess_quizproctoring'),
-        get_string('reportingpagination_help', 'quizaccess_quizproctoring'),
-        10,
-        [
-            10 => '10',
-            25 => '25',
-            50 => '50',
-            100 => '100',
-        ]
-    ));
-
     // Site-wide behaviour that used to sit on each quiz. One choice for the
     // whole site; screen-sharing-only quizzes still turn these off at runtime.
     $settings->add(new admin_setting_configcheckbox(
@@ -148,7 +123,22 @@ if ($hassiteconfig && !empty($USER->id)) {
         'quizaccess_quizproctoring/storeallimages',
         get_string('storeallimages', 'quizaccess_quizproctoring'),
         get_string('storeallimages_help', 'quizaccess_quizproctoring'),
-        0
+        1
+    ));
+
+    // Email and demo video: site-wide only (not on each quiz).
+    $emailthresholds = [
+        0 => get_string('disabled', 'quizaccess_quizproctoring'),
+    ];
+    for ($i = 5; $i <= 30; $i += 5) {
+        $emailthresholds[$i] = $i;
+    }
+    $settings->add(new admin_setting_configselect(
+        'quizaccess_quizproctoring/warning_email_threshold',
+        get_string('warning_email_threshold', 'quizaccess_quizproctoring'),
+        get_string('warning_email_threshold_help', 'quizaccess_quizproctoring'),
+        0,
+        $emailthresholds
     ));
 
     global $DB;
@@ -166,18 +156,19 @@ if ($hassiteconfig && !empty($USER->id)) {
             $defaultroleid = $role->id;
         }
     }
-    $settings->add(new admin_setting_configcheckbox(
-        'quizaccess_quizproctoring/showquizextras',
-        get_string('showquizextras', 'quizaccess_quizproctoring'),
-        get_string('showquizextras_desc', 'quizaccess_quizproctoring'),
-        0
-    ));
-
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/warning_email_trigger_role',
         get_string('warning_email_trigger_role', 'quizaccess_quizproctoring'),
         get_string('warning_email_trigger_role_help', 'quizaccess_quizproctoring'),
         $defaultroleid,
         $rolechoices
+    ));
+
+    $settings->add(new admin_setting_configtext(
+        'quizaccess_quizproctoring/proctoringvideo_link',
+        get_string('proctoring_videolink', 'quizaccess_quizproctoring'),
+        get_string('proctoringlink_help', 'quizaccess_quizproctoring'),
+        '',
+        PARAM_URL
     ));
 }

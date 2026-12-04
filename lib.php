@@ -230,19 +230,17 @@ function quizaccess_quizproctoring_warning_image_sql(string $paramprefix = 'warn
 }
 
 /**
- * Get effective reporting pagination: user preference if set, otherwise global setting.
+ * Get effective reporting pagination: user preference if set, otherwise 10.
  *
  * @return int Records per page (10, 25, 50, or 100).
  */
 function quizaccess_quizproctoring_get_reporting_pagination() {
-    global $USER;
     $allowed = QUIZACCESS_QUIZPROCTORING_PAGINATION_OPTIONS;
     $userpref = get_user_preferences(QUIZACCESS_QUIZPROCTORING_PREF_REPORTING_PAGINATION, null);
     if ($userpref !== null && in_array((int) $userpref, $allowed, true)) {
         return (int) $userpref;
     }
-    $global = (int) get_config('quizaccess_quizproctoring', 'reporting_pagination');
-    return in_array($global, $allowed, true) ? $global : 10;
+    return 10;
 }
 
 /**
@@ -1604,8 +1602,9 @@ function quizaccess_quizproctoring_screenshare_only_enabled($quizid) {
 /**
  * Quiz proctoring settings as they apply while an attempt runs.
  *
- * Upload ID, student video preview and store-all-images are site settings, so
- * their values always come from plugin config rather than the quiz row.
+ * Upload ID, student video preview, store-all-images, email threshold, recipient
+ * role and demo video link are site settings, so their values always come from
+ * plugin config rather than the quiz row.
  *
  * Screen sharing only uses neither the webcam nor the microphone, so everything
  * that depends on them is off for as long as it is on. Applied when the settings
@@ -1626,14 +1625,20 @@ function quizaccess_quizproctoring_effective_settings($settings) {
 
     $settings = clone $settings;
 
-    // Site-wide: these three left the quiz form for plugin admin settings.
-    // Defaults match settings.php: upload ID and store-all-images No, student video Yes.
+    // Site-wide: these left the quiz form for plugin admin settings.
+    // Defaults match settings.php: upload ID No; store-all-images and student video Yes.
     $storeall = get_config('quizaccess_quizproctoring', 'storeallimages');
     $uploadid = get_config('quizaccess_quizproctoring', 'enableuploadidentity');
     $studentvideo = get_config('quizaccess_quizproctoring', 'enablestudentvideo');
-    $settings->storeallimages = ($storeall === false) ? 0 : (int) $storeall;
+    $emailthreshold = get_config('quizaccess_quizproctoring', 'warning_email_threshold');
+    $emailrole = get_config('quizaccess_quizproctoring', 'warning_email_trigger_role');
+    $videolink = get_config('quizaccess_quizproctoring', 'proctoringvideo_link');
+    $settings->storeallimages = ($storeall === false) ? 1 : (int) $storeall;
     $settings->enableuploadidentity = ($uploadid === false) ? 0 : (int) $uploadid;
     $settings->enablestudentvideo = ($studentvideo === false) ? 1 : (int) $studentvideo;
+    $settings->warning_email_threshold = ($emailthreshold === false) ? 0 : (int) $emailthreshold;
+    $settings->warning_email_trigger_role = ($emailrole === false) ? 0 : (int) $emailrole;
+    $settings->proctoringvideo_link = ($videolink === false) ? '' : (string) $videolink;
 
     $quizid = (int) ($settings->quizid ?? 0);
     if ($quizid && quizaccess_quizproctoring_quiz_requires_seb($quizid)
