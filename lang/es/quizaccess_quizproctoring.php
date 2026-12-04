@@ -24,10 +24,10 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['accesstoken'] = 'Token del servidor externo';
-$string['accesstoken_help'] = 'Token de acceso generado desde la integración del sistema del servidor externo';
-$string['accesstokensecret'] = 'Token secreto del servidor externo';
-$string['accesstokensecret_help'] = 'Token secreto generado desde la integración del sistema del servidor externo';
+$string['accesstoken'] = 'Token de ProctorLink';
+$string['accesstoken_help'] = 'Token de acceso proporcionado por ProctorLink para este sitio.';
+$string['accesstokensecret'] = 'Token secreto de ProctorLink';
+$string['accesstokensecret_help'] = 'Token secreto proporcionado por ProctorLink para este sitio.';
 $string['actionas'] = 'Eliminar audios';
 $string['actionas_help'] = 'Eliminar de forma permanente todos los audios asociados al intento de este usuario.';
 $string['actions'] = 'Eliminar imágenes';
@@ -391,10 +391,10 @@ $string['reviewattemptsu'] = 'Revisar las imágenes del intento de {$a}';
 $string['rightmovedetected'] = 'Mirando a la derecha durante más de 2 segundos. {$a}';
 $string['scoreattempts'] = 'Calcular las puntuaciones de supervisión de los intentos finalizados';
 $string['scoreband_notassessable'] = 'No evaluable';
-$string['scorebasis'] = 'Qué lee la puntuación de supervisión';
+$string['scorebasis'] = 'Datos usados para la puntuación de supervisión';
 $string['scorebasis_evidence'] = 'Solo evidencias';
 $string['scorebasis_evidenceandquiz'] = 'Evidencias y actividad del cuestionario';
-$string['scorebasis_help'] = 'Evidencias y actividad del cuestionario lee el motor de preguntas además de la cámara y la pantalla, de modo que una señal de supervisión y una respuesta que coinciden en menos de un minuto se convierten en un hallazgo más sólido. Solo evidencias puntúa lo capturado y nunca lee el cuestionario, para las instituciones cuyas normas mantienen los datos de evaluación fuera de la supervisión.';
+$string['scorebasis_help'] = 'Elija qué datos se usan para calcular la puntuación de supervisión. Evidencias y actividad del cuestionario usa la cámara, las capturas de pantalla y la actividad de respuestas. Solo evidencias usa la cámara y las capturas de pantalla y no accede a las respuestas del cuestionario.';
 $string['scorecorroborated'] = 'Una respuesta cambió en menos de un minuto';
 $string['scorecoverage'] = 'Se observó el {$a}% del intento';
 $string['scorefilter'] = 'Nivel de riesgo de supervisión';
@@ -463,6 +463,8 @@ $string['setupchecklight'] = 'Comprobación de iluminación';
 $string['setupchecklightbad'] = 'Muévase a un lugar más luminoso';
 $string['setupchecklightdetail'] = 'Comprobando la luz de la habitación';
 $string['setupchecklightok'] = 'Buena iluminación';
+$string['settingsheading_defaultquiz'] = 'Ajustes predeterminados del cuestionario';
+$string['settingsheading_general'] = 'General';
 $string['setupcheckmic'] = 'Acceso al micrófono';
 $string['setupcheckmicdetail'] = 'Esperando sonido';
 $string['setupcheckmicmissing'] = 'Permita el acceso al micrófono';

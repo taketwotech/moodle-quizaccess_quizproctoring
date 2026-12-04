@@ -26,12 +26,18 @@
 defined('MOODLE_INTERNAL') || die;
 
 if ($hassiteconfig && !empty($USER->id)) {
-    // Mangeto Mapping Settings.
     $settings = new admin_settingpage(
         'modsettingsquizcatproctoring',
         get_string('pluginname', 'quizaccess_quizproctoring'),
         'moodle/site:config'
     );
+
+    // Connection and site-wide infrastructure.
+    $settings->add(new admin_setting_heading(
+        'quizaccess_quizproctoring/heading_general',
+        get_string('settingsheading_general', 'quizaccess_quizproctoring'),
+        ''
+    ));
 
     $settings->add(new admin_setting_configpasswordunmask(
         'quizaccess_quizproctoring/accesstoken',
@@ -45,19 +51,6 @@ if ($hassiteconfig && !empty($USER->id)) {
         get_string('accesstokensecret', 'quizaccess_quizproctoring'),
         get_string('accesstokensecret_help', 'quizaccess_quizproctoring'),
         ''
-    ));
-
-    $settings->add(new admin_setting_configselect(
-        'quizaccess_quizproctoring/img_check_time',
-        get_string('proctoringtimeinterval', 'quizaccess_quizproctoring'),
-        get_string('help_timeinterval', 'quizaccess_quizproctoring'),
-        15,
-        [
-            15 => get_string('fiftenseconds', 'quizaccess_quizproctoring'),
-            30 => get_string('thirtyseconds', 'quizaccess_quizproctoring'),
-            60 => get_string('oneminute', 'quizaccess_quizproctoring'),
-            300 => get_string('fiveminutes', 'quizaccess_quizproctoring'),
-        ]
     ));
 
     // What the proctor score is allowed to read. Called a basis, never a mode:
@@ -103,8 +96,26 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
-    // Site-wide behaviour that used to sit on each quiz. One choice for the
-    // whole site; screen-sharing-only quizzes still turn these off at runtime.
+    // Defaults that apply to every proctored quiz (not editable per quiz).
+    $settings->add(new admin_setting_heading(
+        'quizaccess_quizproctoring/heading_defaultquiz',
+        get_string('settingsheading_defaultquiz', 'quizaccess_quizproctoring'),
+        ''
+    ));
+
+    $settings->add(new admin_setting_configselect(
+        'quizaccess_quizproctoring/img_check_time',
+        get_string('proctoringtimeinterval', 'quizaccess_quizproctoring'),
+        get_string('help_timeinterval', 'quizaccess_quizproctoring'),
+        15,
+        [
+            15 => get_string('fiftenseconds', 'quizaccess_quizproctoring'),
+            30 => get_string('thirtyseconds', 'quizaccess_quizproctoring'),
+            60 => get_string('oneminute', 'quizaccess_quizproctoring'),
+            300 => get_string('fiveminutes', 'quizaccess_quizproctoring'),
+        ]
+    ));
+
     $settings->add(new admin_setting_configcheckbox(
         'quizaccess_quizproctoring/enableuploadidentity',
         get_string('enableuploadidentity', 'quizaccess_quizproctoring'),
@@ -126,7 +137,6 @@ if ($hassiteconfig && !empty($USER->id)) {
         1
     ));
 
-    // Email and demo video: site-wide only (not on each quiz).
     $emailthresholds = [
         0 => get_string('disabled', 'quizaccess_quizproctoring'),
     ];

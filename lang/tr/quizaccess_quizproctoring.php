@@ -24,10 +24,10 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['accesstoken'] = 'Harici Sunucu Erişim Jetonu';
-$string['accesstoken_help'] = 'Harici Sunucu Sistem Entegrasyonundan oluşturulan erişim jetonu';
-$string['accesstokensecret'] = 'Harici Sunucu Gizli Jetonu';
-$string['accesstokensecret_help'] = 'Harici Sunucu Sistem Entegrasyonundan oluşturulan gizli erişim jetonu';
+$string['accesstoken'] = 'ProctorLink jetonu';
+$string['accesstoken_help'] = 'ProctorLink tarafından bu site için sağlanan erişim jetonu.';
+$string['accesstokensecret'] = 'ProctorLink gizli jetonu';
+$string['accesstokensecret_help'] = 'ProctorLink tarafından bu site için sağlanan gizli jeton.';
 $string['actionas'] = 'Sesleri Sil';
 $string['actionas_help'] = 'Bu kullanıcının denemesine ait tüm sesleri kalıcı olarak kaldırır.';
 $string['actions'] = 'Görselleri Sil';
@@ -391,10 +391,10 @@ $string['reviewattemptsu'] = '{$a} için deneme görsellerini incele';
 $string['rightmovedetected'] = '2 saniyeden uzun süre sağa bakılıyor. {$a}';
 $string['scoreattempts'] = 'Tamamlanan denemeler için gözetim puanlarını oluştur';
 $string['scoreband_notassessable'] = 'Değerlendirilemez';
-$string['scorebasis'] = 'Gözetim puanının okuduğu veriler';
+$string['scorebasis'] = 'Gözetim puanı için kullanılan veriler';
 $string['scorebasis_evidence'] = 'Yalnızca kanıt';
 $string['scorebasis_evidenceandquiz'] = 'Kanıt ve test etkinliği';
-$string['scorebasis_help'] = 'Kanıt ve test etkinliği, kamera ve ekranın yanında soru motorunu da okur; böylece bir dakika içinde örtüşen bir gözetim sinyali ve bir yanıt daha güçlü tek bir bulgu olur. Yalnızca kanıt, yakalananı puanlar ve testi hiç okumaz. Bu, değerlendirme verisini gözetimin dışında tutan kurumlar içindir.';
+$string['scorebasis_help'] = 'Gözetim puanının hangi verilerle hesaplanacağını seçin. Kanıt ve test etkinliği kamera, ekran görüntüleri ve yanıt etkinliğini kullanır. Yalnızca kanıt kamera ve ekran görüntülerini kullanır; test yanıtlarına erişmez.';
 $string['scorecorroborated'] = 'Bir yanıt bir dakika içinde değişti';
 $string['scorecoverage'] = 'Denemenin %{$a} kadarı gözlemlendi';
 $string['scorefilter'] = 'Gözetim risk düzeyi';
@@ -463,6 +463,8 @@ $string['setupchecklight'] = 'Aydınlatma kontrolü';
 $string['setupchecklightbad'] = 'Daha aydınlık bir yere geçin';
 $string['setupchecklightdetail'] = 'Oda ışığı kontrol ediliyor';
 $string['setupchecklightok'] = 'İyi aydınlatma';
+$string['settingsheading_defaultquiz'] = 'Varsayılan test ayarları';
+$string['settingsheading_general'] = 'Genel';
 $string['setupcheckmic'] = 'Mikrofon erişimi';
 $string['setupcheckmicdetail'] = 'Ses bekleniyor';
 $string['setupcheckmicmissing'] = 'Mikrofon erişimine izin verin';

@@ -24,10 +24,10 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['accesstoken'] = 'External Server Token';
-$string['accesstoken_help'] = 'Access token generated from External Server System Integration';
-$string['accesstokensecret'] = 'External Server Secret Token';
-$string['accesstokensecret_help'] = 'Access secret generated from External Server System Integration';
+$string['accesstoken'] = 'ProctorLink token';
+$string['accesstoken_help'] = 'Access token provided by ProctorLink for this site.';
+$string['accesstokensecret'] = 'ProctorLink secret token';
+$string['accesstokensecret_help'] = 'Secret token provided by ProctorLink for this site.';
 $string['actionas'] = 'Delete Audios';
 $string['actionas_help'] = 'Permanently remove all audios associated with this user\'s attempt.';
 $string['actions'] = 'Delete Images';
@@ -396,13 +396,10 @@ $string['reviewattemptsu'] = 'Review attempt images for {$a}';
 $string['rightmovedetected'] = 'Looking right for more than 2 seconds. {$a}';
 $string['scoreattempts'] = 'Build proctor scores for finished attempts';
 $string['scoreband_notassessable'] = 'Not assessable';
-$string['scorebasis'] = 'What the proctor score reads';
+$string['scorebasis'] = 'Data used for proctor score';
 $string['scorebasis_evidence'] = 'Evidence only';
 $string['scorebasis_evidenceandquiz'] = 'Evidence and quiz activity';
-$string['scorebasis_help'] = 'Evidence and quiz activity reads the question engine as well as the
- camera and screen, so a proctoring signal and an answer that line up within a minute become one
- stronger finding. Evidence only scores what was captured and never reads the quiz, for
- institutions whose rules keep assessment data out of proctoring.';
+$string['scorebasis_help'] = 'Choose which data is used to calculate the proctor score. Evidence and quiz activity uses camera, screen captures, and quiz answer activity. Evidence only uses camera and screen captures and does not access quiz answers.';
 $string['scorecorroborated'] = 'An answer changed within a minute';
 $string['scorecoverage'] = '{$a}% of the attempt observed';
 $string['scorefilter'] = 'Proctoring Risk Level';
@@ -473,6 +470,8 @@ $string['setupchecklight'] = 'Lighting Check';
 $string['setupchecklightbad'] = 'Move to a brighter spot';
 $string['setupchecklightdetail'] = 'Checking room light';
 $string['setupchecklightok'] = 'Good lighting';
+$string['settingsheading_defaultquiz'] = 'Default quiz settings';
+$string['settingsheading_general'] = 'General';
 $string['setupcheckmic'] = 'Microphone Access';
 $string['setupcheckmicdetail'] = 'Waiting for sound';
 $string['setupcheckmicmissing'] = 'Allow microphone access';

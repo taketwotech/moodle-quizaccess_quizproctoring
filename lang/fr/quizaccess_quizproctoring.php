@@ -24,10 +24,10 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$string['accesstoken'] = 'Jeton du serveur externe';
-$string['accesstoken_help'] = 'Jeton d\'accès généré à partir de l\'intégration du système du serveur externe';
-$string['accesstokensecret'] = 'Jeton secret du serveur externe';
-$string['accesstokensecret_help'] = 'Jeton secret généré à partir de l\'intégration du système du serveur externe';
+$string['accesstoken'] = 'Jeton ProctorLink';
+$string['accesstoken_help'] = 'Jeton d\'accès fourni par ProctorLink pour ce site.';
+$string['accesstokensecret'] = 'Jeton secret ProctorLink';
+$string['accesstokensecret_help'] = 'Jeton secret fourni par ProctorLink pour ce site.';
 $string['actionas'] = 'Supprimer les audios';
 $string['actionas_help'] = 'Supprimer définitivement tous les audios associés à la tentative de cet utilisateur.';
 $string['actions'] = 'Supprimer les images';
@@ -391,10 +391,10 @@ $string['reviewattemptsu'] = 'Revoir les images de la tentative pour {$a}';
 $string['rightmovedetected'] = 'Regard vers la droite pendant plus de 2 secondes. {$a}';
 $string['scoreattempts'] = 'Calculer les scores de surveillance des tentatives terminées';
 $string['scoreband_notassessable'] = 'Non évaluable';
-$string['scorebasis'] = 'Ce que lit le score de surveillance';
+$string['scorebasis'] = 'Données utilisées pour le score de surveillance';
 $string['scorebasis_evidence'] = 'Preuves seulement';
 $string['scorebasis_evidenceandquiz'] = 'Preuves et activité du quiz';
-$string['scorebasis_help'] = 'Preuves et activité du quiz lit le moteur de questions en plus de la caméra et de l\'écran, de sorte qu\'un signal de surveillance et une réponse qui se correspondent en moins d\'une minute deviennent une constatation plus solide. Preuves seulement note ce qui a été capturé et ne lit jamais le quiz, pour les établissements dont les règles tiennent les données d\'évaluation hors de la surveillance.';
+$string['scorebasis_help'] = 'Choisissez les données utilisées pour calculer le score de surveillance. Preuves et activité du quiz utilise la caméra, les captures d\'écran et l\'activité de réponse au quiz. Preuves seulement utilise la caméra et les captures d\'écran et n\'accède pas aux réponses du quiz.';
 $string['scorecorroborated'] = 'Une réponse a changé en moins d\'une minute';
 $string['scorecoverage'] = '{$a} % de la tentative observée';
 $string['scorefilter'] = 'Niveau de risque de surveillance';
@@ -463,6 +463,8 @@ $string['setupchecklight'] = 'Contrôle de l\'éclairage';
 $string['setupchecklightbad'] = 'Placez-vous dans un endroit plus lumineux';
 $string['setupchecklightdetail'] = 'Vérification de la lumière de la pièce';
 $string['setupchecklightok'] = 'Bon éclairage';
+$string['settingsheading_defaultquiz'] = 'Réglages par défaut du quiz';
+$string['settingsheading_general'] = 'Général';
 $string['setupcheckmic'] = 'Accès au microphone';
 $string['setupcheckmicdetail'] = 'En attente de son';
 $string['setupcheckmicmissing'] = 'Autorisez l\'accès au microphone';
