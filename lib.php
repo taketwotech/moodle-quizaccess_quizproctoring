@@ -533,14 +533,19 @@ function quizaccess_quizproctoring_s3_client() {
 /**
  * Object key for one stored proctoring file.
  *
+ * Layout groups every capture for an attempt under one quiz/attempt prefix:
+ * quizproctoring/{quizid}/{attemptid}/{filearea}/{itemid}_{filename}
+ *
  * @param string $filearea File area name
  * @param int $quizid Quiz id
+ * @param int $attemptid Attempt id (0 when not yet bound)
  * @param int $itemid Record id
  * @param string $filename Stored file name
  * @return string
  */
-function quizaccess_quizproctoring_s3_object_key($filearea, $quizid, $itemid, $filename) {
-    return 'quizproctoring/' . $filearea . '/' . (int) $quizid . '/' . (int) $itemid . '/' . $filename;
+function quizaccess_quizproctoring_s3_object_key($filearea, $quizid, $attemptid, $itemid, $filename) {
+    return 'quizproctoring/' . (int) $quizid . '/' . (int) $attemptid . '/' . $filearea . '/' .
+        (int) $itemid . '_' . $filename;
 }
 
 /**
@@ -557,6 +562,7 @@ function quizaccess_quizproctoring_s3_image_key($record, $tablename) {
     return quizaccess_quizproctoring_s3_object_key(
         quizaccess_quizproctoring_image_filearea($tablename),
         (int) ($record->quizid ?? 0),
+        (int) ($record->attemptid ?? 0),
         (int) $record->id,
         $record->userimg
     );
@@ -575,6 +581,7 @@ function quizaccess_quizproctoring_s3_audio_key($record) {
     return quizaccess_quizproctoring_s3_object_key(
         QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
         (int) ($record->quizid ?? 0),
+        (int) ($record->attemptid ?? 0),
         (int) $record->id,
         $record->audioname
     );

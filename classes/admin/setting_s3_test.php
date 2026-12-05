@@ -98,7 +98,15 @@ class setting_s3_test extends \admin_setting {
             ],
         ]]);
 
-        $element = \html_writer::start_div('quizaccess-quizproctoring-s3-test');
+        // Moodle hide_if() finds rows by [name="s_plugin_setting"]. Without a
+        // named field the Test S3 upload row stayed visible for other storage modes.
+        $element = \html_writer::empty_tag('input', [
+            'type' => 'hidden',
+            'id' => $testid,
+            'name' => $this->get_full_name(),
+            'value' => '1',
+        ]);
+        $element .= \html_writer::start_div('quizaccess-quizproctoring-s3-test');
         $element .= \html_writer::empty_tag('input', [
             'type' => 'file',
             'id' => $fileid,
