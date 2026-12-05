@@ -1319,5 +1319,31 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120402, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026120403) {
+        // S3 storage uses plugin credentials; seed from environment when unset.
+        $s3defaults = [
+            's3_bucket' => 'PROCTORLINK_S3_BUCKET',
+            's3_region' => 'AWS_REGION',
+            's3_access_key' => 'AWS_ACCESS_KEY_ID',
+            's3_secret_key' => 'AWS_SECRET_ACCESS_KEY',
+        ];
+        foreach ($s3defaults as $name => $envname) {
+            $current = get_config('quizaccess_quizproctoring', $name);
+            if ($current === false || $current === null || $current === '') {
+                $env = getenv($envname);
+                if ($env !== false && $env !== '') {
+                    set_config($name, (string) $env, 'quizaccess_quizproctoring');
+                }
+            }
+        }
+
+        upgrade_plugin_savepoint(true, 2026120403, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026120404) {
+        // Admin S3 test upload control; no config migration required.
+        upgrade_plugin_savepoint(true, 2026120404, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

@@ -384,12 +384,9 @@ class provider implements
             if ($storedfile) {
                 $exportwriter->export_file($path, $storedfile);
             } else {
-                $audiopath = quizaccess_quizproctoring_audio_path($record);
-                if ($audiopath) {
-                    $bytes = file_get_contents($audiopath);
-                    if ($bytes !== false && $bytes !== '') {
-                        $exportwriter->export_custom_file($path, $record->audioname, $bytes);
-                    }
+                $bytes = quizaccess_quizproctoring_get_audio_content($record);
+                if ($bytes !== null && $bytes !== '') {
+                    $exportwriter->export_custom_file($path, $record->audioname, $bytes);
                 }
             }
         }

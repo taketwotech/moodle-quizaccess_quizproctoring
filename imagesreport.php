@@ -95,77 +95,30 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/images_report_table', 'i
     'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
 ]]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
-$mainrecords = [];
-if ($deletequizid || $delcourse) {
+if (($deletequizid || $delcourse) && $all) {
     if ($deletequizid) {
-        $sql = "SELECT * FROM {quizaccess_quizproctoring_ma} WHERE quizid = :quizid AND deleted = 0";
-        $params = ['quizid' => $deletequizid];
-        $usersrecords = $DB->get_records_sql($sql, $params);
-        $deletequiz = $deletequizid;
+        quizaccess_quizproctoring_delete_media(['quizid' => (int) $deletequizid]);
     } else if ($delcourse) {
-        $sql = "SELECT q.id AS quizid
-            FROM {quiz} q
-            JOIN {course_modules} cm ON cm.instance = q.id
-            WHERE cm.course = :courseid
-            AND cm.module = (
-                SELECT id FROM {modules} WHERE name = 'quiz'
-            )";
-        $params = ['courseid' => $delcourse];
-        $quizrecords = $DB->get_records_sql($sql, $params);
-        $quizids = array_map(function ($record) {
-            return $record->quizid;
-        }, $quizrecords);
-        if (!empty($quizids)) {
-            [$insql, $inparams] = $DB->get_in_or_equal($quizids, SQL_PARAMS_NAMED);
-            $sql = "SELECT * FROM {quizaccess_quizproctoring_da} WHERE quizid $insql AND deleted = 0";
-            $usersrecords = $DB->get_records_sql($sql, $inparams);
-
-            $sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma} WHERE quizid $insql AND deleted = 0";
-            $mainrecords = $DB->get_records_sql($sqlm, $inparams);
-
-            $deletequiz = $quizids;
-        } else {
-            $usersrecords = [];
-            $mainrecords = [];
-            $deletequiz = [];
-        }
-    }
-    if ($all) {
-        foreach ($usersrecords as $usersrecord) {
-            quizaccess_quizproctoring_delete_camera_image($usersrecord, 'quizaccess_quizproctoring_da');
-        }
-        foreach ($mainrecords as $mainrecord) {
-            quizaccess_quizproctoring_delete_image_file($mainrecord, 'quizaccess_quizproctoring_ma');
-        }
-        if (!empty($deletequiz)) {
-            if (is_array($deletequiz)) {
-                [$insql, $inparams] = $DB->get_in_or_equal($deletequiz, SQL_PARAMS_NAMED);
-                $sql = "UPDATE {quizaccess_quizproctoring_da}
-                        SET deleted = 1 WHERE quizid $insql";
-                $DB->execute($sql, $inparams);
-                $sql = "UPDATE {quizaccess_quizproctoring_ma}
-                        SET deleted = 1 WHERE quizid $insql";
-                $DB->execute($sql, $inparams);
-            } else {
-                $sql = "UPDATE {quizaccess_quizproctoring_da}
-                        SET deleted = 1 WHERE quizid = :quizid";
-                $DB->execute($sql, ['quizid' => $deletequiz]);
-                $sql = "UPDATE {quizaccess_quizproctoring_ma}
-                        SET deleted = 1 WHERE quizid = :quizid";
-                $DB->execute($sql, ['quizid' => $deletequiz]);
-            }
-        }
-        $notification = new \core\output\notification(
-            get_string('imagesdeleted', 'quizaccess_quizproctoring'),
-            \core\output\notification::NOTIFY_SUCCESS
+        $quizids = $DB->get_fieldset_sql(
+            "SELECT q.id
+               FROM {quiz} q
+               JOIN {course_modules} cm ON cm.instance = q.id
+               JOIN {modules} m ON m.id = cm.module AND m.name = :modname
+              WHERE cm.course = :courseid",
+            ['modname' => 'quiz', 'courseid' => (int) $delcourse]
         );
-        echo $OUTPUT->render($notification);
-        $redirecturl = new moodle_url(
-            '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
-            ['cmid' => $cmid]
-        );
-        redirect($redirecturl, get_string('imagesdeleted', 'quizaccess_quizproctoring'), 3);
+        quizaccess_quizproctoring_delete_media(['quizids' => $quizids]);
     }
+    $notification = new \core\output\notification(
+        get_string('imagesdeleted', 'quizaccess_quizproctoring'),
+        \core\output\notification::NOTIFY_SUCCESS
+    );
+    echo $OUTPUT->render($notification);
+    $redirecturl = new moodle_url(
+        '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
+        ['cmid' => $cmid]
+    );
+    redirect($redirecturl, get_string('imagesdeleted', 'quizaccess_quizproctoring'), 3);
 }
 
 if ($deleteaudioquiz || $deleteaudiocourse) {

@@ -179,7 +179,7 @@ foreach ($records as $record) {
             <i class="icon fa fa-trash"></i></a>';
     }
     $quizcm = get_coursemodule_from_instance('quiz', $record->quizid, $course->id);
-    $backurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport.php', [
+    $backurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/attemptreport.php', [
         'cmid' => $quizcm->id,
         'quizid' => $record->quizid,
     ]);

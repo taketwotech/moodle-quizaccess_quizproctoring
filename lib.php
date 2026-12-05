@@ -442,20 +442,322 @@ function quizaccess_quizproctoring_get_user_profile_image_content($userid = null
 }
 
 /**
- * Where new proctoring images are written.
+ * Where new proctoring images (and audio) are written.
  *
  * Images go through Moodle's File API by default, so a site whose Moodle is
  * configured for S3, Azure or any other alternative file system keeps its
  * proctoring images there too, with no configuration from us. The legacy value
- * writes to $CFG->dataroot/proctorlink/ as every build before v5.5 did, and
- * exists so a site that hits trouble at volume can be put back without a
- * downgrade. Reading never depends on this setting: both locations are always
- * searched.
+ * writes to $CFG->dataroot/proctorlink/ as every build before v5.5 did.
+ * Choosing S3 writes to the bucket configured under this plugin (bucket,
+ * region, access key, secret). Reading searches File API, S3 (when credentials
+ * are available) and the legacy directory so a mid-migration site keeps every
+ * capture readable.
  *
- * @return string Either 'files' or 'dataroot' ('s3' uses Moodle file storage)
+ * @return string 'files', 'dataroot' or 's3'
  */
 function quizaccess_quizproctoring_image_storage() {
-    return get_config('quizaccess_quizproctoring', 'image_storage') === 'dataroot' ? 'dataroot' : 'files';
+    $storage = (string) get_config('quizaccess_quizproctoring', 'image_storage');
+    if ($storage === 'dataroot' || $storage === 's3') {
+        return $storage;
+    }
+    return 'files';
+}
+
+/**
+ * S3 credentials from plugin settings, falling back to environment variables.
+ *
+ * @return array{bucket:string,region:string,key:string,secret:string}|null
+ */
+function quizaccess_quizproctoring_s3_config() {
+    $bucket = trim((string) (
+        get_config('quizaccess_quizproctoring', 's3_bucket') ?:
+        (getenv('PROCTORLINK_S3_BUCKET') !== false ? getenv('PROCTORLINK_S3_BUCKET') : '')
+    ));
+    $region = trim((string) (
+        get_config('quizaccess_quizproctoring', 's3_region') ?:
+        (getenv('AWS_REGION') !== false ? getenv('AWS_REGION') : '')
+    ));
+    $key = trim((string) (
+        get_config('quizaccess_quizproctoring', 's3_access_key') ?:
+        (getenv('AWS_ACCESS_KEY_ID') !== false ? getenv('AWS_ACCESS_KEY_ID') : '')
+    ));
+    $secret = trim((string) (
+        get_config('quizaccess_quizproctoring', 's3_secret_key') ?:
+        (getenv('AWS_SECRET_ACCESS_KEY') !== false ? getenv('AWS_SECRET_ACCESS_KEY') : '')
+    ));
+    if ($bucket === '' || $region === '' || $key === '' || $secret === '') {
+        return null;
+    }
+    return [
+        'bucket' => $bucket,
+        'region' => $region,
+        'key' => $key,
+        'secret' => $secret,
+    ];
+}
+
+/**
+ * Shared S3 client for proctoring media, or null when credentials are incomplete.
+ *
+ * @return \Aws\S3\S3Client|null
+ */
+function quizaccess_quizproctoring_s3_client() {
+    static $client = false;
+    if ($client !== false) {
+        return $client;
+    }
+    $config = quizaccess_quizproctoring_s3_config();
+    if (!$config) {
+        $client = null;
+        return null;
+    }
+    try {
+        $client = new \Aws\S3\S3Client([
+            'version' => 'latest',
+            'region' => $config['region'],
+            'credentials' => [
+                'key' => $config['key'],
+                'secret' => $config['secret'],
+            ],
+        ]);
+    } catch (Throwable $e) {
+        debugging(
+            'quizproctoring: could not create S3 client (' . $e->getMessage() . ')',
+            DEBUG_DEVELOPER
+        );
+        $client = null;
+    }
+    return $client;
+}
+
+/**
+ * Object key for one stored proctoring file.
+ *
+ * @param string $filearea File area name
+ * @param int $quizid Quiz id
+ * @param int $itemid Record id
+ * @param string $filename Stored file name
+ * @return string
+ */
+function quizaccess_quizproctoring_s3_object_key($filearea, $quizid, $itemid, $filename) {
+    return 'quizproctoring/' . $filearea . '/' . (int) $quizid . '/' . (int) $itemid . '/' . $filename;
+}
+
+/**
+ * S3 object key for an image row.
+ *
+ * @param stdClass $record Image record
+ * @param string $tablename Image table
+ * @return string|null
+ */
+function quizaccess_quizproctoring_s3_image_key($record, $tablename) {
+    if (!quizaccess_quizproctoring_image_is_stored($record) || empty($record->id)) {
+        return null;
+    }
+    return quizaccess_quizproctoring_s3_object_key(
+        quizaccess_quizproctoring_image_filearea($tablename),
+        (int) ($record->quizid ?? 0),
+        (int) $record->id,
+        $record->userimg
+    );
+}
+
+/**
+ * S3 object key for an audio row.
+ *
+ * @param stdClass $record Audio record
+ * @return string|null
+ */
+function quizaccess_quizproctoring_s3_audio_key($record) {
+    if (!quizaccess_quizproctoring_audio_is_stored($record) || empty($record->id)) {
+        return null;
+    }
+    return quizaccess_quizproctoring_s3_object_key(
+        QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
+        (int) ($record->quizid ?? 0),
+        (int) $record->id,
+        $record->audioname
+    );
+}
+
+/**
+ * Upload bytes to the configured S3 bucket.
+ *
+ * @param string $key Object key
+ * @param string $content File bytes
+ * @param string $mimetype Content type
+ * @return bool
+ */
+function quizaccess_quizproctoring_s3_put($key, $content, $mimetype) {
+    $client = quizaccess_quizproctoring_s3_client();
+    $config = quizaccess_quizproctoring_s3_config();
+    if (!$client || !$config || $key === '' || $content === '' || $content === false || $content === null) {
+        return false;
+    }
+    try {
+        $client->putObject([
+            'Bucket' => $config['bucket'],
+            'Key' => $key,
+            'Body' => $content,
+            'ContentType' => $mimetype,
+        ]);
+        return true;
+    } catch (Throwable $e) {
+        debugging(
+            'quizproctoring: S3 put failed for ' . $key . ' (' . $e->getMessage() . ')',
+            DEBUG_DEVELOPER
+        );
+        return false;
+    }
+}
+
+/**
+ * Download object bytes from the configured S3 bucket.
+ *
+ * @param string $key Object key
+ * @return string|null
+ */
+function quizaccess_quizproctoring_s3_get($key) {
+    $client = quizaccess_quizproctoring_s3_client();
+    $config = quizaccess_quizproctoring_s3_config();
+    if (!$client || !$config || $key === '') {
+        return null;
+    }
+    try {
+        $result = $client->getObject([
+            'Bucket' => $config['bucket'],
+            'Key' => $key,
+        ]);
+        $body = $result['Body'] ?? null;
+        if ($body === null) {
+            return null;
+        }
+        $content = method_exists($body, 'getContents') ? $body->getContents() : (string) $body;
+        return $content !== '' ? $content : null;
+    } catch (Throwable $e) {
+        // Missing keys are normal when older rows live in File API / dataroot.
+        return null;
+    }
+}
+
+/**
+ * Delete one object from the configured S3 bucket.
+ *
+ * @param string $key Object key
+ * @return void
+ */
+function quizaccess_quizproctoring_s3_delete($key) {
+    $client = quizaccess_quizproctoring_s3_client();
+    $config = quizaccess_quizproctoring_s3_config();
+    if (!$client || !$config || $key === '') {
+        return;
+    }
+    try {
+        $client->deleteObject([
+            'Bucket' => $config['bucket'],
+            'Key' => $key,
+        ]);
+    } catch (Throwable $e) {
+        debugging(
+            'quizproctoring: S3 delete failed for ' . $key . ' (' . $e->getMessage() . ')',
+            DEBUG_DEVELOPER
+        );
+    }
+}
+
+/**
+ * Remove every proctoring object under the quizproctoring/ prefix.
+ *
+ * @return void
+ */
+function quizaccess_quizproctoring_s3_purge() {
+    $client = quizaccess_quizproctoring_s3_client();
+    $config = quizaccess_quizproctoring_s3_config();
+    if (!$client || !$config) {
+        return;
+    }
+    try {
+        $client->deleteMatchingObjects($config['bucket'], 'quizproctoring/');
+    } catch (Throwable $e) {
+        debugging(
+            'quizproctoring: S3 purge failed (' . $e->getMessage() . ')',
+            DEBUG_DEVELOPER
+        );
+    }
+}
+
+/**
+ * Put, get and delete a test image using the given S3 credentials.
+ *
+ * Used by the admin settings "Upload picture" control so site admins can
+ * verify the bucket without waiting for a live exam capture.
+ *
+ * @param array{bucket:string,region:string,key:string,secret:string} $config Credentials
+ * @param string $content Image bytes
+ * @param string $filename Original file name
+ * @param string $mimetype Image mime type
+ * @return array{success:bool,message:string,preview?:string}
+ */
+function quizaccess_quizproctoring_s3_test_upload(array $config, $content, $filename, $mimetype) {
+    $bucket = trim((string) ($config['bucket'] ?? ''));
+    $region = trim((string) ($config['region'] ?? ''));
+    $key = trim((string) ($config['key'] ?? ''));
+    $secret = trim((string) ($config['secret'] ?? ''));
+    if ($bucket === '' || $region === '' || $key === '' || $secret === '') {
+        return [
+            'success' => false,
+            'message' => get_string('s3_test_missingfields', 'quizaccess_quizproctoring'),
+        ];
+    }
+
+    $objectkey = 'quizproctoring/s3test/' . time() . '_' . clean_param($filename, PARAM_FILE);
+    try {
+        $client = new \Aws\S3\S3Client([
+            'version' => 'latest',
+            'region' => $region,
+            'credentials' => [
+                'key' => $key,
+                'secret' => $secret,
+            ],
+        ]);
+        $client->putObject([
+            'Bucket' => $bucket,
+            'Key' => $objectkey,
+            'Body' => $content,
+            'ContentType' => $mimetype,
+        ]);
+        $fetched = $client->getObject([
+            'Bucket' => $bucket,
+            'Key' => $objectkey,
+        ]);
+        $body = $fetched['Body'] ?? null;
+        $readback = '';
+        if ($body !== null) {
+            $readback = method_exists($body, 'getContents') ? $body->getContents() : (string) $body;
+        }
+        $client->deleteObject([
+            'Bucket' => $bucket,
+            'Key' => $objectkey,
+        ]);
+    } catch (Throwable $e) {
+        return [
+            'success' => false,
+            'message' => get_string('s3_test_error', 'quizaccess_quizproctoring', $e->getMessage()),
+        ];
+    }
+
+    if ($readback === '' || strlen($readback) !== strlen($content)) {
+        return [
+            'success' => false,
+            'message' => get_string('s3_test_mismatch', 'quizaccess_quizproctoring'),
+        ];
+    }
+
+    return [
+        'success' => true,
+        'message' => get_string('s3_test_success', 'quizaccess_quizproctoring', $bucket),
+        'preview' => 'data:' . $mimetype . ';base64,' . base64_encode($readback),
+    ];
 }
 
 /**
@@ -551,7 +853,22 @@ function quizaccess_quizproctoring_store_image_file($record, $tablename, $conten
         return false;
     }
 
-    if (quizaccess_quizproctoring_image_storage() === 'files') {
+    $storage = quizaccess_quizproctoring_image_storage();
+
+    if ($storage === 's3') {
+        $key = quizaccess_quizproctoring_s3_image_key($record, $tablename);
+        if ($key && quizaccess_quizproctoring_s3_put(
+            $key,
+            $content,
+            quizaccess_quizproctoring_image_mimetype($record->userimg, $content)
+        )) {
+            return true;
+        }
+        debugging(
+            'quizproctoring: storing image ' . $record->userimg . ' to S3 failed, falling back to dataroot',
+            DEBUG_DEVELOPER
+        );
+    } else if ($storage === 'files') {
         $context = quizaccess_quizproctoring_image_context($record);
         if ($context) {
             $filearea = quizaccess_quizproctoring_image_filearea($tablename);
@@ -649,18 +966,37 @@ function quizaccess_quizproctoring_get_image_content($record, $tablename = 'quiz
     if (!quizaccess_quizproctoring_image_is_stored($record)) {
         return null;
     }
-    $file = quizaccess_quizproctoring_get_image_file($record, $tablename);
-    if ($file) {
-        $content = $file->get_content();
-        if ($content !== false && $content !== '') {
-            return $content;
+
+    // When S3 is selected, reports and other readers hit the bucket first.
+    $prefers3 = quizaccess_quizproctoring_image_storage() === 's3';
+    $sources = $prefers3 ? ['s3', 'files', 'dataroot'] : ['files', 's3', 'dataroot'];
+    foreach ($sources as $source) {
+        if ($source === 'files') {
+            $file = quizaccess_quizproctoring_get_image_file($record, $tablename);
+            if ($file) {
+                $content = $file->get_content();
+                if ($content !== false && $content !== '') {
+                    return $content;
+                }
+            }
+            continue;
         }
-    }
-    $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
-    if (file_exists($path) && is_file($path)) {
-        $content = file_get_contents($path);
-        if ($content !== false && $content !== '') {
-            return $content;
+        if ($source === 's3') {
+            $s3key = quizaccess_quizproctoring_s3_image_key($record, $tablename);
+            if ($s3key) {
+                $content = quizaccess_quizproctoring_s3_get($s3key);
+                if ($content !== null && $content !== '') {
+                    return $content;
+                }
+            }
+            continue;
+        }
+        $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
+        if (file_exists($path) && is_file($path)) {
+            $content = file_get_contents($path);
+            if ($content !== false && $content !== '') {
+                return $content;
+            }
         }
     }
     return null;
@@ -725,28 +1061,48 @@ function quizaccess_quizproctoring_get_image_temp_path($record, $tablename = 'qu
     if (!quizaccess_quizproctoring_image_is_stored($record)) {
         return null;
     }
-    $file = quizaccess_quizproctoring_get_image_file($record, $tablename);
-    if ($file) {
-        $dir = make_temp_directory('quizaccess_quizproctoring/render');
-        $path = $dir . '/' . (int) $record->id . '_' . clean_param($record->userimg, PARAM_FILE);
-        if (file_exists($path) && filesize($path) > 0) {
+    $dir = make_temp_directory('quizaccess_quizproctoring/render');
+    $temppath = $dir . '/' . (int) $record->id . '_' . clean_param($record->userimg, PARAM_FILE);
+    if (file_exists($temppath) && filesize($temppath) > 0) {
+        return $temppath;
+    }
+
+    $prefers3 = quizaccess_quizproctoring_image_storage() === 's3';
+    $sources = $prefers3 ? ['s3', 'files', 'dataroot'] : ['files', 's3', 'dataroot'];
+    foreach ($sources as $source) {
+        if ($source === 'files') {
+            $file = quizaccess_quizproctoring_get_image_file($record, $tablename);
+            if ($file) {
+                try {
+                    if ($file->copy_content_to($temppath)) {
+                        return $temppath;
+                    }
+                } catch (Throwable $e) {
+                    debugging(
+                        'quizproctoring: could not copy image ' . $record->userimg . ' out of the file API (' .
+                            $e->getMessage() . ')',
+                        DEBUG_DEVELOPER
+                    );
+                }
+            }
+            continue;
+        }
+        if ($source === 's3') {
+            $s3key = quizaccess_quizproctoring_s3_image_key($record, $tablename);
+            if ($s3key) {
+                $content = quizaccess_quizproctoring_s3_get($s3key);
+                if ($content !== null && $content !== '' && file_put_contents($temppath, $content) !== false) {
+                    return $temppath;
+                }
+            }
+            continue;
+        }
+        $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
+        if (file_exists($path) && is_file($path)) {
             return $path;
         }
-        try {
-            if ($file->copy_content_to($path)) {
-                return $path;
-            }
-        } catch (Throwable $e) {
-            debugging(
-                'quizproctoring: could not copy image ' . $record->userimg . ' out of the file API (' .
-                    $e->getMessage() . ')',
-                DEBUG_DEVELOPER
-            );
-        }
-        return null;
     }
-    $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
-    return (file_exists($path) && is_file($path)) ? $path : null;
+    return null;
 }
 
 /**
@@ -770,6 +1126,10 @@ function quizaccess_quizproctoring_delete_image_file($record, $tablename = 'quiz
                 DEBUG_DEVELOPER
             );
         }
+    }
+    $s3key = quizaccess_quizproctoring_s3_image_key($record, $tablename);
+    if ($s3key) {
+        quizaccess_quizproctoring_s3_delete($s3key);
     }
     $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
     if (file_exists($path) && is_file($path)) {
@@ -895,6 +1255,63 @@ function quizaccess_quizproctoring_delete_camera_image($record, $tablename = 'qu
 }
 
 /**
+ * Soft-delete webcam images, screen captures and audio for a report scope.
+ *
+ * Screen captures live in the same frame table as webcam stills, so deleting
+ * that table clears both. Audio is always removed with images so a "delete
+ * images" action on a user, quiz, course or attempt does not leave recordings.
+ *
+ * @param array $filters Keys: quizid (int), quizids (int[]), userid (int), attemptid (int).
+ *                       At least quizid or quizids is required.
+ * @return void
+ */
+function quizaccess_quizproctoring_delete_media(array $filters) {
+    global $DB;
+
+    $params = [];
+    $where = ['deleted = 0'];
+
+    if (!empty($filters['attemptid'])) {
+        $where[] = 'attemptid = :attemptid';
+        $params['attemptid'] = (int) $filters['attemptid'];
+    }
+    if (!empty($filters['userid'])) {
+        $where[] = 'userid = :userid';
+        $params['userid'] = (int) $filters['userid'];
+    }
+    if (!empty($filters['quizid'])) {
+        $where[] = 'quizid = :quizid';
+        $params['quizid'] = (int) $filters['quizid'];
+    } else if (!empty($filters['quizids']) && is_array($filters['quizids'])) {
+        $quizids = array_values(array_filter(array_map('intval', $filters['quizids'])));
+        if (!$quizids) {
+            return;
+        }
+        [$insql, $inparams] = $DB->get_in_or_equal($quizids, SQL_PARAMS_NAMED, 'qid');
+        $where[] = "quizid $insql";
+        $params += $inparams;
+    } else {
+        return;
+    }
+
+    $wheresql = implode(' AND ', $where);
+
+    foreach (['quizaccess_quizproctoring_ma', 'quizaccess_quizproctoring_da'] as $table) {
+        $records = $DB->get_records_select($table, $wheresql, $params);
+        foreach ($records as $record) {
+            quizaccess_quizproctoring_delete_record_files($record, $table);
+        }
+        $DB->set_field_select($table, 'deleted', 1, $wheresql, $params);
+    }
+
+    $audiorecords = $DB->get_records_select('quizaccess_quizproctoring_au', $wheresql, $params);
+    foreach ($audiorecords as $audiorecord) {
+        quizaccess_quizproctoring_delete_audio_file($audiorecord);
+    }
+    $DB->set_field_select('quizaccess_quizproctoring_au', 'deleted', 1, $wheresql, $params);
+}
+
+/**
  * Delete every file held for one image row.
  *
  * The named image is removed from the File API and from the legacy directory.
@@ -983,40 +1400,61 @@ function quizaccess_quizproctoring_store_audio_file($record, $pathname) {
         return false;
     }
 
-    $context = quizaccess_quizproctoring_image_context($record);
-    if ($context) {
-        try {
-            $fs = get_file_storage();
-            $existing = $fs->get_file(
-                $context->id,
-                'quizaccess_quizproctoring',
-                QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
-                (int) $record->id,
-                '/',
-                $record->audioname
-            );
-            if ($existing) {
-                $existing->delete();
+    $storage = quizaccess_quizproctoring_image_storage();
+
+    if ($storage === 's3') {
+        $content = file_get_contents($pathname);
+        $key = quizaccess_quizproctoring_s3_audio_key($record);
+        if ($content !== false && $key && quizaccess_quizproctoring_s3_put(
+            $key,
+            $content,
+            quizaccess_quizproctoring_audio_mimetype($record->audioname)
+        )) {
+            if (is_uploaded_file($pathname)) {
+                @unlink($pathname);
             }
-            $fs->create_file_from_pathname([
-                'contextid' => $context->id,
-                'component' => 'quizaccess_quizproctoring',
-                'filearea' => QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
-                'itemid' => (int) $record->id,
-                'filepath' => '/',
-                'filename' => $record->audioname,
-                'mimetype' => quizaccess_quizproctoring_audio_mimetype($record->audioname),
-                'userid' => (int) ($record->userid ?? 0),
-                'timecreated' => (int) ($record->timecreated ?? time()),
-                'timemodified' => time(),
-            ], $pathname);
             return true;
-        } catch (Throwable $e) {
-            debugging(
-                'quizproctoring: storing audio ' . $record->audioname . ' through the file API failed (' .
-                    $e->getMessage() . '), falling back to dataroot',
-                DEBUG_DEVELOPER
-            );
+        }
+        debugging(
+            'quizproctoring: storing audio ' . $record->audioname . ' to S3 failed, falling back to dataroot',
+            DEBUG_DEVELOPER
+        );
+    } else {
+        $context = quizaccess_quizproctoring_image_context($record);
+        if ($context) {
+            try {
+                $fs = get_file_storage();
+                $existing = $fs->get_file(
+                    $context->id,
+                    'quizaccess_quizproctoring',
+                    QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
+                    (int) $record->id,
+                    '/',
+                    $record->audioname
+                );
+                if ($existing) {
+                    $existing->delete();
+                }
+                $fs->create_file_from_pathname([
+                    'contextid' => $context->id,
+                    'component' => 'quizaccess_quizproctoring',
+                    'filearea' => QUIZACCESS_QUIZPROCTORING_FILEAREA_AUDIO,
+                    'itemid' => (int) $record->id,
+                    'filepath' => '/',
+                    'filename' => $record->audioname,
+                    'mimetype' => quizaccess_quizproctoring_audio_mimetype($record->audioname),
+                    'userid' => (int) ($record->userid ?? 0),
+                    'timecreated' => (int) ($record->timecreated ?? time()),
+                    'timemodified' => time(),
+                ], $pathname);
+                return true;
+            } catch (Throwable $e) {
+                debugging(
+                    'quizproctoring: storing audio ' . $record->audioname . ' through the file API failed (' .
+                        $e->getMessage() . '), falling back to dataroot',
+                    DEBUG_DEVELOPER
+                );
+            }
         }
     }
 
@@ -1084,7 +1522,52 @@ function quizaccess_quizproctoring_audio_path($record) {
 }
 
 /**
- * Delete one recording from the File API and from the legacy directory.
+ * Audio bytes for a record, from wherever they are.
+ *
+ * @param stdClass $record Audio record
+ * @return string|null
+ */
+function quizaccess_quizproctoring_get_audio_content($record) {
+    if (!quizaccess_quizproctoring_audio_is_stored($record)) {
+        return null;
+    }
+
+    $prefers3 = quizaccess_quizproctoring_image_storage() === 's3';
+    $sources = $prefers3 ? ['s3', 'files', 'dataroot'] : ['files', 's3', 'dataroot'];
+    foreach ($sources as $source) {
+        if ($source === 'files') {
+            $file = quizaccess_quizproctoring_get_audio_file($record);
+            if ($file) {
+                $content = $file->get_content();
+                if ($content !== false && $content !== '') {
+                    return $content;
+                }
+            }
+            continue;
+        }
+        if ($source === 's3') {
+            $s3key = quizaccess_quizproctoring_s3_audio_key($record);
+            if ($s3key) {
+                $content = quizaccess_quizproctoring_s3_get($s3key);
+                if ($content !== null && $content !== '') {
+                    return $content;
+                }
+            }
+            continue;
+        }
+        $path = quizaccess_quizproctoring_audio_path($record);
+        if ($path) {
+            $content = file_get_contents($path);
+            if ($content !== false && $content !== '') {
+                return $content;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Delete one recording from the File API, S3 and the legacy directory.
  *
  * @param stdClass $record Audio record with audioname
  * @return void
@@ -1112,6 +1595,10 @@ function quizaccess_quizproctoring_delete_audio_file($record) {
             );
         }
     }
+    $s3key = quizaccess_quizproctoring_s3_audio_key($record);
+    if ($s3key) {
+        quizaccess_quizproctoring_s3_delete($s3key);
+    }
     $path = quizaccess_quizproctoring_audio_path($record);
     if ($path) {
         @unlink($path);
@@ -1128,6 +1615,7 @@ function quizaccess_quizproctoring_delete_audio_file($record) {
 function quizaccess_quizproctoring_purge_stored_files() {
     global $CFG;
     get_file_storage()->delete_component_files('quizaccess_quizproctoring');
+    quizaccess_quizproctoring_s3_purge();
     $dirs = [
         $CFG->dataroot . '/proctorlink',
         rtrim(quizaccess_quizproctoring_audio_dir(), '/\\'),
@@ -1645,6 +2133,11 @@ function quizaccess_quizproctoring_effective_settings($settings) {
             && (!empty($settings->enablescreenshare) || !empty($settings->screenshareonly))) {
         $settings->enablescreenshare = 0;
         $settings->screenshareonly = 0;
+    }
+
+    // Live proctoring (and its Terminated report column) only applies in Verify live.
+    if (quizaccess_quizproctoring_session_mode($settings) !== 'verify_live') {
+        $settings->enableteacherproctor = 0;
     }
 
     if (empty($settings->screenshareonly)) {

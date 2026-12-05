@@ -694,7 +694,11 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var modaltitle = M.util.get_string('proctoringimages', 'quizaccess_quizproctoring');
                 var storeAllImages = $('#storeallimages').val();
                 var screenShareEnabled = $('#enablescreenshare').val() === '1';
+                var audioEnabled = $('#enablerecordaudio').val() === '1';
                 if (!screenShareEnabled && evidencetype === 'screen') {
+                    evidencetype = 'webcam';
+                }
+                if (!audioEnabled && evidencetype === 'audio') {
                     evidencetype = 'webcam';
                 }
 
@@ -721,6 +725,14 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                     data-evidencetype="screen" role="tab">${screenLabel} <span class="evidence-count"></span></a>
                             </li>`;
                     }
+                    var audioTab = '';
+                    if (audioEnabled) {
+                        audioTab = `
+                            <li class="nav-item">
+                                <a class="nav-link${evidencetype === 'audio' ? ' active' : ''}" href="#"
+                                    data-evidencetype="audio" role="tab">${audioLabel} <span class="evidence-count"></span></a>
+                            </li>`;
+                    }
                     var tabsHtml = `
                         <ul class="nav nav-tabs proctoring-evidence-tabs" role="tablist">
                             <li class="nav-item">
@@ -728,10 +740,7 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                     data-evidencetype="webcam" role="tab">${webcamLabel} <span class="evidence-count"></span></a>
                             </li>
                             ${screenTab}
-                            <li class="nav-item">
-                                <a class="nav-link${evidencetype === 'audio' ? ' active' : ''}" href="#"
-                                    data-evidencetype="audio" role="tab">${audioLabel} <span class="evidence-count"></span></a>
-                            </li>
+                            ${audioTab}
                         </ul>`;
                     var checkboxContainer = `
                         <div class="checkbox-container" style="display: none;">
@@ -819,9 +828,13 @@ function($, ModalFactory, Templates, str, notification, Service) {
                      * Pause every recording in this popup.
                      */
                     function stopAudios() {
-                        modal.getBody().find('audio').each(function() {
-                            this.pause();
-                            this.currentTime = 0;
+                        modal.getRoot().find('audio').each(function() {
+                            try {
+                                this.pause();
+                                this.currentTime = 0;
+                            } catch (e) {
+                                // Ignore players that cannot reset.
+                            }
                         });
                     }
 
@@ -916,6 +929,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                             loadAudios(page);
                             return;
                         }
+                        // Leaving the audio tab (or refreshing images) must stop playback.
+                        stopAudios();
                         // Screen captures are listed in full; the "view all" checkbox
                         // only applies to the webcam tab.
                         var includeAll = evidencetype === 'screen' ? true : !!all;
@@ -1099,9 +1114,11 @@ function($, ModalFactory, Templates, str, notification, Service) {
                             + ' of ' + totalPages + ' ' + nextButton + '</div>';
                     }
 
-                    modal.getRoot().on('hidden.bs.modal', function() {
+                    // Moodle modals fire modal:hidden (not always Bootstrap's hidden.bs.modal).
+                    modal.getRoot().on(ModalEvents.hidden, function() {
                         stopAudios();
                         $('.imgcheckbox').prop('checked', false);
+                        modal.destroy();
                     });
 
                     modal.getBody().on('change', '.imgcheckbox', function() {

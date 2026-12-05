@@ -36,19 +36,20 @@ $audiorecord = $DB->get_record('quizaccess_quizproctoring_au', [
 ], '*', MUST_EXIST);
 quizaccess_quizproctoring_require_report_access((int) $audiorecord->quizid);
 
-$storedfile = quizaccess_quizproctoring_get_audio_file($audiorecord);
-if ($storedfile) {
-    send_stored_file($storedfile, null, 0, false);
-}
-
-$filepath = quizaccess_quizproctoring_audio_path($audiorecord);
-if ($filepath) {
+$content = quizaccess_quizproctoring_get_audio_content($audiorecord);
+if ($content !== null) {
+    // Prefer bytes from the active storage (S3 when selected), then File API /
+    // dataroot fallbacks already handled inside get_audio_content().
+    $storedfile = quizaccess_quizproctoring_get_audio_file($audiorecord);
+    if ($storedfile && quizaccess_quizproctoring_image_storage() !== 's3') {
+        send_stored_file($storedfile, null, 0, false);
+    }
     send_file(
-        $filepath,
+        $content,
         $filename,
         null,
         0,
-        false,
+        true,
         false,
         quizaccess_quizproctoring_audio_mimetype($filename)
     );

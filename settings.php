@@ -84,8 +84,7 @@ if ($hassiteconfig && !empty($USER->id)) {
     ));
 
     // Where captured images are written. Reading always searches both places,
-    // so changing this never hides images a site already holds. S3 uses Moodle
-    // file storage (configure the site file system for S3).
+    // so changing this never hides images a site already holds.
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/image_storage',
         get_string('imagestorage', 'quizaccess_quizproctoring'),
@@ -97,6 +96,74 @@ if ($hassiteconfig && !empty($USER->id)) {
             's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
         ]
     ));
+
+    // S3 credentials: only when Proctoring image storage is S3. Defaults come
+    // from environment when the setting has never been saved.
+    $settings->add(new admin_setting_configtext(
+        'quizaccess_quizproctoring/s3_bucket',
+        get_string('s3_bucket', 'quizaccess_quizproctoring'),
+        get_string('s3_bucket_help', 'quizaccess_quizproctoring'),
+        getenv('PROCTORLINK_S3_BUCKET') !== false ? (string) getenv('PROCTORLINK_S3_BUCKET') : '',
+        PARAM_TEXT
+    ));
+    $settings->hide_if(
+        'quizaccess_quizproctoring/s3_bucket',
+        'quizaccess_quizproctoring/image_storage',
+        'neq',
+        's3'
+    );
+
+    $settings->add(new admin_setting_configtext(
+        'quizaccess_quizproctoring/s3_region',
+        get_string('s3_region', 'quizaccess_quizproctoring'),
+        get_string('s3_region_help', 'quizaccess_quizproctoring'),
+        getenv('AWS_REGION') !== false ? (string) getenv('AWS_REGION') : '',
+        PARAM_ALPHANUMEXT
+    ));
+    $settings->hide_if(
+        'quizaccess_quizproctoring/s3_region',
+        'quizaccess_quizproctoring/image_storage',
+        'neq',
+        's3'
+    );
+
+    $settings->add(new admin_setting_configpasswordunmask(
+        'quizaccess_quizproctoring/s3_access_key',
+        get_string('s3_access_key', 'quizaccess_quizproctoring'),
+        get_string('s3_access_key_help', 'quizaccess_quizproctoring'),
+        getenv('AWS_ACCESS_KEY_ID') !== false ? (string) getenv('AWS_ACCESS_KEY_ID') : ''
+    ));
+    $settings->hide_if(
+        'quizaccess_quizproctoring/s3_access_key',
+        'quizaccess_quizproctoring/image_storage',
+        'neq',
+        's3'
+    );
+
+    $settings->add(new admin_setting_configpasswordunmask(
+        'quizaccess_quizproctoring/s3_secret_key',
+        get_string('s3_secret_key', 'quizaccess_quizproctoring'),
+        get_string('s3_secret_key_help', 'quizaccess_quizproctoring'),
+        getenv('AWS_SECRET_ACCESS_KEY') !== false ? (string) getenv('AWS_SECRET_ACCESS_KEY') : ''
+    ));
+    $settings->hide_if(
+        'quizaccess_quizproctoring/s3_secret_key',
+        'quizaccess_quizproctoring/image_storage',
+        'neq',
+        's3'
+    );
+
+    $settings->add(new \quizaccess_quizproctoring\admin\setting_s3_test(
+        'quizaccess_quizproctoring/s3_test',
+        get_string('s3_test', 'quizaccess_quizproctoring'),
+        get_string('s3_test_help', 'quizaccess_quizproctoring')
+    ));
+    $settings->hide_if(
+        'quizaccess_quizproctoring/s3_test',
+        'quizaccess_quizproctoring/image_storage',
+        'neq',
+        's3'
+    );
 
     // Defaults that apply to every proctored quiz (not editable per quiz).
     $settings->add(new admin_setting_heading(

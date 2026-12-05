@@ -52,6 +52,12 @@ class attempt_report extends \table_sql {
     /** @var array Proctor alerts for the current page, keyed by attempt id */
     protected $alertsbyattempt = [];
 
+    /** @var bool Show screen-capture evidence chips */
+    protected $showscreencaptures = false;
+
+    /** @var bool Show audio evidence chips */
+    protected $showaudio = false;
+
     /**
      * @param int $cmid Course module id
      * @param int $quizid Quiz id
@@ -59,6 +65,9 @@ class attempt_report extends \table_sql {
      * @param int $groupid Group filter, 0 for everyone
      * @param string $scoreband Proctoring risk level: high, medium or low
      * @param bool $showscore Whether this quiz calculates a proctoring score
+     * @param bool $showliveproctor Remarks and Terminated (Verify live + Live proctoring only)
+     * @param bool $showscreencaptures Screen sharing enabled on the quiz
+     * @param bool $showaudio Audio recording enabled on the quiz
      */
     public function __construct(
         int $cmid,
@@ -66,13 +75,18 @@ class attempt_report extends \table_sql {
         int $courseid,
         int $groupid = 0,
         string $scoreband = '',
-        bool $showscore = true
+        bool $showscore = true,
+        bool $showliveproctor = false,
+        bool $showscreencaptures = false,
+        bool $showaudio = false
     ) {
         global $DB;
         parent::__construct('attemptoverviewtable');
         $this->cmid = $cmid;
         $this->quizid = $quizid;
         $this->courseid = $courseid;
+        $this->showscreencaptures = $showscreencaptures;
+        $this->showaudio = $showaudio;
         $this->quiz = $DB->get_record('quiz', ['id' => $quizid], 'id, grade, sumgrades, decimalpoints', MUST_EXIST);
 
         $columns = ['attemptid', 'fullname'];
@@ -91,29 +105,37 @@ class attempt_report extends \table_sql {
         $columns = array_merge($columns, [
             'sumgrades',
             'imagecount',
-            'alertcount',
-            'issubmitbyteacher',
+        ]);
+        $headers = array_merge($headers, [
+            get_string('grades', 'quizaccess_quizproctoring'),
+            get_string('proctoringevidence', 'quizaccess_quizproctoring'),
+        ]);
+        $helpicons = array_merge($helpicons, [
+            new \help_icon('grades', 'quizaccess_quizproctoring'),
+            new \help_icon('proctoringevidence', 'quizaccess_quizproctoring'),
+        ]);
+        if ($showliveproctor) {
+            $columns[] = 'alertcount';
+            $headers[] = get_string('alerts', 'quizaccess_quizproctoring');
+            $helpicons[] = new \help_icon('alerts', 'quizaccess_quizproctoring');
+            $columns[] = 'issubmitbyteacher';
+            $headers[] = get_string('teachersubmitted', 'quizaccess_quizproctoring');
+            $helpicons[] = new \help_icon('teachersubmitted', 'quizaccess_quizproctoring');
+        }
+        $columns = array_merge($columns, [
             'isautosubmit',
             'report',
             'deleteimages',
         ]);
         $headers = array_merge($headers, [
-            get_string('grades', 'quizaccess_quizproctoring'),
-            get_string('proctoringevidence', 'quizaccess_quizproctoring'),
-            get_string('alerts', 'quizaccess_quizproctoring'),
-            get_string('teachersubmitted', 'quizaccess_quizproctoring'),
             get_string('isautosubmit', 'quizaccess_quizproctoring'),
             get_string('generatereport', 'quizaccess_quizproctoring'),
-            get_string('actions', 'quizaccess_quizproctoring'),
+            get_string('delete', 'quizaccess_quizproctoring'),
         ]);
         $helpicons = array_merge($helpicons, [
-            new \help_icon('grades', 'quizaccess_quizproctoring'),
-            null,
-            new \help_icon('alerts', 'quizaccess_quizproctoring'),
-            new \help_icon('teachersubmitted', 'quizaccess_quizproctoring'),
             new \help_icon('isautosubmit', 'quizaccess_quizproctoring'),
             new \help_icon('generatereport', 'quizaccess_quizproctoring'),
-            new \help_icon('actions', 'quizaccess_quizproctoring'),
+            new \help_icon('delete', 'quizaccess_quizproctoring'),
         ]);
         $this->define_columns($columns);
         $this->define_headers($headers);
@@ -425,31 +447,35 @@ class attempt_report extends \table_sql {
             'class' => 'attempt-overview-chip proctoringimage',
             'data-evidencetype' => 'webcam',
         ];
-        $screenattrs = $attrs + [
-            'class' => 'attempt-overview-chip proctoringimage',
-            'data-evidencetype' => 'screen',
-        ];
         $evidence = \html_writer::link(
             '#',
             get_string('evidenceimages', 'quizaccess_quizproctoring', (int) $row->images),
             $imageattrs
         );
-        $evidence .= \html_writer::link(
-            '#',
-            get_string('evidencescreens', 'quizaccess_quizproctoring', (int) $row->screens),
-            $screenattrs
-        );
-        if ((int) $row->audios > 0) {
+        if ($this->showscreencaptures) {
+            $screenattrs = $attrs + [
+                'class' => 'attempt-overview-chip proctoringimage',
+                'data-evidencetype' => 'screen',
+            ];
             $evidence .= \html_writer::link(
                 '#',
-                get_string('evidenceaudio', 'quizaccess_quizproctoring', (int) $row->audios),
-                $attrs + ['class' => 'attempt-overview-chip proctoringaudio']
+                get_string('evidencescreens', 'quizaccess_quizproctoring', (int) $row->screens),
+                $screenattrs
             );
-        } else {
-            $evidence .= \html_writer::span(
-                get_string('evidenceaudio', 'quizaccess_quizproctoring', 0),
-                'attempt-overview-chip attempt-overview-chip-static'
-            );
+        }
+        if ($this->showaudio) {
+            if ((int) $row->audios > 0) {
+                $evidence .= \html_writer::link(
+                    '#',
+                    get_string('evidenceaudio', 'quizaccess_quizproctoring', (int) $row->audios),
+                    $attrs + ['class' => 'attempt-overview-chip proctoringaudio']
+                );
+            } else {
+                $evidence .= \html_writer::span(
+                    get_string('evidenceaudio', 'quizaccess_quizproctoring', 0),
+                    'attempt-overview-chip attempt-overview-chip-static'
+                );
+            }
         }
         return \html_writer::div($evidence, 'attempt-overview-evidence');
     }
@@ -537,7 +563,7 @@ class attempt_report extends \table_sql {
      * @return string
      */
     public function col_deleteimages($row) {
-        return $this->delete_icon($row, 'deleteimages', 'actions');
+        return $this->delete_icon($row, 'deleteimages', 'delete');
     }
 
     /**

@@ -79,31 +79,12 @@ if ($scoreband) {
 if ($deleteimages) {
     require_sesskey();
     $attempt = $DB->get_record('quiz_attempts', ['id' => $deleteimages, 'quiz' => $quizid], '*', MUST_EXIST);
-    $frames = $DB->get_records('quizaccess_quizproctoring_da', [
-            'attemptid' => $attempt->id,
-            'quizid' => $quizid,
-            'deleted' => 0,
-        ]);
-        foreach ($frames as $frame) {
-            quizaccess_quizproctoring_delete_record_files($frame, 'quizaccess_quizproctoring_da');
-        }
-        $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, [
-            'attemptid' => $attempt->id,
-            'quizid' => $quizid,
-        ]);
-        $mains = $DB->get_records('quizaccess_quizproctoring_ma', [
-            'attemptid' => $attempt->id,
-            'quizid' => $quizid,
-            'deleted' => 0,
-        ]);
-        foreach ($mains as $main) {
-            quizaccess_quizproctoring_delete_record_files($main, 'quizaccess_quizproctoring_ma');
-        }
-        $DB->set_field('quizaccess_quizproctoring_ma', 'deleted', 1, [
-            'attemptid' => $attempt->id,
-            'quizid' => $quizid,
-        ]);
-        redirect($reporturl, get_string('imagesdeleted', 'quizaccess_quizproctoring'));
+    quizaccess_quizproctoring_delete_media([
+        'quizid' => $quizid,
+        'attemptid' => (int) $attempt->id,
+        'userid' => (int) $attempt->userid,
+    ]);
+    redirect($reporturl, get_string('imagesdeleted', 'quizaccess_quizproctoring'));
 }
 
 $PAGE->set_url($reporturl);
@@ -140,13 +121,20 @@ $PAGE->requires->strings_for_js([
     'proctoringaudio', 'alerts', 'viewallimages_checkbox', 'reprocessimages',
 ], 'quizaccess_quizproctoring');
 
+$showliveproctor = quizaccess_quizproctoring_session_mode($storerecord) === 'verify_live'
+    && !empty($storerecord->enableteacherproctor);
+$showscreencaptures = !empty($storerecord->enablescreenshare);
+$showaudio = !empty($storerecord->enablerecordaudio);
 $table = new \quizaccess_quizproctoring\table\attempt_report(
     $cmid,
     $quizid,
     (int) $course->id,
     (int) $groupid,
     $scoreband,
-    $showscore
+    $showscore,
+    $showliveproctor,
+    $showscreencaptures,
+    $showaudio
 );
 $table->define_baseurl($reporturl);
 
@@ -223,7 +211,8 @@ echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_qu
         'scoreband' => $scoreband,
         'scoreoptions' => $scoreoptions,
         'storeallimages' => (int) ($storerecord->storeallimages ?? 0),
-        'enablescreenshare' => 1,
+        'enablescreenshare' => !empty($storerecord->enablescreenshare) ? 1 : 0,
+        'enablerecordaudio' => !empty($storerecord->enablerecordaudio) ? 1 : 0,
         'reprocess' => $showreprocess
             ? get_string('reprocessimages', 'quizaccess_quizproctoring') . ' (' . $pendingcount . ')'
             : '',

@@ -38,6 +38,17 @@ function quizaccess_quizproctoring_service_attempt_audio($attemptid, $page, $per
     [, , $context] = quizaccess_quizproctoring_require_quiz_context((int) $attempt->quiz);
     \external_api::validate_context($context);
     quizaccess_quizproctoring_require_report_access((int) $attempt->quiz);
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $attempt->quiz])
+    );
+    if (empty($settings->enablerecordaudio)) {
+        return [
+            'audios' => [],
+            'currentPage' => 1,
+            'totalPages' => 1,
+            'total' => 0,
+        ];
+    }
     if ($perpage < 1) {
         $perpage = 20;
     }

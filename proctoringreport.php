@@ -121,36 +121,21 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/proctoring_report_table'
 ]]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 
-if ($deleteuserid) {
-    $sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma} WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
-    $params = ['userid' => $deleteuserid, 'quizid' => $quizid];
-    $usersmrecords = $DB->get_records_sql($sqlm, $params);
-    if ($all) {
-        foreach ($usersmrecords as $usersmrecord) {
-            quizaccess_quizproctoring_delete_image_file($usersmrecord, 'quizaccess_quizproctoring_ma');
-        }
-        $DB->set_field('quizaccess_quizproctoring_ma', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
-    }
-
-    $sql = "SELECT * FROM {quizaccess_quizproctoring_da} WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
-    $params = ['userid' => $deleteuserid, 'quizid' => $quizid];
-    $usersrecords = $DB->get_records_sql($sql, $params);
-    if ($all) {
-        foreach ($usersrecords as $usersrecord) {
-            quizaccess_quizproctoring_delete_camera_image($usersrecord, 'quizaccess_quizproctoring_da');
-        }
-        $DB->set_field('quizaccess_quizproctoring_da', 'deleted', 1, ['userid' => $deleteuserid, 'quizid' => $quizid]);
-        $notification = new \core\output\notification(
-            get_string('imagesdeleted', 'quizaccess_quizproctoring'),
-            \core\output\notification::NOTIFY_SUCCESS
-        );
-        echo $OUTPUT->render($notification);
-        $redirecturl = new moodle_url(
-            '/mod/quiz/accessrule/quizproctoring/proctoringreport.php',
-            ['cmid' => $cmid, 'quizid' => $quizid]
-        );
-        redirect($redirecturl, get_string('imagesdeleted', 'quizaccess_quizproctoring'), 3);
-    }
+if ($deleteuserid && $all) {
+    quizaccess_quizproctoring_delete_media([
+        'quizid' => $quizid,
+        'userid' => $deleteuserid,
+    ]);
+    $notification = new \core\output\notification(
+        get_string('imagesdeleted', 'quizaccess_quizproctoring'),
+        \core\output\notification::NOTIFY_SUCCESS
+    );
+    echo $OUTPUT->render($notification);
+    $redirecturl = new moodle_url(
+        '/mod/quiz/accessrule/quizproctoring/proctoringreport.php',
+        ['cmid' => $cmid, 'quizid' => $quizid]
+    );
+    redirect($redirecturl, get_string('imagesdeleted', 'quizaccess_quizproctoring'), 3);
 }
 
 if ($deleteaudio) {

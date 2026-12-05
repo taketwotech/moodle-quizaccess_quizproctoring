@@ -53,6 +53,14 @@ function quizaccess_quizproctoring_service_attempt_images(
     quizaccess_quizproctoring_require_report_access($quizid);
 
     $evidencetype = in_array($evidencetype, ['webcam', 'screen', 'all'], true) ? $evidencetype : 'all';
+    $settings = quizaccess_quizproctoring_effective_settings(
+        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+    );
+    $screenshareenabled = !empty($settings->enablescreenshare);
+    // Screen captures belong only to quizzes that require screen sharing.
+    if (!$screenshareenabled && ($evidencetype === 'screen' || $evidencetype === 'all')) {
+        $evidencetype = 'webcam';
+    }
     $offset = ($page - 1) * $perpage;
 
     $where = "userid = :userid
@@ -117,11 +125,14 @@ function quizaccess_quizproctoring_service_attempt_images(
           WHERE $countwhere AND {$warningimages['sql']}",
         $countparams
     );
-    $screentotal = $DB->count_records_sql(
-        "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
-          WHERE $countwhere AND {$countscreen['sql_is']}",
-        $countparams
-    );
+    $screentotal = 0;
+    if ($screenshareenabled) {
+        $screentotal = $DB->count_records_sql(
+            "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
+              WHERE $countwhere AND {$countscreen['sql_is']}",
+            $countparams
+        );
+    }
 
     $imgarray = [];
     $sqlm = $DB->get_record('quizaccess_quizproctoring_ma', [

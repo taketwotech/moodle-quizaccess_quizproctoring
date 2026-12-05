@@ -104,7 +104,7 @@ if (!empty($proctorrecord->enableteacherproctor)) {
             'room' => $room,
             'roomid' => $roomid,
             'quizurl' => (new moodle_url('/mod/quiz/view.php', ['id' => $cmid]))->out(false),
-            'reporturl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/proctoringreport.php', [
+            'reporturl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/attemptreport.php', [
                 'cmid' => $cmid,
                 'quizid' => $room,
             ]))->out(false),

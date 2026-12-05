@@ -59,7 +59,11 @@ if ($proctoringimageshow == 1) {
     $storerecord = quizaccess_quizproctoring_effective_settings(
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => $cm->instance])
     );
-    $enableteacherproctor = $storerecord->enableteacherproctor ?? 0;
+    // Terminated / live-proctor columns only in Verify live with Live proctoring on.
+    $enableteacherproctor = (
+        quizaccess_quizproctoring_session_mode($storerecord) === 'verify_live'
+        && !empty($storerecord->enableteacherproctor)
+    ) ? 1 : 0;
     $enableteacherproctorjs = $enableteacherproctor;
     $enableeyecheckreal = $storerecord->enableeyecheckreal ?? 0;
     $enableeyecheckrealjs = $enableeyecheckreal;
@@ -172,6 +176,7 @@ if ($proctoringimageshow == 1) {
             'storeallimages' => (int) $storerecord->storeallimages,
             'enableteacherproctor' => (int) $enableteacherproctor,
             'enablescreenshare' => !empty($storerecord->enablescreenshare) ? 1 : 0,
+            'enablerecordaudio' => $enableaudio ? 1 : 0,
             'title' => get_string(
                 'reviewattemptsu',
                 'quizaccess_quizproctoring',

@@ -182,6 +182,10 @@ $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 // taken before the quiz was switched over, and they were being listed.
 $statusfilter = '';
 $screenshareonly = quizaccess_quizproctoring_screenshare_only_enabled($quizid);
+$proctorsettings = quizaccess_quizproctoring_effective_settings(
+    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+);
+$screenshareenabled = !empty($proctorsettings->enablescreenshare);
 if ($screenshareonly) {
     list($notinsql, $notinparams) = $DB->get_in_or_equal(
         quizaccess_quizproctoring_webcam_statuses(),
@@ -193,6 +197,11 @@ if ($screenshareonly) {
     // it has to survive the filter.
     $statusfilter = " AND (status IS NULL OR status $notinsql)";
     $params += $notinparams;
+} else if (!$screenshareenabled) {
+    // Quiz does not require screen sharing: omit shared-screen stills from the PDF.
+    $screen = quizaccess_quizproctoring_screen_evidence_sql('pdfscr');
+    $statusfilter = ' AND ' . $screen['sql_not'];
+    $params += $screen['params'];
 }
 
 $sqlm = "SELECT * FROM {quizaccess_quizproctoring_ma}

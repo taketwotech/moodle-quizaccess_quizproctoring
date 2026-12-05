@@ -2385,6 +2385,30 @@ body.proctorlink-screenshare-fallback::before {
     vertical-align: middle;
 }
 
+/* Keep sort title and help icon on one line (narrow columns were wrapping the ?). */
+#attemptoverviewtable thead th {
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+#attemptoverviewtable thead th.attempt-overview-namecell {
+    white-space: normal;
+}
+
+#attemptoverviewtable thead th a,
+#attemptoverviewtable thead th .icon,
+#attemptoverviewtable thead th [data-toggle="popover"],
+#attemptoverviewtable thead th [data-bs-toggle="popover"] {
+    display: inline-block;
+    vertical-align: middle;
+}
+
+#attemptoverviewtable thead th [data-toggle="popover"],
+#attemptoverviewtable thead th [data-bs-toggle="popover"] {
+    margin-left: 0.15rem;
+}
+
+
 #attemptoverviewtable a.attempt-overview-name {
     font-weight: 700;
     color: #1f2933;
