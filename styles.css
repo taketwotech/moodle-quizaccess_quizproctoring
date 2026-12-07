@@ -2748,17 +2748,38 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     background: #f7fbf7;
 }
 
+.attempt-journey-help {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    color: #0f172a;
+    font-size: 0.9rem;
+    font-weight: 700;
+    line-height: 1.45;
+    background: #fef3c7;
+    border: 1px solid #f59e0b;
+    border-left-width: 4px;
+    border-radius: 4px;
+}
+
+.attempt-journey-approved-help {
+    margin: 0 0 8px;
+    color: #666;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
 .attempt-journey-toolbar {
-    margin-bottom: 12px;
+    margin: 0 0 12px;
 }
 
 .attempt-journey-toolbar .hidden,
-.attempt-journey-approved-wrap.hidden {
-    display: none;
+.attempt-journey-approved-wrap.hidden,
+.attempt-journey-recalculate.hidden {
+    display: none !important;
 }
 
 .attempt-journey-approved-title {
-    margin: 16px 0 8px;
+    margin: 16px 0 4px;
     font-size: 1rem;
 }
 
@@ -2769,8 +2790,26 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     gap: 6px;
 }
 
-.attempt-journey-approve {
+.attempt-journey button.btn.attempt-journey-approve,
+.attempt-journey .attempt-journey-approve {
     white-space: nowrap;
+    padding: 4px 10px;
+    color: #0f172a !important;
+    font-weight: 700;
+    background-color: #fef3c7 !important;
+    background-image: none !important;
+    border: 1px solid #f59e0b !important;
+    border-radius: 3px;
+    box-shadow: none;
+}
+
+.attempt-journey button.btn.attempt-journey-approve:hover,
+.attempt-journey button.btn.attempt-journey-approve:focus,
+.attempt-journey .attempt-journey-approve:hover,
+.attempt-journey .attempt-journey-approve:focus {
+    color: #0f172a !important;
+    background-color: #fde68a !important;
+    border-color: #d97706 !important;
 }
 
 .attempt-journey-list li.attempt-journey-tab {

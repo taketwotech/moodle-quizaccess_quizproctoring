@@ -94,26 +94,27 @@ class get_attempt_journey extends external_api {
             'isstart' => true,
         ]];
 
+        // Include every warning capture shown in the evidence gallery, including
+        // verify-later frames marked response=proctorlink. Those used to be
+        // skipped here, so the journey could show one clustered finding while
+        // the report listed many warning images.
         [$insql, $inparams] = $DB->get_in_or_equal(array_keys($kinds), SQL_PARAMS_NAMED, 'st');
-        $params = $inparams + [
-            'attemptid' => $attempt->id,
-            'remote' => QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE,
-        ];
         $warnings = $DB->get_records_select(
             'quizaccess_quizproctoring_da',
-            "attemptid = :attemptid AND deleted = 0 AND status $insql" .
-                " AND (response IS NULL OR " . $DB->sql_compare_text('response') . " <> :remote)",
-            $params,
+            "attemptid = :attemptid AND deleted = 0 AND status $insql",
+            $inparams + ['attemptid' => $attempt->id],
             'timecreated ASC, id ASC'
         );
         $sessions = tabsessions::get_for_attempt((int) $attempt->id);
         $used = [];
         $seen = [];
+        $usedimages = [];
         $approved = [];
         foreach ($warnings as $warning) {
             $time = (int) $warning->timecreated;
             $kind = $kinds[$warning->status];
             $seen[] = ['time' => $time, 'kind' => $kind];
+            $usedimages[(int) $warning->id] = true;
             if (!empty($warning->teacherapproved)) {
                 $event = self::warning_event($warning, $kind, $time, $steps, $timeformat);
                 $event['isapproved'] = true;
@@ -172,6 +173,11 @@ class get_attempt_journey extends external_api {
             }
             $capture = self::capture_for_finding($finding, $captures);
             if ($capture) {
+                $captureid = (int) $capture->id;
+                if (!empty($usedimages[$captureid])) {
+                    continue;
+                }
+                $usedimages[$captureid] = true;
                 $events[] = self::warning_event($capture, (string) $finding->kind, $time, $steps, $timeformat);
                 continue;
             }
@@ -220,6 +226,14 @@ class get_attempt_journey extends external_api {
         }
         unset($event);
         $events = array_merge($events, $approved);
+        // Approve help is only for face-mismatch (impersonation) captures.
+        $showapprovehelp = false;
+        foreach ($events as $event) {
+            if (!empty($event['canapprove']) || !empty($event['isapproved'])) {
+                $showapprovehelp = true;
+                break;
+            }
+        }
         if ($attemptinprogress) {
             foreach ($events as &$event) {
                 $event['canapprove'] = false;
@@ -227,14 +241,22 @@ class get_attempt_journey extends external_api {
             unset($event);
         }
 
-        $recalculated = quizaccess_quizproctoring_is_score_recalculated(
-            (int) $attempt->quiz,
-            (int) $attempt->id
+        $recalctime = get_config(
+            'quizaccess_quizproctoring',
+            quizaccess_quizproctoring_recalculated_config_name((int) $attempt->quiz, (int) $attempt->id)
         );
-        $hasapprovedimage = $DB->record_exists_select(
-            'quizaccess_quizproctoring_da',
-            'attemptid = :attemptid AND deleted = 0 AND teacherapproved = 1',
+        $hasrecalculated = $recalctime !== false && $recalctime !== null && $recalctime !== '';
+        $lastapproval = $DB->get_field_sql(
+            "SELECT MAX(timemodified)
+               FROM {quizaccess_quizproctoring_da}
+              WHERE attemptid = :attemptid AND deleted = 0 AND teacherapproved = 1",
             ['attemptid' => (int) $attempt->id]
+        );
+        $hasapprovedimage = $lastapproval !== false && $lastapproval !== null && (int) $lastapproval > 0;
+        // Show at the top when approvals are waiting for a score pass; hide after
+        // recalculate until the admin approves more images in this attempt.
+        $needrecalculate = !$attemptinprogress && $hasapprovedimage && (
+            !$hasrecalculated || (int) $lastapproval > (int) $recalctime
         );
 
         return [
@@ -244,9 +266,10 @@ class get_attempt_journey extends external_api {
             ]),
             'cmid' => $cmid,
             'attemptid' => (int) $attempt->id,
-            'showrecalculate' => !$attemptinprogress && !$recalculated && $hasapprovedimage,
-            'recalculated' => $recalculated ? 1 : 0,
+            'showrecalculate' => $needrecalculate,
+            'recalculated' => ($hasrecalculated && !$needrecalculate) ? 1 : 0,
             'hasapproved' => !empty($approved),
+            'showapprovehelp' => $showapprovehelp,
             'events' => $events,
         ];
     }
@@ -701,9 +724,10 @@ class get_attempt_journey extends external_api {
             'title' => new external_value(PARAM_TEXT, 'Popup title'),
             'cmid' => new external_value(PARAM_INT, 'Course module id'),
             'attemptid' => new external_value(PARAM_INT, 'Quiz attempt id'),
-            'showrecalculate' => new external_value(PARAM_BOOL, 'Whether recalculate is offered'),
-            'recalculated' => new external_value(PARAM_INT, '1 when recalculation was already saved for this attempt'),
+            'showrecalculate' => new external_value(PARAM_BOOL, 'Whether Recalculate starts visible at the top'),
+            'recalculated' => new external_value(PARAM_INT, '1 when recalculated and no newer approvals exist'),
             'hasapproved' => new external_value(PARAM_BOOL, 'Whether any image was approved'),
+            'showapprovehelp' => new external_value(PARAM_BOOL, 'Whether the Approve help text is shown'),
             'events' => new external_multiple_structure(
                 new external_single_structure([
                     'time' => new external_value(PARAM_TEXT, 'When this happened'),

@@ -55,7 +55,8 @@
             <img class="attempt-journey-thumb{{#istab}} attempt-journey-thumb-icon{{/istab}}{{#thumbicon}} attempt-journey-thumb-icon{{/thumbicon}}" src="{{thumburl}}" alt="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}" />
         </a>
         {{#canapprove}}
-        <button type="button" class="btn btn-sm btn-outline-success attempt-journey-approve" data-imageid="{{imageid}}">
+        <button type="button" class="btn btn-sm attempt-journey-approve" data-imageid="{{imageid}}"
+            title="{{#str}} approveimage_help, quizaccess_quizproctoring {{/str}}">
             {{#str}} approveimage, quizaccess_quizproctoring {{/str}}
         </button>
         {{/canapprove}}

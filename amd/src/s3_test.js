@@ -14,7 +14,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * Admin settings helper to test S3 credentials with a sample image upload.
+ * Admin settings helper to test S3 credentials with a built-in sample object.
  *
  * @module     quizaccess_quizproctoring/s3_test
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
@@ -45,16 +45,14 @@ define([], function() {
     }
 
     /**
-     * Initialise the S3 test upload control.
+     * Initialise the S3 connection test control.
      *
      * @param {Object} config Init payload from PHP
      */
     function init(config) {
-        var fileInput = document.getElementById(config.fileId);
         var button = document.getElementById(config.buttonId);
         var resultEl = document.getElementById(config.resultId);
-        var preview = document.getElementById(config.previewId);
-        if (!fileInput || !button || !resultEl || !preview) {
+        if (!button || !resultEl) {
             return;
         }
 
@@ -62,19 +60,11 @@ define([], function() {
             event.preventDefault();
             event.stopPropagation();
 
-            var file = fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
-            if (!file) {
-                preview.style.display = 'none';
-                setResult(resultEl, config.strings.choose, false);
-                return;
-            }
-
             var bucket = fieldValue(config.fieldIds.bucket);
             var region = fieldValue(config.fieldIds.region);
             var accessKey = fieldValue(config.fieldIds.accessKey);
             var secretKey = fieldValue(config.fieldIds.secretKey);
             if (!bucket || !region || !accessKey || !secretKey) {
-                preview.style.display = 'none';
                 setResult(resultEl, config.strings.missing, false);
                 return;
             }
@@ -85,10 +75,8 @@ define([], function() {
             formData.append('s3_region', region);
             formData.append('s3_access_key', accessKey);
             formData.append('s3_secret_key', secretKey);
-            formData.append('testimage', file);
 
             button.disabled = true;
-            preview.style.display = 'none';
             setResult(resultEl, config.strings.testing, true);
             resultEl.className = 'mt-2 alert alert-info';
 
@@ -110,10 +98,6 @@ define([], function() {
                 }
                 if (result.data.success) {
                     setResult(resultEl, result.data.message || '', true);
-                    if (result.data.preview) {
-                        preview.src = result.data.preview;
-                        preview.style.display = 'block';
-                    }
                 } else {
                     setResult(resultEl, result.data.message || config.strings.failed, false);
                 }

@@ -686,7 +686,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var quizid = $(this).data('quizid');
                 var cmid = $(this).data('cmid');
                 var userid = $(this).data('userid');
-                var startdate = $(this).data('startdate');
+                // Prefer attr over .data(): formatted dates must stay as strings.
+                var startdate = $(this).attr('data-startdate') || $(this).data('startdate') || '';
                 var initialEvidence = $(this).hasClass('proctoringaudio') ? 'audio' : $(this).data('evidencetype');
                 var all = false;
                 var evidencetype = (initialEvidence === 'screen' || initialEvidence === 'webcam' ||

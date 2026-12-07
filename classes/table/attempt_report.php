@@ -205,7 +205,7 @@ class attempt_report extends \table_sql {
             $params['groupid'] = $groupid;
         }
 
-        $fields = "qa.id AS attemptid, qa.attempt, qa.userid, qa.sumgrades, qa.timefinish,
+        $fields = "qa.id AS attemptid, qa.attempt, qa.userid, qa.sumgrades, qa.timestart, qa.timefinish,
                    {user}.firstname, {user}.lastname, {user}.firstnamephonetic, {user}.lastnamephonetic,
                    {user}.middlename, {user}.alternatename, {user}.username, {user}.email,
                    qmp.isautosubmit, qmp.issubmitbyteacher, sc.score, sc.band,

@@ -25,6 +25,8 @@
 
 defined('MOODLE_INTERNAL') || die;
 
+require_once(__DIR__ . '/lib.php');
+
 if ($hassiteconfig && !empty($USER->id)) {
     $settings = new admin_settingpage(
         'modsettingsquizcatproctoring',
@@ -83,18 +85,28 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
-    // Where captured images are written. Reading always searches both places,
-    // so changing this never hides images a site already holds.
+    // Where captured images are written. Site data directory is no longer
+    // offered for new choice, but stays selectable when already configured so
+    // existing installs remain backward compatible. Reading still searches
+    // File API, S3 and the legacy directory.
+    $imagestoragechoices = [
+        'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
+        's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
+    ];
+    $currentimagestorage = (string) get_config('quizaccess_quizproctoring', 'image_storage');
+    if ($currentimagestorage === 'dataroot') {
+        $imagestoragechoices = [
+            'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
+            'dataroot' => get_string('imagestorage_dataroot', 'quizaccess_quizproctoring'),
+            's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
+        ];
+    }
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/image_storage',
         get_string('imagestorage', 'quizaccess_quizproctoring'),
         get_string('imagestorage_help', 'quizaccess_quizproctoring'),
         'files',
-        [
-            'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
-            'dataroot' => get_string('imagestorage_dataroot', 'quizaccess_quizproctoring'),
-            's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
-        ]
+        $imagestoragechoices
     ));
 
     // S3 credentials: only when Proctoring image storage is S3. Defaults come
@@ -113,12 +125,21 @@ if ($hassiteconfig && !empty($USER->id)) {
         's3'
     );
 
-    $settings->add(new admin_setting_configtext(
+    $s3regions = quizaccess_quizproctoring_s3_regions();
+    $defaultregion = getenv('AWS_REGION') !== false ? trim((string) getenv('AWS_REGION')) : '';
+    $savedregion = trim((string) get_config('quizaccess_quizproctoring', 's3_region'));
+    foreach ([$defaultregion, $savedregion] as $extraregion) {
+        if ($extraregion !== '' && !isset($s3regions[$extraregion])) {
+            $s3regions[$extraregion] = $extraregion;
+        }
+    }
+    $s3regionchoices = ['' => get_string('choosedots')] + $s3regions;
+    $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/s3_region',
         get_string('s3_region', 'quizaccess_quizproctoring'),
         get_string('s3_region_help', 'quizaccess_quizproctoring'),
-        getenv('AWS_REGION') !== false ? (string) getenv('AWS_REGION') : '',
-        PARAM_ALPHANUMEXT
+        $defaultregion,
+        $s3regionchoices
     ));
     $settings->hide_if(
         'quizaccess_quizproctoring/s3_region',

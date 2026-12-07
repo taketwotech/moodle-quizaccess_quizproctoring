@@ -3,19 +3,23 @@
 
     Journey popup for one attempt. Impersonation images can be approved
     once the attempt is no longer in progress. Approved images move to
-    their own list. Recalculate is offered once an image is approved, and
-    stays hidden while the attempt is in progress and after that attempt
-    was recalculated.
+    their own list. Recalculate sits at the top: shown when approvals need
+    a score pass, hidden after recalculate, shown again when more images
+    are approved.
 
     Context variables required for this template:
     * cmid - Course module id
     * attemptid - Quiz attempt id
-    * showrecalculate - Whether the recalculate button is shown
-    * recalculated - 1 when recalculation was already saved for this attempt
+    * showrecalculate - Whether Recalculate starts visible
+    * recalculated - 1 when score was recalculated and no newer approvals exist
     * hasapproved - Whether any image is already approved
+    * showapprovehelp - Whether the Approve help is shown (face-mismatch / impersonation present)
     * events - Journey rows, including approved rows flagged with isapproved
 }}
-<div class="attempt-journey" data-recalculated="{{recalculated}}">
+<div class="attempt-journey" data-cmid="{{cmid}}" data-attemptid="{{attemptid}}" data-recalculated="{{recalculated}}">
+    {{#showapprovehelp}}
+    <p class="attempt-journey-help">{{#str}} approveimage_help, quizaccess_quizproctoring {{/str}}</p>
+    {{/showapprovehelp}}
     <div class="attempt-journey-toolbar">
         <button type="button" class="btn btn-primary attempt-journey-recalculate{{^showrecalculate}} hidden{{/showrecalculate}}"
             data-cmid="{{cmid}}" data-attemptid="{{attemptid}}" data-recalculated="{{recalculated}}">
@@ -31,6 +35,7 @@
     </ol>
     <div class="attempt-journey-approved-wrap{{^hasapproved}} hidden{{/hasapproved}}">
         <h3 class="attempt-journey-approved-title">{{#str}} journeyapproved, quizaccess_quizproctoring {{/str}}</h3>
+        <p class="attempt-journey-approved-help">{{#str}} journeyapproved_help, quizaccess_quizproctoring {{/str}}</p>
         <ol class="attempt-journey-list attempt-journey-approved-list">
             {{#events}}
             {{#isapproved}}

@@ -95,7 +95,8 @@ define([
                 event.preventDefault();
                 var button = $(this);
                 var imageid = parseInt(button.attr('data-imageid'), 10);
-                var cmid = parseInt(root.find('.attempt-journey-recalculate').attr('data-cmid'), 10);
+                var journey = root.find('.attempt-journey');
+                var cmid = parseInt(journey.attr('data-cmid'), 10);
                 Promise.all([
                     Str.get_string('approveimage', 'quizaccess_quizproctoring'),
                     Str.get_string('approveimageconfirm', 'quizaccess_quizproctoring'),
@@ -111,12 +112,13 @@ define([
                             item.addClass('attempt-journey-approved').removeClass('attempt-journey-warning');
                             button.remove();
                             var wrap = root.find('.attempt-journey-approved-wrap');
-                            wrap.removeClass('hidden');
+                            wrap.removeClass('hidden').css('display', '');
                             wrap.find('.attempt-journey-approved-list').append(item);
+                            // Approving again after a prior recalculate brings the top button back.
+                            journey.attr('data-recalculated', '0');
                             var recalculate = root.find('.attempt-journey-recalculate');
-                            if (recalculate.attr('data-recalculated') !== '1') {
-                                recalculate.removeClass('hidden');
-                            }
+                            recalculate.attr('data-recalculated', '0');
+                            recalculate.removeClass('hidden').css('display', '').show();
                             return Str.get_string('approvedbyteacher', 'quizaccess_quizproctoring').then(function(approved) {
                                 var extra = item.find('.attempt-journey-extra');
                                 var note = '(' + approved + ')';
@@ -137,10 +139,15 @@ define([
                     return;
                 }
                 button.prop('disabled', true);
+                var journey = root.find('.attempt-journey');
                 Service.call('recalculate_attempt_score', {
-                    cmid: parseInt(button.attr('data-cmid'), 10),
-                    attemptid: parseInt(button.attr('data-attemptid'), 10),
+                    cmid: parseInt(button.attr('data-cmid') || journey.attr('data-cmid'), 10),
+                    attemptid: parseInt(button.attr('data-attemptid') || journey.attr('data-attemptid'), 10),
                 }).then(function() {
+                    // Hide until more images are approved on this attempt.
+                    journey.attr('data-recalculated', '1');
+                    button.attr('data-recalculated', '1');
+                    button.addClass('hidden').hide();
                     modal.hide();
                     window.location.reload();
                     return null;

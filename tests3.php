@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
- * AJAX endpoint: upload a test image to S3 and read it back.
+ * AJAX endpoint: put a built-in sample image to S3 and read it back.
  *
  * @package    quizaccess_quizproctoring
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
@@ -46,47 +46,15 @@ if ($bucket === '' || $region === '' || $accesskey === '' || $secretkey === '') 
     die;
 }
 
-if (empty($_FILES['testimage']) || !is_uploaded_file($_FILES['testimage']['tmp_name'])) {
-    echo json_encode([
-        'success' => false,
-        'message' => get_string('s3_test_nofile', 'quizaccess_quizproctoring'),
-    ]);
-    die;
-}
-
-$file = $_FILES['testimage'];
-if (!empty($file['error'])) {
-    echo json_encode([
-        'success' => false,
-        'message' => get_string('s3_test_uploaderror', 'quizaccess_quizproctoring'),
-    ]);
-    die;
-}
-
-$filename = clean_param($file['name'], PARAM_FILE);
-if ($filename === '') {
-    $filename = 's3test.png';
-}
-
-$content = file_get_contents($file['tmp_name']);
+// 1×1 PNG used only for the connection test; never chosen by the admin.
+$content = base64_decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    true
+);
 if ($content === false || $content === '') {
     echo json_encode([
         'success' => false,
-        'message' => get_string('s3_test_emptyfile', 'quizaccess_quizproctoring'),
-    ]);
-    die;
-}
-
-$finfo = finfo_open(FILEINFO_MIME_TYPE);
-$mimetype = $finfo ? finfo_buffer($finfo, $content) : false;
-if ($finfo) {
-    finfo_close($finfo);
-}
-$allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-if (!$mimetype || !in_array($mimetype, $allowed, true)) {
-    echo json_encode([
-        'success' => false,
-        'message' => get_string('s3_test_notimage', 'quizaccess_quizproctoring'),
+        'message' => get_string('s3_test_failed', 'quizaccess_quizproctoring'),
     ]);
     die;
 }
@@ -96,7 +64,7 @@ $result = quizaccess_quizproctoring_s3_test_upload([
     'region' => $region,
     'key' => $accesskey,
     'secret' => $secretkey,
-], $content, $filename, $mimetype);
+], $content, 's3test.png', 'image/png');
 
 echo json_encode($result);
 die;
