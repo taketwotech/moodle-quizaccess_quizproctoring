@@ -446,19 +446,21 @@ function quizaccess_quizproctoring_get_user_profile_image_content($userid = null
  *
  * Images go through Moodle's File API by default, so a site whose Moodle is
  * configured for S3, Azure or any other alternative file system keeps its
- * proctoring images there too, with no configuration from us. The legacy
- * 'dataroot' value still writes to $CFG->dataroot/proctorlink/ for sites that
- * already use it, but is no longer offered as a new admin choice. Choosing S3
+ * proctoring images there too, with no configuration from us. Choosing S3
  * writes to the bucket configured under this plugin (bucket, region, access
- * key, secret). Reading searches File API, S3 (when credentials are available)
- * and the legacy directory so a mid-migration site keeps every capture readable.
+ * key, secret). The legacy 'dataroot' value is no longer offered; upgrades move
+ * that setting to 'files'. Reading still searches File API, S3 (when
+ * credentials are available) and $CFG->dataroot/proctorlink/ so older captures
+ * stay visible.
  *
  * @return string 'files', 'dataroot' or 's3'
  */
 function quizaccess_quizproctoring_image_storage() {
     $storage = (string) get_config('quizaccess_quizproctoring', 'image_storage');
-    if ($storage === 'dataroot' || $storage === 's3') {
-        return $storage;
+    // Dataroot may still be present until upgrade runs; treat it as files for
+    // new writes while reads keep checking the legacy directory.
+    if ($storage === 's3') {
+        return 's3';
     }
     return 'files';
 }

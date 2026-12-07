@@ -85,28 +85,17 @@ if ($hassiteconfig && !empty($USER->id)) {
         ]
     ));
 
-    // Where captured images are written. Site data directory is no longer
-    // offered for new choice, but stays selectable when already configured so
-    // existing installs remain backward compatible. Reading still searches
-    // File API, S3 and the legacy directory.
-    $imagestoragechoices = [
-        'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
-        's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
-    ];
-    $currentimagestorage = (string) get_config('quizaccess_quizproctoring', 'image_storage');
-    if ($currentimagestorage === 'dataroot') {
-        $imagestoragechoices = [
-            'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
-            'dataroot' => get_string('imagestorage_dataroot', 'quizaccess_quizproctoring'),
-            's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
-        ];
-    }
+    // Where new captures are written. Reading still searches File API, S3 and
+    // the legacy site data directory so older images stay visible.
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/image_storage',
         get_string('imagestorage', 'quizaccess_quizproctoring'),
         get_string('imagestorage_help', 'quizaccess_quizproctoring'),
         'files',
-        $imagestoragechoices
+        [
+            'files' => get_string('imagestorage_files', 'quizaccess_quizproctoring'),
+            's3' => get_string('imagestorage_s3', 'quizaccess_quizproctoring'),
+        ]
     ));
 
     // S3 credentials: only when Proctoring image storage is S3. Defaults come

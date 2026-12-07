@@ -1345,5 +1345,16 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120404, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026120405) {
+        // Site data directory is retired as a write target. Switch legacy sites
+        // to Moodle file storage; reads still find images left under dataroot.
+        $storage = get_config('quizaccess_quizproctoring', 'image_storage');
+        if ($storage === false || $storage === null || $storage === '' || $storage === 'dataroot') {
+            set_config('image_storage', 'files', 'quizaccess_quizproctoring');
+        }
+
+        upgrade_plugin_savepoint(true, 2026120405, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }
