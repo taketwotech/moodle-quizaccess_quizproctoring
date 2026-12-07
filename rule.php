@@ -577,10 +577,17 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         } else {
             $photo = quizaccess_quizproctoring_unbound_identity($USER->id, $this->quiz->id);
             if ($photo) {
+                $oldattemptid = (int) ($photo->attemptid ?? 0);
                 $photo->image_status = 'M';
                 $photo->attemptid = $attemptid;
                 $photo->timemodified = time();
                 $DB->update_record('quizaccess_quizproctoring_ma', $photo);
+                quizaccess_quizproctoring_s3_rebind_image_attempt(
+                    $photo,
+                    'quizaccess_quizproctoring_ma',
+                    $oldattemptid,
+                    (int) $attemptid
+                );
             } else {
                 $id = $DB->insert_record('quizaccess_quizproctoring_ma', $record);
                 if ($file['filecount'] > 0) {

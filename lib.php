@@ -373,10 +373,17 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
         if ($main && (int) $main->id !== (int) $photo->id && empty($main->userimg)) {
             $DB->delete_records('quizaccess_quizproctoring_ma', ['id' => $main->id]);
         }
+        $oldattemptid = (int) ($photo->attemptid ?? 0);
         $photo->image_status = 'M';
         $photo->attemptid = $attemptid;
         $photo->timemodified = time();
         $DB->update_record('quizaccess_quizproctoring_ma', $photo);
+        quizaccess_quizproctoring_s3_rebind_image_attempt(
+            $photo,
+            'quizaccess_quizproctoring_ma',
+            $oldattemptid,
+            $attemptid
+        );
         return $photo;
     }
 
@@ -724,6 +731,67 @@ function quizaccess_quizproctoring_s3_delete($key) {
 }
 
 /**
+ * Move an S3 image object when its attempt id is rebound.
+ *
+ * Identity photos are written during preflight with attemptid 0. Binding that
+ * row onto the real attempt changes the S3 key path. Without a move, reports
+ * look under the new attempt id and the main image appears broken.
+ *
+ * @param stdClass $record Image record (id, quizid, userimg set)
+ * @param string $tablename Image table name
+ * @param int $fromattemptid Attempt id the object was stored under
+ * @param int $toattemptid Attempt id it should be readable under
+ * @return bool True when the destination key has the bytes (moved or already there)
+ */
+function quizaccess_quizproctoring_s3_rebind_image_attempt(
+    $record,
+    string $tablename,
+    int $fromattemptid,
+    int $toattemptid
+): bool {
+    if ($fromattemptid === $toattemptid || !quizaccess_quizproctoring_image_is_stored($record) ||
+            empty($record->id)) {
+        return $fromattemptid === $toattemptid;
+    }
+    if (quizaccess_quizproctoring_image_storage() !== 's3') {
+        return true;
+    }
+
+    $from = clone $record;
+    $from->attemptid = $fromattemptid;
+    $to = clone $record;
+    $to->attemptid = $toattemptid;
+    $fromkey = quizaccess_quizproctoring_s3_image_key($from, $tablename);
+    $tokey = quizaccess_quizproctoring_s3_image_key($to, $tablename);
+    if (!$fromkey || !$tokey || $fromkey === $tokey) {
+        return true;
+    }
+
+    // Destination already has the object (retry / already healed).
+    $existing = quizaccess_quizproctoring_s3_get($tokey);
+    if ($existing !== null && $existing !== '') {
+        if ($fromkey !== $tokey) {
+            quizaccess_quizproctoring_s3_delete($fromkey);
+        }
+        return true;
+    }
+
+    $content = quizaccess_quizproctoring_s3_get($fromkey);
+    if ($content === null || $content === '') {
+        return false;
+    }
+    $ok = quizaccess_quizproctoring_s3_put(
+        $tokey,
+        $content,
+        quizaccess_quizproctoring_image_mimetype($record->userimg, $content)
+    );
+    if ($ok) {
+        quizaccess_quizproctoring_s3_delete($fromkey);
+    }
+    return $ok;
+}
+
+/**
  * Remove every proctoring object under the quizproctoring/ prefix.
  *
  * @return void
@@ -1046,6 +1114,27 @@ function quizaccess_quizproctoring_get_image_content($record, $tablename = 'quiz
                     return $content;
                 }
             }
+            // Identity photos saved before the attempt opens live under
+            // attemptid 0. After bind, heal the key so later reads stay on the
+            // attempt path.
+            $attemptid = (int) ($record->attemptid ?? 0);
+            if (
+                $tablename === 'quizaccess_quizproctoring_ma' &&
+                $attemptid > 0 &&
+                quizaccess_quizproctoring_s3_rebind_image_attempt(
+                    $record,
+                    $tablename,
+                    0,
+                    $attemptid
+                )
+            ) {
+                $content = quizaccess_quizproctoring_s3_get(
+                    quizaccess_quizproctoring_s3_image_key($record, $tablename)
+                );
+                if ($content !== null && $content !== '') {
+                    return $content;
+                }
+            }
             continue;
         }
         $path = quizaccess_quizproctoring_image_dir() . $record->userimg;
@@ -1148,6 +1237,24 @@ function quizaccess_quizproctoring_get_image_temp_path($record, $tablename = 'qu
             $s3key = quizaccess_quizproctoring_s3_image_key($record, $tablename);
             if ($s3key) {
                 $content = quizaccess_quizproctoring_s3_get($s3key);
+                if ($content !== null && $content !== '' && file_put_contents($temppath, $content) !== false) {
+                    return $temppath;
+                }
+            }
+            $attemptid = (int) ($record->attemptid ?? 0);
+            if (
+                $tablename === 'quizaccess_quizproctoring_ma' &&
+                $attemptid > 0 &&
+                quizaccess_quizproctoring_s3_rebind_image_attempt(
+                    $record,
+                    $tablename,
+                    0,
+                    $attemptid
+                )
+            ) {
+                $content = quizaccess_quizproctoring_s3_get(
+                    quizaccess_quizproctoring_s3_image_key($record, $tablename)
+                );
                 if ($content !== null && $content !== '' && file_put_contents($temppath, $content) !== false) {
                     return $temppath;
                 }
@@ -3421,7 +3528,10 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
             $record->attemptid,
             QUIZACCESS_QUIZPROCTORING_REPROCESS_API_TIMEOUT
         );
-        $validate = \quizaccess_quizproctoring\api::validate($response, $data1, '', true);
+        // No identity bytes available (missing main image). Still honour the
+        // quiz eye-check setting — do not force eyesnotopened on every blink.
+        $eyecheckon = $proctoringdata && (int) $proctoringdata->enableeyecheck === 1;
+        $validate = \quizaccess_quizproctoring\api::validate($response, $data1, '', $eyecheckon);
     }
 
     // Verify live compares the identity photo with the profile picture when
@@ -3940,12 +4050,23 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
         }
     }
     if ($main) {
+        $oldattemptid = (int) ($main->attemptid ?? 0);
         $fields->id = $main->id;
         $fields->attemptid = $attemptid;
         if ($main->image_status !== 'M') {
             $fields->image_status = 'M';
         }
         $DB->update_record('quizaccess_quizproctoring_ma', $fields);
+        if (!empty($main->userimg)) {
+            $moved = clone $main;
+            $moved->attemptid = $attemptid;
+            quizaccess_quizproctoring_s3_rebind_image_attempt(
+                $moved,
+                'quizaccess_quizproctoring_ma',
+                $oldattemptid,
+                $attemptid
+            );
+        }
         return;
     }
 
