@@ -11,6 +11,11 @@
     * roomid - LiveKit room identifier
     * quizurl - URL back to quiz view
     * reporturl - URL to proctoring report
+    * isadmin - Whether the viewer is a site administrator
+    * hasgroups - Whether proctoring groups are available for admin filtering
+    * groups - Array of {id, name, selected} for the admin group dropdown
+    * groupswitchurl - Base room.php URL used when switching groups
+    * filterbygroup - Label for the group dropdown
 }}
 <div class="proctorlink-teacher-room-wrapper">
     <div class="proctorlink-teacher-header d-flex flex-wrap align-items-center justify-content-between bg-white rounded shadow-sm border" style="padding: 12px 20px; min-height: 60px; margin-bottom: 12px;">
@@ -32,6 +37,18 @@
             </div>
         </div>
         <div class="header-controls d-flex align-items-center flex-wrap mt-2 mt-md-0" style="gap: 14px;">
+            {{#isadmin}}
+            {{#hasgroups}}
+            <div class="proctorlink-group-filter d-flex align-items-center">
+                <label for="proctorlink-group-select" class="small text-muted mb-0 mr-2 me-2 font-weight-bold text-nowrap">{{filterbygroup}}:</label>
+                <select id="proctorlink-group-select" class="form-select form-select-sm custom-select custom-select-sm" style="width: auto; min-width: 160px; height: 34px; font-size: 0.85rem; border-radius: 6px;" data-baseurl="{{groupswitchurl}}">
+                    {{#groups}}
+                    <option value="{{id}}" {{#selected}}selected{{/selected}}>{{name}}</option>
+                    {{/groups}}
+                </select>
+            </div>
+            {{/hasgroups}}
+            {{/isadmin}}
             <div id="proctorlink-video-size-wrap" class="video-size-container d-none align-items-center">
                 <label for="proctorlink-video-size-select" class="small text-muted mb-0 mr-2 me-2 font-weight-bold text-nowrap">Video Size:</label>
                 <select id="proctorlink-video-size-select" class="form-select form-select-sm custom-select custom-select-sm" style="width: auto; height: 34px; font-size: 0.85rem; border-radius: 6px;">
@@ -57,6 +74,17 @@
     var iframe = document.getElementById('proctorlink-teacher-iframe');
     var statusBadge = document.getElementById('proctorlink-teacher-status');
     var studentsBadge = document.getElementById('proctorlink-active-students');
+    var groupSelect = document.getElementById('proctorlink-group-select');
+
+    // Admin group switch rebuilds room.php with the selected group room only for this session.
+    if (groupSelect) {
+        groupSelect.addEventListener('change', function() {
+            var base = this.getAttribute('data-baseurl') || window.location.pathname;
+            var url = new URL(base, window.location.origin);
+            url.searchParams.set('groupid', this.value);
+            window.location.href = url.toString();
+        });
+    }
 
     if (sizeSelect && iframe) {
         sizeSelect.addEventListener('change', function() {

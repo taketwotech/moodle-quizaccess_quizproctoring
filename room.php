@@ -60,15 +60,39 @@ if (!empty($proctorrecord->enableteacherproctor)) {
     $PAGE->add_body_class('drawer-closed');
     $proctoringgrouping = $DB->get_record('groupings', ['name' => 'proctoring', 'courseid' => $course->id]);
     $usergroup = '';
+    // Only the primary (super) admin can switch across all groups and bypass the proctor limit.
+    $isadmin = is_primary_admin($USER->id);
+    $groupoptions = [];
+    $selectedgroupid = optional_param('groupid', 0, PARAM_INT);
 
     if ($proctoringgrouping) {
-        $sql = "SELECT g.name
-                FROM {groups} g
-                JOIN {groupings_groups} gg ON g.id = gg.groupid
-                JOIN {groups_members} gm ON g.id = gm.groupid
-                WHERE gg.groupingid = :groupingid
-                AND gm.userid = :userid";
-        $usergroup = $DB->get_field_sql($sql, ['groupingid' => $proctoringgrouping->id, 'userid' => $USER->id]);
+        if ($isadmin) {
+            // Admins can monitor any proctoring group; dropdown switches the LiveKit room.
+            $admingroups = groups_get_all_groups($course->id, 0, $proctoringgrouping->id);
+            if (!empty($admingroups)) {
+                if ($selectedgroupid <= 0 || !isset($admingroups[$selectedgroupid])) {
+                    $selectedgroupid = (int) reset($admingroups)->id;
+                }
+                foreach ($admingroups as $group) {
+                    $groupoptions[] = [
+                        'id' => (int) $group->id,
+                        'name' => format_string($group->name),
+                        'selected' => $selectedgroupid === (int) $group->id,
+                    ];
+                    if ($selectedgroupid === (int) $group->id) {
+                        $usergroup = $group->name;
+                    }
+                }
+            }
+        } else {
+            $sql = "SELECT g.name
+                    FROM {groups} g
+                    JOIN {groupings_groups} gg ON g.id = gg.groupid
+                    JOIN {groups_members} gm ON g.id = gm.groupid
+                    WHERE gg.groupingid = :groupingid
+                    AND gm.userid = :userid";
+            $usergroup = $DB->get_field_sql($sql, ['groupingid' => $proctoringgrouping->id, 'userid' => $USER->id]);
+        }
     }
     $PAGE->requires->jquery();
     $PAGE->requires->js(new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/validatelang.js'));
@@ -90,9 +114,16 @@ if (!empty($proctorrecord->enableteacherproctor)) {
         'examname' => $quizname,
         'coursename' => $coursename,
         'embedheader' => 1,
+        'isadmin' => $isadmin ? 1 : 0,
     ];
 
     $teacheriframeurl = $teacherurl . '?' . http_build_query($teacherparams, '', '&', PHP_QUERY_RFC3986);
+
+    $groupswitchurl = (new moodle_url('/mod/quiz/accessrule/quizproctoring/room.php', [
+        'cmid' => $cmid,
+        'room' => $room,
+        'teacher' => 'teacher',
+    ]))->out(false);
 
     echo $OUTPUT->header();
     echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_quizproctoring\output\page(
@@ -108,6 +139,11 @@ if (!empty($proctorrecord->enableteacherproctor)) {
                 'cmid' => $cmid,
                 'quizid' => $room,
             ]))->out(false),
+            'isadmin' => $isadmin,
+            'hasgroups' => !empty($groupoptions),
+            'groups' => $groupoptions,
+            'groupswitchurl' => $groupswitchurl,
+            'filterbygroup' => get_string('filterbygroup', 'quizaccess_quizproctoring'),
         ]
     ));
     echo $OUTPUT->footer();
