@@ -216,6 +216,17 @@ if ($hassiteconfig && !empty($USER->id)) {
         1
     ));
 
+    $settings->add(new admin_setting_configselect(
+        'quizaccess_quizproctoring/score_manipulation',
+        get_string('scoremanipulation', 'quizaccess_quizproctoring'),
+        get_string('scoremanipulation_help', 'quizaccess_quizproctoring'),
+        0,
+        [
+            0 => get_string('no'),
+            1 => get_string('yes'),
+        ]
+    ));
+
     $emailthresholds = [
         0 => get_string('disabled', 'quizaccess_quizproctoring'),
     ];

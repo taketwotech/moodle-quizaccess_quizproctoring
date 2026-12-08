@@ -116,13 +116,12 @@ class get_attempt_summary extends external_api {
         ]))->out(false);
 
         return [
+            self::row('proctoringmode', self::proctoring_mode($attempt)),
             self::row('attemptstudent', fullname($user)),
             self::row('username', $user->username),
             self::row('email', $user->email),
-            self::row('attemptnumber', (string) (int) $attempt->attempt),
-            self::row('userreport_attemptid', (string) (int) $attempt->id, $reviewurl),
+            self::row('attemptsreview', get_string('attemptsreviewlink', 'quizaccess_quizproctoring'), $reviewurl),
             self::row('quizstatus', $states[$attempt->state] ?? ($attempt->state ?: '-')),
-            self::row('proctoringmode', self::proctoring_mode($attempt)),
             self::row('startedat', $started),
             self::row('submittedat', $submitted),
             self::row('attemptduration', $duration),

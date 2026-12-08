@@ -11757,12 +11757,15 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (applyTabSwitchServerResponse(response, attemptid)) {
                 return null;
             }
-            // The saved alert's own sentence carries the remaining count.
-            // The local copy is only a stand-in when that sentence is absent.
-            if (response && response.left !== undefined && response.left !== null && response.left !== '') {
+            // Only sync remaining count when this tab switch spends a warning.
+            if (proctorlinkWarningCounts.tabswitch &&
+                    response && response.left !== undefined && response.left !== null && response.left !== '') {
                 localStorage.setItem('warningThreshold', JSON.stringify(Number(response.left)));
             }
-            var text = response && response.error ? response.error : message;
+            // When tab switches are not counted, keep the plain warning text.
+            var text = proctorlinkWarningCounts.tabswitch && response && response.error
+                ? response.error
+                : message;
             if (text) {
                 $(document).trigger('popup', text);
             }
@@ -11773,7 +11776,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (applyTabSwitchServerResponse(payload, attemptid)) {
                 return;
             }
-            if (payload && payload.error) {
+            if (payload && payload.error && proctorlinkWarningCounts.tabswitch) {
                 $(document).trigger('popup', payload.error);
                 return;
             }

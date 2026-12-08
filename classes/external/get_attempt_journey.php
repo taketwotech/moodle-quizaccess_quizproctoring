@@ -226,15 +226,18 @@ class get_attempt_journey extends external_api {
         }
         unset($event);
         $events = array_merge($events, $approved);
+        $scoremanipulation = quizaccess_quizproctoring_score_manipulation_enabled();
         // Approve help is only for face-mismatch (impersonation) captures.
         $showapprovehelp = false;
-        foreach ($events as $event) {
-            if (!empty($event['canapprove']) || !empty($event['isapproved'])) {
-                $showapprovehelp = true;
-                break;
+        if ($scoremanipulation) {
+            foreach ($events as $event) {
+                if (!empty($event['canapprove']) || !empty($event['isapproved'])) {
+                    $showapprovehelp = true;
+                    break;
+                }
             }
         }
-        if ($attemptinprogress) {
+        if ($attemptinprogress || !$scoremanipulation) {
             foreach ($events as &$event) {
                 $event['canapprove'] = false;
             }
@@ -255,7 +258,7 @@ class get_attempt_journey extends external_api {
         $hasapprovedimage = $lastapproval !== false && $lastapproval !== null && (int) $lastapproval > 0;
         // Show at the top when approvals are waiting for a score pass; hide after
         // recalculate until the admin approves more images in this attempt.
-        $needrecalculate = !$attemptinprogress && $hasapprovedimage && (
+        $needrecalculate = $scoremanipulation && !$attemptinprogress && $hasapprovedimage && (
             !$hasrecalculated || (int) $lastapproval > (int) $recalctime
         );
 

@@ -70,6 +70,14 @@ class recalculate_attempt_score extends external_api {
         $context = \context_module::instance($cm->id);
         self::validate_context($context);
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+        if (!quizaccess_quizproctoring_score_manipulation_enabled()) {
+            throw new moodle_exception(
+                'nopermissions',
+                'error',
+                '',
+                get_string('recalculateproctorscore', 'quizaccess_quizproctoring')
+            );
+        }
 
         if ((string) $attempt->state === 'inprogress') {
             throw new moodle_exception('attemptinprogress', 'quizaccess_quizproctoring');

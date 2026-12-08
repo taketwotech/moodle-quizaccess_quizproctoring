@@ -24,6 +24,7 @@
  */
 
 require_once(__DIR__ . '/../../../../config.php');
+require_once(__DIR__ . '/lib.php');
 
 $PAGE->set_url(new moodle_url('/mod/quiz/accessrule/quizproctoring/room.php'));
 $room = required_param('room', PARAM_INT);
@@ -46,12 +47,14 @@ if (class_exists('\mod_quiz\quiz_settings')) {
     $quizname = $DB->get_field('quiz', 'name', ['id' => $room]) ?: '';
 }
 require_login($course, true, $cm);
-$proctorrecord = $DB->get_record('quizaccess_quizproctoring', ['quizid' => $room]);
+$proctorrecord = quizaccess_quizproctoring_effective_settings(
+    $DB->get_record('quizaccess_quizproctoring', ['quizid' => $room])
+);
 // Only live proctoring publishes anything to the live room. Screen sharing is
 // captured locally in the student's browser, so without this a teacher reaching
 // this URL directly on a screen-sharing-only quiz would sit on an empty page
 // waiting for students who are never going to appear.
-if (!empty($proctorrecord->enableteacherproctor)) {
+if (!empty($proctorrecord) && !empty($proctorrecord->enableteacherproctor)) {
     if (!has_capability('quizaccess/quizproctoring:quizproctoringonlinestudent', $context)) {
         redirect(new moodle_url('/mod/quiz/view.php', ['id' => $cmid]));
     }

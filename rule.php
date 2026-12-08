@@ -140,14 +140,13 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // Only live proctoring puts a student in the live room. Screen sharing is
         // captured in the student's own browser and never published, so a
         // screen-sharing-only quiz has an empty room and the button would lead
-        // the teacher to a page with nothing on it.
-        if (
-            $DB->record_exists_select(
-                'quizaccess_quizproctoring',
-                'quizid = :quizid AND enableteacherproctor = 1',
-                ['quizid' => $getquiz->instance]
-            )
-        ) {
+        // the teacher to a page with nothing on it. Use effective settings so
+        // screenshareonly (which forces live proctoring off) hides the button
+        // even when the stored enableteacherproctor flag is still Yes.
+        $proctorsettings = quizaccess_quizproctoring_effective_settings(
+            $DB->get_record('quizaccess_quizproctoring', ['quizid' => $getquiz->instance])
+        );
+        if (!empty($proctorsettings) && !empty($proctorsettings->enableteacherproctor)) {
             if (has_capability('quizaccess/quizproctoring:quizproctoringonlinestudent', $context)) {
                 $button = $OUTPUT->single_button(
                     new moodle_url('/mod/quiz/accessrule/quizproctoring/room.php', [
@@ -879,6 +878,8 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // Everything else is hidden, and save_settings() turns off the ones
         // that would otherwise still take effect.
         $screenshareonlyhidden = [
+            // Live proctoring needs the webcam stream; hide it with screen-only.
+            'enableteacherproctor',
             'enableprofilematch',
             'enablerecordaudio',
             'time_interval',

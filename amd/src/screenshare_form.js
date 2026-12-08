@@ -11,12 +11,20 @@ define([], function() {
             }
             var seb = document.getElementById('id_seb_requiresafeexambrowser');
             var face = document.getElementById('id_warn_on_facetrack');
+            var live = document.getElementById('id_enableteacherproctor');
             var clearFaceCount = function() {
                 if (!face || !face.checked) {
                     return;
                 }
                 face.checked = false;
                 face.dispatchEvent(new Event('change', {bubbles: true}));
+            };
+            var clearLiveProctor = function() {
+                if (!live || live.value === '0') {
+                    return;
+                }
+                live.value = '0';
+                live.dispatchEvent(new Event('change', {bubbles: true}));
             };
             var sebBlocksShare = function() {
                 if (seb) {
@@ -42,10 +50,12 @@ define([], function() {
             only.addEventListener('change', function() {
                 if (only.value === '1') {
                     clearFaceCount();
+                    clearLiveProctor();
                 }
             });
             if (only.value === '1') {
                 clearFaceCount();
+                clearLiveProctor();
             }
             if (seb) {
                 seb.addEventListener('change', applySebBlock);

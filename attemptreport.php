@@ -105,7 +105,7 @@ $storerecord = quizaccess_quizproctoring_effective_settings(
 );
 $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
 $pendingcount = quizaccess_quizproctoring_count_pending_images($quizid);
-$showscore = quizaccess_quizproctoring_session_mode($storerecord) !== 'monitor';
+$showscore = quizaccess_quizproctoring_shows_proctor_score($storerecord);
 if (!$showscore) {
     $scoreband = '';
     $reporturl->remove_params('scoreband');

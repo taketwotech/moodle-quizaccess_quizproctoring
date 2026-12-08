@@ -2718,7 +2718,8 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
 
 .attempt-journey-list li {
     display: grid;
-    grid-template-columns: minmax(6.5rem, 11rem) minmax(0, 1fr) auto;
+    /* Fixed media column so "Mark as approved" does not shift thumbnails. */
+    grid-template-columns: minmax(6.5rem, 11rem) minmax(0, 1fr) 10rem;
     align-items: start;
     gap: 8px 14px;
     margin: 0;
@@ -2786,14 +2787,19 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
 .attempt-journey-media {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     gap: 6px;
+    width: 10rem;
+    max-width: 10rem;
 }
 
 .attempt-journey button.btn.attempt-journey-approve,
 .attempt-journey .attempt-journey-approve {
-    white-space: nowrap;
-    padding: 4px 10px;
+    white-space: normal;
+    width: 100%;
+    max-width: 10rem;
+    line-height: 1.2;
+    padding: 4px 8px;
     color: #0f172a !important;
     font-weight: 700;
     background-color: #fef3c7 !important;
@@ -2930,7 +2936,7 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
 
 @media (max-width: 767px) {
     .attempt-journey-list li {
-        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-columns: minmax(0, 1fr) 10rem;
     }
 
     .attempt-journey-time {

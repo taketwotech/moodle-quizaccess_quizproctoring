@@ -1356,5 +1356,14 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120405, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026120800) {
+        // Approve / recalculate stay off until an admin turns Score manipulation on.
+        if (get_config('quizaccess_quizproctoring', 'score_manipulation') === false) {
+            set_config('score_manipulation', 0, 'quizaccess_quizproctoring');
+        }
+
+        upgrade_plugin_savepoint(true, 2026120800, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

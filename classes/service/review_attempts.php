@@ -78,7 +78,7 @@ function quizaccess_quizproctoring_service_review_attempts(
     $settings = quizaccess_quizproctoring_effective_settings(
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
     );
-    $showscore = quizaccess_quizproctoring_session_mode($settings) !== 'monitor';
+    $showscore = quizaccess_quizproctoring_shows_proctor_score($settings);
 
     $columns = ['qa.attempt'];
     if ($showscore) {

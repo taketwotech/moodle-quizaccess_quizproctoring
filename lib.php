@@ -3078,18 +3078,10 @@ function quizproctoring_storeimage(
                     quizproctoring_autosubmit_attempt($USER->id, $quizid, $attemptid)
                 );
             } else {
-                // An uncounted face alert still pops up. It is not tied to the
-                // remaining-warning number, because it did not use one. Focus
-                // alerts are the same: stored and shown, and they do not spend
-                // a warning.
-                $showremaining = $thiscounts || !in_array(
-                    $status,
-                    array_merge(
-                        quizaccess_quizproctoring_face_alert_statuses(),
-                        [QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED]
-                    ),
-                    true
-                );
+                // Uncounted alerts (tab switch off, face alerts off, focus) still
+                // pop up and are still stored, but they must not say how many
+                // warnings are left: that number did not change.
+                $showremaining = $thiscounts;
                 if ($status && $showremaining) {
                     $left = $quizaccessquizproctoring->warning_threshold - $countedalerts;
                     if ($COURSE->lang == 'fr' || $COURSE->lang == 'fr_ca') {
@@ -4112,6 +4104,30 @@ function quizaccess_quizproctoring_session_mode($settings) {
         return $mode;
     }
     return 'monitor';
+}
+
+/**
+ * Whether this quiz shows and calculates a proctor score.
+ *
+ * Plain Monitor does not score. session_mode() bills screen-sharing-only as
+ * Monitor, but the stored proctoring mode still decides scoring: Verify later
+ * and Verify live keep the report column and findings from tab switches and
+ * screen captures.
+ *
+ * @param stdClass|false|null $settings Quiz proctoring settings
+ * @return bool
+ */
+function quizaccess_quizproctoring_shows_proctor_score($settings) {
+    if (empty($settings) || empty($settings->enableproctoring)) {
+        return false;
+    }
+    // Read proctoringmode directly. session_mode() forces monitor when
+    // screenshareonly is on (billing), which would hide the score column.
+    $mode = $settings->proctoringmode ?? '';
+    if (!in_array($mode, ['monitor', 'verify_later', 'verify_live'], true)) {
+        $mode = 'monitor';
+    }
+    return $mode !== 'monitor';
 }
 
 /**
@@ -5147,20 +5163,19 @@ function quizaccess_quizproctoring_proctor_failed_finding($attempt, array $findi
  *
  * Verify later waits until the stored frames have a response. A score written
  * while they are still pending would be the attempt without its face check.
- * Monitor does not score: that mode records the attempt and does not judge it.
+ * Plain Monitor does not score: that mode records the attempt and does not judge it.
+ * Screen sharing only with Verify later or Verify live still scores from tab
+ * and screen evidence.
  *
  * @param stdClass $attempt Row from quiz_attempts
  * @return stdClass|null The stored score row, or null when the quiz is not proctored,
- *         its mode is monitor, or its Verify later frames are still pending
+ *         its mode does not score, or its Verify later frames are still pending
  */
 function quizaccess_quizproctoring_score_attempt($attempt) {
     global $DB;
 
     $settings = quizaccess_quizproctoring_get_quiz_settings($attempt->quiz);
-    if (empty($settings) || empty($settings->enableproctoring)) {
-        return null;
-    }
-    if (quizaccess_quizproctoring_session_mode($settings) === 'monitor') {
+    if (!quizaccess_quizproctoring_shows_proctor_score($settings)) {
         return null;
     }
     if (quizaccess_quizproctoring_attempt_awaiting_image_response($attempt->id, $settings)) {
@@ -5234,7 +5249,8 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
  * written, which is what picks up a Verify later analysis landing after the
  * attempt finished. Verify later is left out of this pass while any stored
  * frame is still pending: the score is written once that response is in.
- * Monitor, including screen sharing only, is left out entirely.
+ * Plain Monitor is left out. Screen sharing only is included: it is billed as
+ * Monitor but still scores from tab and screen evidence.
  *
  * @param int $limit Attempts per run
  * @return array scored and skipped counts
@@ -5255,7 +5271,6 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
                AND qa.preview = 0
                AND qp.enableproctoring = 1
                AND qp.proctoringmode IN (:scorelater, :scorelive)
-               AND (qp.screenshareonly = 0 OR qp.screenshareonly IS NULL)
                AND NOT (
                     qp.proctoringmode = :verifylater
                     AND (qp.screenshareonly = 0 OR qp.screenshareonly IS NULL)
@@ -5325,6 +5340,17 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
 function quizaccess_quizproctoring_score_basis() {
     $basis = get_config('quizaccess_quizproctoring', 'score_basis');
     return $basis === 'evidence' ? 'evidence' : 'evidenceandquiz';
+}
+
+/**
+ * Whether reviewers may Approve face-mismatch images and Recalculate scores.
+ *
+ * Site setting Score manipulation. Default No.
+ *
+ * @return bool
+ */
+function quizaccess_quizproctoring_score_manipulation_enabled() {
+    return (int) get_config('quizaccess_quizproctoring', 'score_manipulation') === 1;
 }
 
 /** A proctoring signal and an answer this far apart are treated as one finding. */

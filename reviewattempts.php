@@ -76,7 +76,7 @@ if ($proctoringimageshow == 1) {
     // on the first visit and the attempts table stays empty until refresh.
     $lightboxjs = (new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/js/lightbox.min.js'))->out(false);
 
-    $showscore = quizaccess_quizproctoring_session_mode($storerecord) !== 'monitor';
+    $showscore = quizaccess_quizproctoring_shows_proctor_score($storerecord);
     $columns = $showscore
         ? [true, true, true, true, true, false, false]
         : [true, true, true, true, false, false];
