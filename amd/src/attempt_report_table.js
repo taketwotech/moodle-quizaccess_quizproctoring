@@ -60,6 +60,51 @@ define([
     };
 
     /**
+     * Pill colour for a proctor score percentage.
+     *
+     * @param {number} score Score 0-100
+     * @return {string}
+     */
+    var scoreTone = function(score) {
+        if (score >= 100) {
+            return 'blue';
+        }
+        if (score >= 85) {
+            return 'green';
+        }
+        if (score >= 51) {
+            return 'amber';
+        }
+        return 'red';
+    };
+
+    /**
+     * Replace the score pill on the report row for this attempt.
+     *
+     * @param {number} attemptid Attempt id
+     * @param {string} scoreLabel Score text such as "97%"
+     */
+    var updateReportScore = function(attemptid, scoreLabel) {
+        var scoreNum = parseInt(scoreLabel, 10);
+        if (isNaN(scoreNum)) {
+            return;
+        }
+        var tone = scoreTone(scoreNum);
+        var journeyBtn = $('#attemptoverviewtable .attempt-overview-journey[data-attemptid="' +
+            attemptid + '"]');
+        if (!journeyBtn.length) {
+            return;
+        }
+        var pill = journeyBtn.find('.attempt-overview-pill, .attempt-overview-unscored');
+        var classes = 'attempt-overview-pill attempt-overview-pill-' + tone;
+        if (pill.length) {
+            pill.attr('class', classes).text(scoreLabel);
+            return;
+        }
+        journeyBtn.html('<span class="' + classes + '">' + scoreLabel + '</span>');
+    };
+
+    /**
      * Load the attempt journey and show it.
      *
      * @param {number} cmid Course module id
@@ -119,6 +164,10 @@ define([
                             var recalculate = root.find('.attempt-journey-recalculate');
                             recalculate.attr('data-recalculated', '0');
                             recalculate.removeClass('hidden').css('display', '').show();
+                            // Hide the approve help once nothing is left to approve.
+                            if (!root.find('.attempt-journey-approve').length) {
+                                root.find('.attempt-journey-help').addClass('hidden').hide();
+                            }
                             return Str.get_string('approvedbyteacher', 'quizaccess_quizproctoring').then(function(approved) {
                                 var extra = item.find('.attempt-journey-extra');
                                 var note = '(' + approved + ')';
@@ -140,16 +189,34 @@ define([
                 }
                 button.prop('disabled', true);
                 var journey = root.find('.attempt-journey');
+                var attemptid = parseInt(
+                    button.attr('data-attemptid') || journey.attr('data-attemptid'),
+                    10
+                );
                 Service.call('recalculate_attempt_score', {
                     cmid: parseInt(button.attr('data-cmid') || journey.attr('data-cmid'), 10),
-                    attemptid: parseInt(button.attr('data-attemptid') || journey.attr('data-attemptid'), 10),
-                }).then(function() {
-                    // Hide until more images are approved on this attempt.
+                    attemptid: attemptid,
+                }).then(function(response) {
+                    // Keep the journey open for this student; refresh the score
+                    // pill on the report row instead of reloading the page.
                     journey.attr('data-recalculated', '1');
                     button.attr('data-recalculated', '1');
                     button.addClass('hidden').hide();
-                    modal.hide();
-                    window.location.reload();
+                    button.prop('disabled', false);
+                    if (response && response.hasscore && response.score) {
+                        updateReportScore(attemptid, response.score);
+                        return Str.get_string(
+                            'recalculatescoreupdated',
+                            'quizaccess_quizproctoring',
+                            response.score
+                        ).then(function(msg) {
+                            Notification.addNotification({
+                                message: msg,
+                                type: 'success',
+                            });
+                            return null;
+                        });
+                    }
                     return null;
                 }).catch(function(error) {
                     button.prop('disabled', false);

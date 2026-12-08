@@ -702,13 +702,37 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
      * @param MoodleQuickForm $mform moodle quicl form
      */
     public static function add_settings_form_fields(mod_quiz_mod_form $quizform, MoodleQuickForm $mform) {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+
         // Allow to enable the access rule only if the Mobile services are enabled.
         $mform->addElement('selectyesno', 'enableproctoring', get_string('enableproctoring', 'quizaccess_quizproctoring'));
         $mform->addHelpButton('enableproctoring', 'enableproctoring', 'quizaccess_quizproctoring');
         $mform->setDefault('enableproctoring', 0);
 
-        global $CFG;
-        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+        // No credits left: new quizzes (and quizzes that are not already
+        // proctored) cannot turn Enable proctoring on. Use disabledIf rather
+        // than hardFreeze so hideIf on the other proctoring fields still works.
+        $quizid = (int) $quizform->get_instance();
+        $alreadyenabled = $quizid
+            ? (int) $DB->get_field('quizaccess_quizproctoring', 'enableproctoring', ['quizid' => $quizid])
+            : 0;
+        $lockproctoring = quizaccess_quizproctoring_credits_exhausted() && !$alreadyenabled;
+        $mform->addElement('hidden', 'proctoringcreditlock', $lockproctoring ? 1 : 0);
+        $mform->setType('proctoringcreditlock', PARAM_INT);
+        if ($lockproctoring) {
+            $mform->setDefault('enableproctoring', 0);
+            $mform->disabledIf('enableproctoring', 'proctoringcreditlock', 'eq', 1);
+            $mform->addElement(
+                'static',
+                'enableproctoringcreditsexhaustednotice',
+                '',
+                html_writer::div(
+                    get_string('enableproctoringcreditsexhausted', 'quizaccess_quizproctoring'),
+                    'alert alert-warning mb-2'
+                )
+            );
+        }
 
         $refreshlink = self::refresh_plan_link($quizform);
         $planstatus = quizaccess_quizproctoring_build_plan_status_html($refreshlink);
@@ -891,6 +915,28 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         foreach ($screenshareonlyhidden as $name) {
             $mform->hideIf($name, 'screenshareonly', 'eq', '1');
         }
+
+        // When credits are exhausted, also hide every option that normally
+        // depends on Enable proctoring. disabledIf leaves enableproctoring as
+        // No, so these hideIf rules keep the rest of the form collapsed.
+        if ($lockproctoring) {
+            foreach ([
+                'proctoringmode',
+                'enableteacherproctor',
+                'enablescreenshare',
+                'screenshareonly',
+                'enableprofilematch',
+                'enablerecordaudio',
+                'time_interval',
+                'warning_threshold',
+                'warn_on_tabswitch',
+                'warn_on_facetrack',
+            ] as $name) {
+                if ($mform->elementExists($name)) {
+                    $mform->hideIf($name, 'proctoringcreditlock', 'eq', 1);
+                }
+            }
+        }
     }
 
     /**
@@ -911,6 +957,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $files,
         mod_quiz_mod_form $quizform
     ) {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+
         $threshold = isset($data['warning_threshold']) ? (int) $data['warning_threshold'] : 0;
         // Screen sharing only has no webcam, so face alerts are forced off and
         // cannot be the alert type that satisfies a threshold.
@@ -927,6 +976,18 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 'warnalertsnoneselected',
                 'quizaccess_quizproctoring'
             );
+        }
+        if (!empty($data['enableproctoring']) && quizaccess_quizproctoring_credits_exhausted()) {
+            $quizid = (int) $quizform->get_instance();
+            $alreadyenabled = $quizid
+                ? (int) $DB->get_field('quizaccess_quizproctoring', 'enableproctoring', ['quizid' => $quizid])
+                : 0;
+            if (!$alreadyenabled) {
+                $errors['enableproctoring'] = get_string(
+                    'enableproctoringcreditsexhausted',
+                    'quizaccess_quizproctoring'
+                );
+            }
         }
         return $errors;
     }
@@ -956,7 +1017,19 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
      * @param stdClass $quiz
      */
     public static function save_settings($quiz) {
-        global $DB;
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
+        // Credits exhausted: do not newly enable proctoring on create/edit.
+        if (!empty($quiz->enableproctoring) && quizaccess_quizproctoring_credits_exhausted()) {
+            $alreadyenabled = (int) $DB->get_field(
+                'quizaccess_quizproctoring',
+                'enableproctoring',
+                ['quizid' => $quiz->id]
+            );
+            if (!$alreadyenabled) {
+                $quiz->enableproctoring = 0;
+            }
+        }
         if (empty($quiz->enableproctoring)) {
             $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
             $record = new stdClass();

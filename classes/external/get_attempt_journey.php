@@ -227,11 +227,11 @@ class get_attempt_journey extends external_api {
         unset($event);
         $events = array_merge($events, $approved);
         $scoremanipulation = quizaccess_quizproctoring_score_manipulation_enabled();
-        // Approve help is only for face-mismatch (impersonation) captures.
+        // Help only while at least one face-mismatch capture can still be approved.
         $showapprovehelp = false;
-        if ($scoremanipulation) {
+        if ($scoremanipulation && !$attemptinprogress) {
             foreach ($events as $event) {
-                if (!empty($event['canapprove']) || !empty($event['isapproved'])) {
+                if (!empty($event['canapprove'])) {
                     $showapprovehelp = true;
                     break;
                 }

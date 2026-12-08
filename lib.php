@@ -3817,6 +3817,28 @@ function quizaccess_quizproctoring_is_credit_plan(array $display) {
 }
 
 /**
+ * Whether remaining credits cannot cover even Monitor (1 credit).
+ *
+ * Applies to credit plans and subscription plans that meter credits. Session-only
+ * plans without credit metering are not treated as exhausted here.
+ *
+ * @return bool
+ */
+function quizaccess_quizproctoring_credits_exhausted() {
+    $display = quizaccess_quizproctoring_get_plan_display();
+    if (!is_array($display)) {
+        $display = [];
+    }
+    $usescredits = quizaccess_quizproctoring_is_credit_plan($display)
+        || (int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits');
+    if (!$usescredits) {
+        return false;
+    }
+    [$remaining] = quizaccess_quizproctoring_get_plan_credits($display);
+    return $remaining < quizaccess_quizproctoring_mode_credit_cost('monitor');
+}
+
+/**
  * Whether this attempt's images should be sent to /validate.
  *
  * No stored decision (older plugin, or /create-session failed) means analyse,

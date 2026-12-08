@@ -308,7 +308,9 @@ class tabsessions {
                     ? userdate($returnedat, get_string('strftimerecent', 'langconfig'))
                     : get_string('journeystillaway', 'quizaccess_quizproctoring'),
                 'durationstr' => $returnedat
-                    ? format_time($duration)
+                    ? ($duration > 0
+                        ? format_time($duration)
+                        : get_string('journeytimeawayundersecond', 'quizaccess_quizproctoring'))
                     : get_string('journeytabopen', 'quizaccess_quizproctoring'),
                 'leftquestion' => $leftquestion,
                 'hasleftquestion' => $leftquestion !== '',
