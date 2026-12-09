@@ -4091,6 +4091,77 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Attempt id from the quiz iframe URL or its response form.
+     *
+     * Start attempt can land on attempt.php before ?attempt= is visible on the
+     * parent, and Verify later must still open the camera from that id.
+     *
+     * @param {Location|URL|null} loc Iframe location when known
+     * @param {HTMLIFrameElement|null} [iframe]
+     * @param {number|string|null} [fallback]
+     * @return {number|null}
+     */
+    function resolveAttemptIdFromQuizIframe(loc, iframe, fallback) {
+        var fromLoc = loc ? parseAttemptIdFromLocation(loc) : null;
+        if (fromLoc) {
+            return fromLoc;
+        }
+        try {
+            var frame = iframe || document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME);
+            var doc = frame && frame.contentDocument;
+            if (doc) {
+                var el = doc.querySelector(
+                    '#responseform input[name="attempt"], input[name="attempt"]'
+                );
+                if (el && el.value) {
+                    var fromIframe = parseInt(el.value, 10);
+                    if (fromIframe) {
+                        return fromIframe;
+                    }
+                }
+                if (!loc && frame.contentWindow && frame.contentWindow.location) {
+                    fromLoc = parseAttemptIdFromLocation(frame.contentWindow.location);
+                    if (fromLoc) {
+                        return fromLoc;
+                    }
+                }
+            }
+        } catch (e) {
+            // Ignore.
+        }
+        if (fallback !== null && fallback !== undefined && fallback !== '') {
+            var id = parseInt(fallback, 10);
+            return id ? id : null;
+        }
+        return null;
+    }
+
+    /**
+     * Start the parent attempt camera if Start attempt is still waiting.
+     *
+     * @param {number|string|null} [attemptIdHint]
+     * @param {Location|URL|null} [loc]
+     * @param {HTMLIFrameElement|null} [iframe]
+     * @return {void}
+     */
+    function startPendingLiveCameraFromPreflight(attemptIdHint, loc, iframe) {
+        if (!pendingLiveStartFromPreflight || liveProctoringParentActive) {
+            return;
+        }
+        var aid = resolveAttemptIdFromQuizIframe(
+            loc || null,
+            iframe || document.getElementById(QUIZ_ATTEMPT_IFRAME_NAME),
+            attemptIdHint
+        );
+        if (!aid) {
+            return;
+        }
+        var start = pendingLiveStartFromPreflight;
+        pendingLiveStartFromPreflight = null;
+        start(aid);
+    }
+
+    /**
      * @param {Location} loc Window location
      * @return {number|null}
      */
@@ -4645,11 +4716,15 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (document.body.classList.contains('proctorlink-attempt-shell')) {
                 hideQuizIframeLoading();
             }
+            // create-session can hold the iframe past the first overlay timeout.
+            // Activating the shell here used to skip the preflight camera hand-off.
+            startPendingLiveCameraFromPreflight(null, null, iframe);
             return;
         }
         if (iframe && /\/mod\/quiz\/attempt\.php$/i.test(quizIframePath(iframe))) {
             quizStartLoadWaits = 0;
             activateAttemptShell();
+            startPendingLiveCameraFromPreflight(null, null, iframe);
             return;
         }
         if (quizIframeStartPending(iframe) && quizStartLoadWaits < 2) {
@@ -5181,6 +5256,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         quizStartLoadWaits = 0;
                         activateAttemptShell();
                         hideQuizIframeLoading();
+                        startPendingLiveCameraFromPreflight(null, loc, iframe);
                         return;
                     }
                     if (waiting && isTransientQuizPath(loc.pathname || '') &&
@@ -5380,8 +5456,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (liveProctoringParentActive) {
                 return;
             }
-            var keepStream = typeof ismobiledevice === 'function' && ismobiledevice() &&
-                mediaStreamHasLiveVideo(localMediaStream);
+            // Keep the identity-capture stream for the attempt. Stopping it and
+            // reopening after /create-session (Verify later) left a gap where
+            // getUserMedia often failed, so the quiz loaded with no camera.
+            var keepStream = mediaStreamHasLiveVideo(localMediaStream);
             if (localMediaStream && !keepStream) {
                 try {
                     localMediaStream.getTracks().forEach(function(track) {
@@ -5449,15 +5527,20 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     return;
                 }
                 var held = window.__proctorlinkFrameUpload;
-                if (!launched && ((held && held.token) || !directFrameUpload || tries >= 25)) {
-                    // Start the camera either way. A missing ticket must not
-                    // hold the attempt. The watch below still picks it up.
+                // Open the camera immediately. Verify later still polls for the
+                // upload ticket; a missing ticket must not leave the preview dark.
+                if (!launched) {
                     launch();
                     launched = true;
-                    if (!directFrameUpload || frameUploadEnabled()) {
-                        return;
+                    if (!directFrameUpload || frameUploadEnabled() || (held && held.token)) {
+                        if (held && held.token) {
+                            adoptHeldFrameUploadTicket();
+                        }
+                        if (!directFrameUpload || frameUploadEnabled()) {
+                            return;
+                        }
                     }
-                } else if (launched && adoptHeldFrameUploadTicket()) {
+                } else if (adoptHeldFrameUploadTicket()) {
                     drainUploadQueue();
                     return;
                 }
@@ -5536,11 +5619,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                 iframe.dataset.proctorlinkSrcSet = '1';
                 syncParentUrlFromIframeLocation(loc);
                 hideQuizIframeLoading();
-                var aid = parseAttemptIdFromLocation(loc) || liveStartArgs[3];
-                if (aid && pendingLiveStartFromPreflight) {
-                    pendingLiveStartFromPreflight(aid);
-                    pendingLiveStartFromPreflight = null;
-                }
+                startPendingLiveCameraFromPreflight(liveStartArgs[3], loc, iframe);
             },
             onLeave: function(href) {
                 leaveAttemptShellTo(href);
