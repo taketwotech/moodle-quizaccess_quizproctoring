@@ -185,17 +185,29 @@ class get_attempt_journey extends external_api {
         }
 
         if (!empty($attempt->timefinish)) {
+            $failreason = quizaccess_quizproctoring_proctor_failed_reason((int) $attempt->id);
+            if ($failreason === 'teacher') {
+                $submitlabel = get_string('journeyterminated', 'quizaccess_quizproctoring');
+                $submitdetail = get_string('journeyterminated_detail', 'quizaccess_quizproctoring');
+            } else if ($failreason === 'autosubmit') {
+                $submitlabel = get_string('journeyproctorfailed', 'quizaccess_quizproctoring');
+                $submitdetail = get_string('journeyproctorfailed_detail', 'quizaccess_quizproctoring');
+            } else {
+                $submitlabel = get_string('journeysubmitted', 'quizaccess_quizproctoring');
+                $submitdetail = '';
+            }
             $events[] = [
                 'timevalue' => (int) $attempt->timefinish,
                 'time' => userdate((int) $attempt->timefinish, $timeformat),
-                'label' => get_string('journeysubmitted', 'quizaccess_quizproctoring'),
+                'label' => $submitlabel,
                 'question' => '',
                 'hasquestion' => false,
-                'detail' => '',
+                'detail' => $submitdetail,
                 'hasthumb' => false,
                 'thumburl' => '',
                 'isstart' => false,
                 'issubmitted' => true,
+                'isproctorfailed' => $failreason !== null,
             ];
         }
 
@@ -547,6 +559,7 @@ class get_attempt_journey extends external_api {
             'thumbicon' => false,
             'thumbtitle' => '',
             'issubmitted' => false,
+            'isproctorfailed' => false,
             'imageid' => 0,
             'canapprove' => false,
             'isapproved' => false,
@@ -747,6 +760,7 @@ class get_attempt_journey extends external_api {
                     'isapproved' => new external_value(PARAM_BOOL, 'Whether this image is already approved'),
                     'isstart' => new external_value(PARAM_BOOL, 'Whether this is the start of the attempt'),
                     'issubmitted' => new external_value(PARAM_BOOL, 'Whether this is the quiz submission'),
+                    'isproctorfailed' => new external_value(PARAM_BOOL, 'Whether submit was auto or teacher terminate'),
                     'istab' => new external_value(PARAM_BOOL, 'Whether this is a tab leave and return'),
                     'leftstr' => new external_value(PARAM_TEXT, 'When the student left'),
                     'leftquestion' => new external_value(PARAM_TEXT, 'Question when the student left'),

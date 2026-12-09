@@ -120,6 +120,54 @@ define(['quizaccess_quizproctoring/service'], function(Service) {
             });
         };
 
+        /**
+         * Push the current choice to Moodle before the student leaves.
+         *
+         * Quiz autosave waits ~60s after a change. A normal tab switch happens
+         * much sooner, so the selected answer is often not stored yet and a
+         * later change cannot corroborate the leave. Flush now; ignore failures.
+         *
+         * @return {void}
+         */
+        var flushQuizAutosave = function() {
+            try {
+                if (window.M && M.mod_quiz && M.mod_quiz.autosave &&
+                        typeof M.mod_quiz.autosave.save_changes === 'function') {
+                    M.mod_quiz.autosave.save_changes();
+                }
+            } catch (e) {
+                return;
+            }
+        };
+
+        /**
+         * Next/Previous/finish save via processattempt, not autosave.ajax.
+         * Cancel any pending or in-flight autosave so it cannot race that POST.
+         *
+         * @return {void}
+         */
+        var stopQuizAutosave = function() {
+            try {
+                if (window.M && M.mod_quiz && M.mod_quiz.autosave &&
+                        typeof M.mod_quiz.autosave.stop_autosaving === 'function') {
+                    M.mod_quiz.autosave.stop_autosaving();
+                }
+            } catch (e) {
+                return;
+            }
+        };
+
+        /**
+         * Mark navigation so leave is not recorded during the audio-flush delay
+         * before processattempt, and stop autosave that would race that submit.
+         *
+         * @return {void}
+         */
+        var markNavigating = function() {
+            finishing = true;
+            stopQuizAutosave();
+        };
+
         remember();
         document.addEventListener('focusin', remember, true);
         document.addEventListener('click', remember, true);
@@ -135,6 +183,8 @@ define(['quizaccess_quizproctoring/service'], function(Service) {
                 }
                 away = true;
                 remember();
+                // Save the selected answer now — do not wait for the 60s delay.
+                flushQuizAutosave();
                 chain = chain.then(function() {
                     return send('leave');
                 });
@@ -153,7 +203,7 @@ define(['quizaccess_quizproctoring/service'], function(Service) {
         var form = document.getElementById('responseform');
         if (form) {
             form.addEventListener('submit', function() {
-                finishing = true;
+                markNavigating();
             }, true);
         }
         document.addEventListener('click', function(e) {
@@ -164,7 +214,14 @@ define(['quizaccess_quizproctoring/service'], function(Service) {
             var link = target.closest('a');
             if (link && link.href &&
                     /summary|processattempt|finishattempt|\/mod\/quiz\/(summary|processattempt)/i.test(link.href)) {
-                finishing = true;
+                markNavigating();
+                return;
+            }
+            // audiorecord may stopImmediatePropagation on submit, so catch Next/
+            // Previous on click — before the delayed processattempt POST.
+            var btn = target.closest('button, input[type="submit"]');
+            if (btn && /^(next|previous|back|finishattempt)$/i.test(btn.name || '')) {
+                markNavigating();
             }
         }, true);
     };

@@ -5076,6 +5076,15 @@ function quizaccess_quizproctoring_score_summary(array $findings, array $perkind
             'duration' => format_time(max(0, $seconds)),
         ];
         $key = $seconds > 0 ? 'scoreline_' . $kind . '_duration' : 'scoreline_' . $kind;
+        if ($kind === 'proctorfailed') {
+            foreach ($group as $finding) {
+                $stored = json_decode((string) ($finding->detail ?? ''), true);
+                if (is_array($stored) && ($stored['reason'] ?? '') === 'teacher') {
+                    $key = 'scoreline_proctorfailed_teacher';
+                    break;
+                }
+            }
+        }
         if (!get_string_manager()->string_exists($key, 'quizaccess_quizproctoring')) {
             $key = $seconds > 0 ? 'scoreline_generic_duration' : 'scoreline_generic';
             $a->kind = get_string('finding_' . $kind, 'quizaccess_quizproctoring');
@@ -5133,11 +5142,47 @@ function quizaccess_quizproctoring_attempt_awaiting_image_response($attemptid, $
 }
 
 /**
- * Add the proctor-failed finding when the warning limit submitted the attempt.
+ * Why this attempt counts as proctor-failed, if it does.
  *
- * The warnings that caused it may be cheap on their own. This finding is what
- * makes that attempt high risk. It is rebuilt with every score, because the
- * local findings are replaced each time.
+ * Auto-submit from the warning threshold and a live-proctor terminate both
+ * use the same score weight. The reason is kept so the journey can say which.
+ *
+ * @param int $attemptid Attempt id
+ * @return string|null autosubmit, teacher, or null when neither applies
+ */
+function quizaccess_quizproctoring_proctor_failed_reason($attemptid): ?string {
+    global $DB;
+
+    $attemptid = (int) $attemptid;
+    if ($attemptid <= 0) {
+        return null;
+    }
+    $row = $DB->get_record_select(
+        'quizaccess_quizproctoring_ma',
+        'attemptid = :attemptid AND deleted = 0 AND (isautosubmit = 1 OR issubmitbyteacher = 1)',
+        ['attemptid' => $attemptid],
+        'id, isautosubmit, issubmitbyteacher',
+        IGNORE_MULTIPLE
+    );
+    if (!$row) {
+        return null;
+    }
+    // Teacher terminate wins the label when both flags somehow exist.
+    if (!empty($row->issubmitbyteacher)) {
+        return 'teacher';
+    }
+    if (!empty($row->isautosubmit)) {
+        return 'autosubmit';
+    }
+    return null;
+}
+
+/**
+ * Add the proctor-failed finding when the attempt was force-finished.
+ *
+ * Covers warning-threshold auto-submit and a teacher terminating from live
+ * proctoring. Both deduct the same high-risk weight. Rebuilt with every score
+ * because local findings are replaced each time.
  *
  * @param stdClass $attempt Row from quiz_attempts
  * @param array $findings Findings already built for the attempt
@@ -5146,12 +5191,8 @@ function quizaccess_quizproctoring_attempt_awaiting_image_response($attemptid, $
 function quizaccess_quizproctoring_proctor_failed_finding($attempt, array $findings): array {
     global $DB;
 
-    $failed = $DB->record_exists_select(
-        'quizaccess_quizproctoring_ma',
-        'attemptid = :attemptid AND deleted = 0 AND isautosubmit = 1',
-        ['attemptid' => (int) $attempt->id]
-    );
-    if (!$failed) {
+    $reason = quizaccess_quizproctoring_proctor_failed_reason((int) $attempt->id);
+    if ($reason === null) {
         return $findings;
     }
 
@@ -5167,7 +5208,7 @@ function quizaccess_quizproctoring_proctor_failed_finding($attempt, array $findi
         'occurrences' => 1,
         'timestart' => $when,
         'timeend' => $when,
-        'detail' => null,
+        'detail' => json_encode(['reason' => $reason]),
         'timecreated' => time(),
     ];
     $finding->id = $DB->insert_record('quizaccess_quizproctoring_fi', $finding);
@@ -5205,6 +5246,9 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
     }
 
     $findings = quizaccess_quizproctoring_build_findings($attempt);
+    // Tab-switch findings are stamped at leave. Stretch them to the recorded
+    // return so a changed answer in the minute after coming back still matches.
+    $findings = quizaccess_quizproctoring_align_tabswitch_findings($findings, (int) $attempt->id);
 
     // The half of the attempt no camera can see. Read only when the site has
     // asked for it: an institution whose rules keep assessment data out of
@@ -5325,7 +5369,7 @@ function quizaccess_quizproctoring_score_pending($limit = 200) {
                               FROM {quizaccess_quizproctoring_ma} failed
                              WHERE failed.attemptid = qa.id
                                AND failed.deleted = 0
-                               AND failed.isautosubmit = 1
+                               AND (failed.isautosubmit = 1 OR failed.issubmitbyteacher = 1)
                         )
                     )
                )
@@ -5399,20 +5443,36 @@ function quizaccess_quizproctoring_answer_events($attempt) {
         return [];
     }
 
-    $sql = "SELECT qas.id, qas.timecreated, qas.sequencenumber, qas.state, qas.userid, qna.slot
+    // Only completed saves are scored events. A "change" is a complete after
+    // any earlier response on that question — including an autosave draft.
+    // Moodle stores autosave as sequencenumber -1 (not > 0). Leave-flush and
+    // the ~60s timer both use that. Next/Previous then writes the first
+    // complete at sequencenumber 1; counting only prior > 0 would miss the
+    // draft and label it a first answer.
+    $sql = "SELECT qas.id, qas.timecreated, qas.sequencenumber, qas.state, qas.userid, qna.slot,
+                   (SELECT COUNT(1)
+                      FROM {question_attempt_steps} prev
+                     WHERE prev.questionattemptid = qna.id
+                       AND prev.id < qas.id
+                       AND prev.sequencenumber <> 0
+                   ) AS priorresponses
               FROM {question_attempts} qna
               JOIN {question_attempt_steps} qas ON qas.questionattemptid = qna.id
              WHERE qna.questionusageid = :usageid
-               AND qas.sequencenumber > 0
+               AND qas.state = :completestate
           ORDER BY qas.timecreated ASC, qas.id ASC";
 
     $events = [];
-    foreach ($DB->get_records_sql($sql, ['usageid' => $attempt->uniqueid]) as $step) {
+    foreach ($DB->get_records_sql($sql, [
+        'usageid' => $attempt->uniqueid,
+        'completestate' => 'complete',
+    ]) as $step) {
         $events[] = (object) [
             'time' => (int) $step->timecreated,
             'slot' => (int) $step->slot,
             'sequencenumber' => (int) $step->sequencenumber,
             'userid' => (int) $step->userid,
+            'ischanged' => ((int) $step->priorresponses) > 0,
         ];
     }
 
@@ -5420,19 +5480,92 @@ function quizaccess_quizproctoring_answer_events($attempt) {
 }
 
 /**
+ * Stretch tab-switch findings to the recorded return time.
+ *
+ * Leave captures stamp the finding when the student left. Corroboration looks
+ * for a changed answer within a minute of the finding end — that end must be
+ * when they came back, or a change after a longer absence never matches.
+ *
+ * @param array $findings Findings for the attempt
+ * @param int $attemptid Attempt id
+ * @return array Same findings, tabswitch timeend aligned when a session matches
+ */
+function quizaccess_quizproctoring_align_tabswitch_findings(array $findings, $attemptid) {
+    global $DB;
+
+    if (empty($findings) || (int) $attemptid <= 0) {
+        return $findings;
+    }
+    if (!$DB->get_manager()->table_exists('quizaccess_quizproctoring_tb')) {
+        return $findings;
+    }
+
+    $sessions = $DB->get_records_select(
+        'quizaccess_quizproctoring_tb',
+        'attemptid = :attemptid AND deleted = 0 AND returnedat > 0',
+        ['attemptid' => $attemptid],
+        'leftat ASC, id ASC'
+    );
+    if (empty($sessions)) {
+        return $findings;
+    }
+
+    $used = [];
+    foreach ($findings as $finding) {
+        if (($finding->kind ?? '') !== 'tabswitch') {
+            continue;
+        }
+        $start = (int) $finding->timestart;
+        $bestid = null;
+        $bestdiff = null;
+        $best = null;
+        foreach ($sessions as $sid => $session) {
+            if (isset($used[$sid])) {
+                continue;
+            }
+            $diff = abs((int) $session->leftat - $start);
+            if ($diff > QUIZACCESS_QUIZPROCTORING_FINDING_GAP) {
+                continue;
+            }
+            if ($bestdiff === null || $diff < $bestdiff) {
+                $bestid = $sid;
+                $bestdiff = $diff;
+                $best = $session;
+            }
+        }
+        if (!$best) {
+            continue;
+        }
+        $returnedat = (int) $best->returnedat;
+        if ($returnedat > (int) $finding->timeend) {
+            $finding->timeend = $returnedat;
+            if (!empty($finding->id)) {
+                $DB->set_field(
+                    'quizaccess_quizproctoring_fi',
+                    'timeend',
+                    $returnedat,
+                    ['id' => (int) $finding->id]
+                );
+            }
+        }
+        $used[$bestid] = true;
+    }
+
+    return $findings;
+}
+
+/**
  * Mark the findings an answer lines up with.
  *
- * This is the whole idea. A tab switch on its own is a note; a tab switch where
- * an answer already given was changed within the window of coming back is a
- * finding worth a reviewer's time. The window is measured from the end of the
- * finding, because what matters is what happened when they returned.
+ * Tab leave / split-screen: any saved answer within a minute of coming back
+ * corroborates. Students often select a choice then leave before Moodle has
+ * written a "complete" step, so requiring a later "changed" answer misses the
+ * real pattern (leave → return → answer). Other finding kinds still need a
+ * changed answer, never a first one — otherwise steady answering during the
+ * exam would corroborate almost everything.
  *
- * Only a change counts, never a first answer. In a quiz answered steadily,
- * something is being answered almost every minute, so matching first answers
- * corroborates nearly every finding and the score collapses into noise: tested
- * against an hour-long attempt it turned two innocent moments into 50 points.
- * Going back to a question already answered is the thing that is actually
- * unusual, and it is the sentence a reviewer can act on.
+ * The window for tab/split is measured from the finding end (return time once
+ * aligned). Other kinds still allow a match during the finding or after it.
  *
  * @param array $findings Findings for the attempt
  * @param array $events Answer events from the question engine
@@ -5447,8 +5580,13 @@ function quizaccess_quizproctoring_corroborate(array $findings, array $events, $
 
     $matched = 0;
     foreach ($findings as $finding) {
-        $from = (int) $finding->timestart;
-        $to = (int) ($finding->timeend ?: $finding->timestart) + $window;
+        $finding->corroborated = 0;
+        $kind = (string) ($finding->kind ?? '');
+        $leavekind = ($kind === 'tabswitch' || $kind === 'splitscreen');
+        $end = (int) ($finding->timeend ?: $finding->timestart);
+        // Tab/split: only what happens after return. Other kinds: during or after.
+        $from = $leavekind ? $end : (int) $finding->timestart;
+        $to = $end + $window;
         foreach ($events as $event) {
             if ($event->time < $from) {
                 continue;
@@ -5456,16 +5594,24 @@ function quizaccess_quizproctoring_corroborate(array $findings, array $events, $
             if ($event->time > $to) {
                 break;
             }
-            // Sequence 1 is the first answer to that question, which is just
-            // the candidate working. Sequence 2 and beyond is a revisit.
-            if ($event->sequencenumber < 2) {
-                continue;
+            if (!$leavekind) {
+                // Prefer the journey-style change flag. Fall back to sequencenumber
+                // for unit tests that pass bare events.
+                if (isset($event->ischanged)) {
+                    if (empty($event->ischanged)) {
+                        continue;
+                    }
+                } else if ((int) $event->sequencenumber < 2) {
+                    continue;
+                }
             }
             $finding->corroborated = 1;
             $finding->detail = json_encode([
                 'answeredslot' => $event->slot,
                 'answeredat' => $event->time,
-                'afterseconds' => max(0, $event->time - (int) ($finding->timeend ?: $finding->timestart)),
+                'afterseconds' => max(0, $event->time - $end),
+                'leavekind' => $leavekind ? 1 : 0,
+                'changed' => !empty($event->ischanged) ? 1 : 0,
             ]);
             $matched++;
             break;

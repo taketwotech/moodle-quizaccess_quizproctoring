@@ -28,7 +28,10 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     const FACE_GOOD_FRAMES = 2;
     const LIGHT_MIN = 55;
     const LIGHT_MAX = 230;
-    const MIC_RMS_MIN = 0.004;
+    // Above quiet room floor, reachable with a normal speaking voice (not a shout).
+    const MIC_RMS_MIN = 0.01;
+    // A short burst of speech is enough; ambient spikes alone still fail.
+    const MIC_GOOD_FRAMES = 3;
 
     let rafId = null;
     let lastProcessAt = 0;
@@ -45,6 +48,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
     let workCanvas = null;
     let workCtx = null;
     let micLatched = false;
+    let micGoodStreak = 0;
     let landmarkerReady = false;
     let landmarkerFailed = false;
     let micAcquirePromise = null;
@@ -1025,12 +1029,22 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
         updateMicMeter(micRms);
         var hasMicTrack = streamHasLiveAudio(liveStream);
         if (!hasMicTrack) {
+            micLatched = false;
+            micGoodStreak = 0;
             setCheckState('mic', false, M.util.get_string('setupcheckmicmissing', 'quizaccess_quizproctoring'));
             ensureMicrophone(liveStream);
             return;
         }
-        if (micRms >= MIC_RMS_MIN) {
-            micLatched = true;
+        // Permission alone is not enough: the student must produce audible sound.
+        if (!micLatched) {
+            if (micRms >= MIC_RMS_MIN) {
+                micGoodStreak++;
+                if (micGoodStreak >= MIC_GOOD_FRAMES) {
+                    micLatched = true;
+                }
+            } else {
+                micGoodStreak = 0;
+            }
         }
         setCheckState(
             'mic',
@@ -1183,6 +1197,7 @@ define(['jquery', 'quizaccess_quizproctoring/eye_tracking'], function($, EyeTrac
             captureRequested = false;
             checksFrozen = false;
             micLatched = false;
+            micGoodStreak = 0;
             landmarkerReady = !requireFace;
             landmarkerFailed = false;
             lastFaceCount = requireFace ? 0 : 1;

@@ -341,12 +341,15 @@ class tabsessions {
             return [];
         }
 
+        // Moodle autosave drafts use sequencenumber -1. A later complete from
+        // Next/Previous after that draft is a changed answer, not a first one.
+        // sequencenumber <> 0 covers both autosave (-1) and prior completes.
         $sql = "SELECT qas.id, qa.slot, q.name AS questionname, qas.timecreated,
                        (SELECT COUNT(1)
                           FROM {question_attempt_steps} prev
                          WHERE prev.questionattemptid = qa.id
                            AND prev.id < qas.id
-                           AND prev.state = 'complete'
+                           AND prev.sequencenumber <> 0
                        ) AS priorresponses
                   FROM {quiz_attempts} quiza
                   JOIN {question_attempts} qa ON qa.questionusageid = quiza.uniqueid

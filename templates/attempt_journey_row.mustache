@@ -3,7 +3,7 @@
 
     One row in the attempt journey.
 }}
-<li class="{{#isstart}}attempt-journey-start{{/isstart}}{{#issubmitted}} attempt-journey-submitted{{/issubmitted}}{{#istab}} attempt-journey-tab{{/istab}}{{#isapproved}} attempt-journey-approved{{/isapproved}}{{#hasthumb}}{{^isapproved}} attempt-journey-warning{{/isapproved}}{{/hasthumb}}" data-imageid="{{imageid}}">
+<li class="{{#isstart}}attempt-journey-start{{/isstart}}{{#issubmitted}} attempt-journey-submitted{{/issubmitted}}{{#isproctorfailed}} attempt-journey-proctorfailed{{/isproctorfailed}}{{#istab}} attempt-journey-tab{{/istab}}{{#isapproved}} attempt-journey-approved{{/isapproved}}{{#hasthumb}}{{^isapproved}} attempt-journey-warning{{/isapproved}}{{/hasthumb}}" data-imageid="{{imageid}}">
     <span class="attempt-journey-time">{{time}}</span>
     <div class="attempt-journey-body">
         {{#istab}}

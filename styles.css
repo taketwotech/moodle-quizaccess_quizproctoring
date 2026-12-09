@@ -2740,6 +2740,11 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     background: #f4fbfa;
 }
 
+.attempt-journey-list li.attempt-journey-proctorfailed {
+    border-left-color: #b91c1c;
+    background: #fef2f2;
+}
+
 .attempt-journey-list li.attempt-journey-warning {
     border-left-color: #f97316;
 }

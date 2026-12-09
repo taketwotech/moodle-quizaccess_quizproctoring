@@ -140,6 +140,59 @@ final class score_test extends \advanced_testcase {
     }
 
     /**
+     * Teacher terminate from live proctoring uses the same finding as auto-submit.
+     *
+     * @covers ::quizaccess_quizproctoring_proctor_failed_reason
+     * @covers ::quizaccess_quizproctoring_proctor_failed_finding
+     */
+    public function test_teacher_terminate_is_proctor_failed(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$attempt] = $this->start_attempt();
+        $attempt->state = 'finished';
+        $attempt->timefinish = (int) $attempt->timestart + 120;
+        $DB->update_record('quiz_attempts', $attempt);
+
+        $main = $DB->get_record('quizaccess_quizproctoring_ma', [
+            'attemptid' => $attempt->id,
+            'deleted' => 0,
+        ], '*', IGNORE_MISSING);
+        if (!$main) {
+            $mainid = $DB->insert_record('quizaccess_quizproctoring_ma', (object) [
+                'userid' => $attempt->userid,
+                'quizid' => $attempt->quiz,
+                'attemptid' => $attempt->id,
+                'user_identity' => 0,
+                'image_status' => 'M',
+                'timecreated' => time(),
+                'timemodified' => time(),
+                'deleted' => 0,
+                'status' => '',
+                'isautosubmit' => 0,
+                'issubmitbyteacher' => 1,
+                'iseyedisabledbyteacher' => 0,
+                'warningemailtriggered' => 0,
+            ]);
+            $main = $DB->get_record('quizaccess_quizproctoring_ma', ['id' => $mainid], '*', MUST_EXIST);
+        } else {
+            $main->issubmitbyteacher = 1;
+            $DB->update_record('quizaccess_quizproctoring_ma', $main);
+        }
+
+        $this->assertSame('teacher', quizaccess_quizproctoring_proctor_failed_reason((int) $attempt->id));
+
+        $findings = quizaccess_quizproctoring_proctor_failed_finding($attempt, []);
+        $this->assertCount(1, $findings);
+        $this->assertSame('proctorfailed', $findings[0]->kind);
+        $detail = json_decode((string) $findings[0]->detail, true);
+        $this->assertSame('teacher', $detail['reason'] ?? null);
+
+        $result = quizaccess_quizproctoring_score_from_findings($findings);
+        $this->assertSame(50, $result['score']);
+        $this->assertSame(50, $result['deducted']);
+    }
+
+    /**
      * Band boundaries, including coverage too thin to judge.
      *
      * @covers ::quizaccess_quizproctoring_score_band
@@ -155,25 +208,100 @@ final class score_test extends \advanced_testcase {
     }
 
     /**
-     * A first answer does not corroborate. A revisit inside the window does.
+     * Tab switch corroborates any answer after return; other kinds need a change.
      *
      * @covers ::quizaccess_quizproctoring_corroborate
      */
     public function test_corroboration_window(): void {
-        $inside = $this->finding('tabswitch', 0, 1000, 1000);
-        $outside = $this->finding('tabswitch', 0, 1000, 1000);
-        $firstanswer = (object) ['time' => 1030, 'slot' => 1, 'sequencenumber' => 1];
-        $revisit = (object) ['time' => 1030, 'slot' => 1, 'sequencenumber' => 2];
-        $late = (object) ['time' => 1070, 'slot' => 2, 'sequencenumber' => 2];
+        $tab = $this->finding('tabswitch', 0, 1000, 1000);
+        $face = $this->finding('noface', 0, 1000, 1000);
+        $firstanswer = (object) ['time' => 1030, 'slot' => 1, 'sequencenumber' => 1, 'ischanged' => 0];
+        $revisit = (object) ['time' => 1030, 'slot' => 1, 'sequencenumber' => 2, 'ischanged' => 1];
+        $late = (object) ['time' => 1070, 'slot' => 2, 'sequencenumber' => 1, 'ischanged' => 0];
 
-        $this->assertSame(0, quizaccess_quizproctoring_corroborate([$inside], [$firstanswer], 60));
-        $this->assertSame(0, (int) $inside->corroborated);
+        // First answer after a tab return is enough.
+        $this->assertSame(1, quizaccess_quizproctoring_corroborate([$tab], [$firstanswer], 60));
+        $this->assertSame(1, (int) $tab->corroborated);
 
-        $this->assertSame(1, quizaccess_quizproctoring_corroborate([$inside], [$revisit], 60));
-        $this->assertSame(1, (int) $inside->corroborated);
+        // Face findings still need a real change, not a first answer.
+        $this->assertSame(0, quizaccess_quizproctoring_corroborate([$face], [$firstanswer], 60));
+        $this->assertSame(0, (int) $face->corroborated);
 
-        $this->assertSame(0, quizaccess_quizproctoring_corroborate([$outside], [$late], 60));
-        $this->assertSame(0, (int) $outside->corroborated);
+        $this->assertSame(1, quizaccess_quizproctoring_corroborate([$face], [$revisit], 60));
+        $this->assertSame(1, (int) $face->corroborated);
+
+        $tablate = $this->finding('tabswitch', 0, 1000, 1000);
+        $this->assertSame(0, quizaccess_quizproctoring_corroborate([$tablate], [$late], 60));
+        $this->assertSame(0, (int) $tablate->corroborated);
+    }
+
+    /**
+     * After a long absence, corroboration uses the return time — not the leave stamp.
+     *
+     * @covers ::quizaccess_quizproctoring_align_tabswitch_findings
+     * @covers ::quizaccess_quizproctoring_corroborate
+     */
+    public function test_corroboration_uses_tab_return_time(): void {
+        global $DB;
+        $this->resetAfterTest();
+        [$attempt] = $this->start_attempt();
+
+        $leftat = (int) $attempt->timestart + 100;
+        $returnedat = $leftat + 180;
+        $changeat = $returnedat + 30;
+
+        $DB->insert_record('quizaccess_quizproctoring_tb', (object) [
+            'userid' => $attempt->userid,
+            'quizid' => $attempt->quiz,
+            'attemptid' => $attempt->id,
+            'cmid' => 0,
+            'warningid' => 0,
+            'leftat' => $leftat,
+            'returnedat' => $returnedat,
+            'duration' => 180,
+            'leftpage' => 0,
+            'leftslot' => 1,
+            'leftquestion' => '',
+            'returnedpage' => 0,
+            'returnedslot' => 1,
+            'returnedquestion' => '',
+            'activityafter' => '',
+            'timecreated' => $leftat,
+            'timemodified' => $returnedat,
+            'deleted' => 0,
+        ]);
+
+        $finding = $this->finding('tabswitch', 0, $leftat, $leftat);
+        $finding->id = $DB->insert_record('quizaccess_quizproctoring_fi', (object) [
+            'quizid' => $attempt->quiz,
+            'userid' => $attempt->userid,
+            'attemptid' => $attempt->id,
+            'kind' => 'tabswitch',
+            'source' => 'local',
+            'severity' => 0,
+            'corroborated' => 0,
+            'occurrences' => 1,
+            'timestart' => $leftat,
+            'timeend' => $leftat,
+            'detail' => null,
+            'timecreated' => time(),
+        ]);
+
+        $findings = quizaccess_quizproctoring_align_tabswitch_findings([$finding], (int) $attempt->id);
+        $this->assertSame($returnedat, (int) $findings[0]->timeend);
+
+        // Without alignment, a change 210s after leave is outside 60s and misses.
+        $unaligned = $this->finding('tabswitch', 0, $leftat, $leftat);
+        $change = (object) [
+            'time' => $changeat,
+            'slot' => 1,
+            'sequencenumber' => 2,
+            'ischanged' => 1,
+        ];
+        $this->assertSame(0, quizaccess_quizproctoring_corroborate([$unaligned], [$change], 60));
+
+        $this->assertSame(1, quizaccess_quizproctoring_corroborate($findings, [$change], 60));
+        $this->assertSame(1, (int) $findings[0]->corroborated);
     }
 
     /**

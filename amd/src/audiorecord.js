@@ -1614,6 +1614,28 @@ define([], function() {
             !!form.querySelector('button[name="next"], button[name="previous"], button[name="back"], button[name="finishattempt"]');
     }
 
+    /**
+     * Cancel Moodle quiz autosave before Next/Previous/finish.
+     *
+     * Those buttons POST responseform to processattempt (they do not call
+     * autosave.ajax). Our capture-phase intercept uses stopImmediatePropagation,
+     * so YUI never hears submit and never runs stop_autosaving. A pending delay
+     * or in-flight leave-flush then races processattempt ("out of sequence")
+     * and can drop the changed answer the nav submit should store.
+     *
+     * @return {void}
+     */
+    function stopQuizAutosave() {
+        try {
+            if (window.M && M.mod_quiz && M.mod_quiz.autosave &&
+                    typeof M.mod_quiz.autosave.stop_autosaving === 'function') {
+                M.mod_quiz.autosave.stop_autosaving();
+            }
+        } catch (err) {
+            // Ignore — navigation must still continue.
+        }
+    }
+
     document.addEventListener('click', function (e) {
         if (proctorlinkIsLiveAudioShell()) {
             return;
@@ -1629,6 +1651,10 @@ define([], function() {
         const form = target.closest('form');
         if (form && isQuizResponseForm(form)) {
             clickedSubmitButton = isNavButton(target) ? target : null;
+            if (clickedSubmitButton) {
+                // Stop before the submit event — audio flush can take hundreds of ms.
+                stopQuizAutosave();
+            }
         }
     }, true);
 
@@ -1657,6 +1683,9 @@ define([], function() {
         e.preventDefault();
         e.stopPropagation();
         e.stopImmediatePropagation();
+
+        // Belts and braces: click may have been Enter-to-submit without our click path.
+        stopQuizAutosave();
 
         const submitButton = triggeredBy;
         clickedSubmitButton = null;

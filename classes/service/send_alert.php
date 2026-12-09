@@ -75,17 +75,48 @@ function quizaccess_quizproctoring_service_send_alert(
         $attemptobj = \quizaccess_quizproctoring\quiz_attempt::create($attemptid);
         quizaccess_quizproctoring_close_attempt_session($attemptid, 'terminated');
         $attemptobj->process_finish(time(), false);
-        $autosubmitdata = $DB->get_record('quizaccess_quizproctoring_ma', [
-            'userid' => $userid,
-            'quizid' => $quizid,
-            'attemptid' => $attemptid,
-            'image_status' => 'M',
-        ]);
-        // Screen-share-only attempts have no identity row. The finish above
-        // has already closed the exam, so a missing row must not fail the response.
-        if ($autosubmitdata) {
-            $autosubmitdata->issubmitbyteacher = 1;
-            $DB->update_record('quizaccess_quizproctoring_ma', $autosubmitdata);
+        // Prefer the identity/main row. If the attempt never took a photo
+        // (screen-share only), still record the terminate so scoring and the
+        // journey can treat it like auto-submit (same 50-point finding).
+        $main = quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid);
+        if (!$main) {
+            $main = $DB->get_record_select(
+                'quizaccess_quizproctoring_ma',
+                'userid = :userid AND quizid = :quizid AND attemptid = :attemptid AND deleted = 0',
+                [
+                    'userid' => $userid,
+                    'quizid' => $quizid,
+                    'attemptid' => $attemptid,
+                ],
+                '*',
+                IGNORE_MULTIPLE
+            );
+        }
+        if ($main) {
+            $main->issubmitbyteacher = 1;
+            $main->timemodified = time();
+            $DB->update_record('quizaccess_quizproctoring_ma', $main);
+        } else {
+            $DB->insert_record('quizaccess_quizproctoring_ma', (object) [
+                'userid' => $userid,
+                'quizid' => $quizid,
+                'attemptid' => $attemptid,
+                'userimg' => '',
+                'user_identity' => 0,
+                'image_status' => 'M',
+                'timecreated' => time(),
+                'timemodified' => time(),
+                'deleted' => 0,
+                'status' => '',
+                'isautosubmit' => 0,
+                'issubmitbyteacher' => 1,
+                'iseyedisabledbyteacher' => 0,
+                'warningemailtriggered' => 0,
+            ]);
+        }
+        $finished = $DB->get_record('quiz_attempts', ['id' => $attemptid]);
+        if ($finished) {
+            quizaccess_quizproctoring_score_attempt($finished);
         }
         return [
             'success' => true,
