@@ -70,12 +70,17 @@ if (!empty($proctorrecord) && !empty($proctorrecord->enableteacherproctor)) {
 
     if ($proctoringgrouping) {
         if ($isadmin) {
-            // Admins can monitor any proctoring group; dropdown switches the LiveKit room.
+            // Admins can monitor ungrouped students (default) or switch to any proctoring group.
             $admingroups = groups_get_all_groups($course->id, 0, $proctoringgrouping->id);
             if (!empty($admingroups)) {
-                if ($selectedgroupid <= 0 || !isset($admingroups[$selectedgroupid])) {
-                    $selectedgroupid = (int) reset($admingroups)->id;
+                if ($selectedgroupid !== 0 && !isset($admingroups[$selectedgroupid])) {
+                    $selectedgroupid = 0;
                 }
+                $groupoptions[] = [
+                    'id' => 0,
+                    'name' => get_string('nogroup', 'group'),
+                    'selected' => $selectedgroupid === 0,
+                ];
                 foreach ($admingroups as $group) {
                     $groupoptions[] = [
                         'id' => (int) $group->id,
