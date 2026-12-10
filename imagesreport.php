@@ -33,6 +33,7 @@ $delcourse = optional_param('delcourse', '', PARAM_INT);
 $deleteaudioquiz = optional_param('deleteaudioquiz', '', PARAM_INT);
 $deleteaudiocourse = optional_param('deleteaudiocourse', '', PARAM_INT);
 $all = optional_param('all', false, PARAM_BOOL);
+$reportkind = quizaccess_quizproctoring_report_kind();
 
 // Check login and get context.
 $context = context_module::instance($cmid, MUST_EXIST);
@@ -81,7 +82,7 @@ if ($delcourse || $deleteaudiocourse) {
 
 $PAGE->set_url(new moodle_url(
     '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
-    ['cmid' => $cmid]
+    ['cmid' => $cmid, 'report' => $reportkind]
 ));
 $PAGE->set_title(get_string('proctoringreport', 'quizaccess_quizproctoring'));
 $PAGE->set_pagelayout('report');
@@ -92,6 +93,7 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/images_report_table', 'i
     'cmid' => $cmid,
     'courseid' => (int) $course->id,
     'pageLength' => $reportingpagination,
+    'report' => $reportkind,
     'language' => \quizaccess_quizproctoring\output\page::datatable_strings(),
 ]]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
@@ -116,7 +118,7 @@ if (($deletequizid || $delcourse) && $all) {
     echo $OUTPUT->render($notification);
     $redirecturl = new moodle_url(
         '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
-        ['cmid' => $cmid]
+        ['cmid' => $cmid, 'report' => $reportkind]
     );
     redirect($redirecturl, get_string('imagesdeleted', 'quizaccess_quizproctoring'), 3);
 }
@@ -172,7 +174,7 @@ if ($deleteaudioquiz || $deleteaudiocourse) {
         echo $OUTPUT->render($notification);
         $redirecturl = new moodle_url(
             '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
-            ['cmid' => $cmid]
+            ['cmid' => $cmid, 'report' => $reportkind]
         );
         redirect($redirecturl, get_string('audiosdeleted', 'quizaccess_quizproctoring'), 3);
     }

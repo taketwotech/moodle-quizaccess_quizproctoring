@@ -39,6 +39,20 @@ function($, ModalFactory, Templates, str, notification, Service) {
      * @param {object} [params] Query parameters
      * @return {string}
      */
+    /**
+     * Preserve overall-report source (legacy|enhanced) across deletes.
+     *
+     * @return {string}
+     */
+    function currentReportKind() {
+        try {
+            var value = new URLSearchParams(window.location.search).get('report');
+            return value === 'legacy' ? 'legacy' : 'enhanced';
+        } catch (e) {
+            return 'enhanced';
+        }
+    }
+
     function pluginUrl(file, params) {
         var base = new URL('mod/quiz/accessrule/quizproctoring/', M.cfg.wwwroot.replace(/\/?$/, '/'));
         var url = new URL(file, base);
@@ -464,7 +478,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var newUrl = pluginUrl('imagesreport.php', {
                     sesskey: M.cfg.sesskey,
                     cmid: cmid,
-                    delete: quizid
+                    delete: quizid,
+                    report: currentReportKind()
                 });
                 Promise.all([
                     str.get_string('deleteallimagesquiz', 'quizaccess_quizproctoring', quizname),
@@ -520,7 +535,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var newUrl = pluginUrl('imagesreport.php', {
                     sesskey: M.cfg.sesskey,
                     cmid: cmid,
-                    deleteaudioquiz: quizid
+                    deleteaudioquiz: quizid,
+                    report: currentReportKind()
                 });
                 Promise.all([
                     str.get_string('deleteallaudiosquiz', 'quizaccess_quizproctoring', quizname),
@@ -576,7 +592,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var newUrl = pluginUrl('imagesreport.php', {
                     sesskey: M.cfg.sesskey,
                     cmid: cmid,
-                    deleteaudiocourse: courseid
+                    deleteaudiocourse: courseid,
+                    report: currentReportKind()
                 });
                 Promise.all([
                     str.get_string('deleteallaudioscourse', 'quizaccess_quizproctoring', coursename),
@@ -632,7 +649,8 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var newUrl = pluginUrl('imagesreport.php', {
                     sesskey: M.cfg.sesskey,
                     cmid: cmid,
-                    delcourse: courseid
+                    delcourse: courseid,
+                    report: currentReportKind()
                 });
                 Promise.all([
                     str.get_string('deleteallimagescourse', 'quizaccess_quizproctoring', coursename),

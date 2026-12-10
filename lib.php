@@ -230,6 +230,22 @@ function quizaccess_quizproctoring_warning_image_sql(string $paramprefix = 'warn
 }
 
 /**
+ * Which quiz-level report a course overall report should open.
+ *
+ * legacy → proctoringreport.php (old per-user report)
+ * enhanced → attemptreport.php (new attempt overview)
+ *
+ * @param string|null $value Raw report= query value, or null to read the request
+ * @return string legacy or enhanced
+ */
+function quizaccess_quizproctoring_report_kind(?string $value = null): string {
+    if ($value === null) {
+        $value = optional_param('report', '', PARAM_ALPHA);
+    }
+    return $value === 'legacy' ? 'legacy' : 'enhanced';
+}
+
+/**
  * Rows per page for proctoring reports.
  *
  * The site "Reporting page pagination" setting wins. A leftover personal

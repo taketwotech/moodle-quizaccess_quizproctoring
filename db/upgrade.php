@@ -1387,5 +1387,10 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121001, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026121002) {
+        // Purge caches so AMD/webservice see report=legacy|enhanced on overall report.
+        upgrade_plugin_savepoint(true, 2026121002, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

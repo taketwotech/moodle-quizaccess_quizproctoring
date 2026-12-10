@@ -821,6 +821,7 @@ class api extends \external_api {
             'search' => new \external_value(PARAM_TEXT, 'Search text', VALUE_DEFAULT, ''),
             'ordercolumn' => new \external_value(PARAM_INT, 'Order column index', VALUE_DEFAULT, 0),
             'orderdir' => new \external_value(PARAM_ALPHA, 'asc or desc', VALUE_DEFAULT, 'asc'),
+            'report' => new \external_value(PARAM_ALPHA, 'legacy or enhanced', VALUE_DEFAULT, 'enhanced'),
         ]);
     }
 
@@ -835,6 +836,7 @@ class api extends \external_api {
      * @param string $search
      * @param int $ordercolumn
      * @param string $orderdir
+     * @param string $report
      * @return array
      */
     public static function get_images_report(
@@ -845,7 +847,8 @@ class api extends \external_api {
         $length = 10,
         $search = '',
         $ordercolumn = 0,
-        $orderdir = 'asc'
+        $orderdir = 'asc',
+        $report = 'enhanced'
     ): array {
         $params = self::validate_parameters(self::get_images_report_parameters(), [
             'cmid' => $cmid,
@@ -856,6 +859,7 @@ class api extends \external_api {
             'search' => $search,
             'ordercolumn' => $ordercolumn,
             'orderdir' => $orderdir,
+            'report' => $report,
         ]);
         self::load_service('images_report');
         self::validate_context(\context_module::instance($params['cmid']));
@@ -867,7 +871,8 @@ class api extends \external_api {
             $params['length'],
             $params['search'],
             $params['ordercolumn'],
-            $params['orderdir']
+            $params['orderdir'],
+            $params['report']
         ));
     }
 

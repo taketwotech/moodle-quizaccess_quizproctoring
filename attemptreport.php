@@ -184,6 +184,7 @@ echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_qu
         'notice' => get_string('attemptreportintro', 'quizaccess_quizproctoring'),
         'overallurl' => (new moodle_url('/mod/quiz/accessrule/quizproctoring/imagesreport.php', [
             'cmid' => $cmid,
+            'report' => 'enhanced',
         ]))->out(false),
         'overalllabel' => get_string(
             'proctoringimagereport',

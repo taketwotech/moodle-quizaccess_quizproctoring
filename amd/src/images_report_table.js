@@ -15,6 +15,7 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
             search: data.search && data.search.value ? data.search.value : '',
             ordercolumn: order.column,
             orderdir: order.dir,
+            report: config.report || 'enhanced',
         }).then(function(response) {
             var rows = [];
             try {

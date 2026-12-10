@@ -37,6 +37,7 @@ require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
  * @param string $searchvalue Search text
  * @param int $ordercolumnindex Ordered column index
  * @param string $orderdir asc|desc
+ * @param string $reportkind legacy|enhanced — which quiz report quiz names open
  * @return array
  */
 function quizaccess_quizproctoring_service_images_report(
@@ -47,13 +48,15 @@ function quizaccess_quizproctoring_service_images_report(
     $length,
     $searchvalue,
     $ordercolumnindex,
-    $orderdir
+    $orderdir,
+    $reportkind = 'enhanced'
 ) {
     global $DB, $CFG, $OUTPUT, $PAGE;
 
     $context = context_module::instance($cmid);
     $PAGE->set_context($context);
     require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    $reportkind = quizaccess_quizproctoring_report_kind($reportkind);
 
     $course = get_course($courseid);
     $defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
@@ -179,7 +182,8 @@ foreach ($records as $record) {
             <i class="icon fa fa-trash"></i></a>';
     }
     $quizcm = get_coursemodule_from_instance('quiz', $record->quizid, $course->id);
-    $backurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/attemptreport.php', [
+    $reportscript = $reportkind === 'legacy' ? 'proctoringreport.php' : 'attemptreport.php';
+    $backurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/' . $reportscript, [
         'cmid' => $quizcm->id,
         'quizid' => $record->quizid,
     ]);

@@ -215,7 +215,7 @@ $imagesreportlabel = '';
 if (has_capability('quizaccess/quizproctoring:quizproctoringreport', $context)) {
     $imagesreporturl = (new moodle_url(
         '/mod/quiz/accessrule/quizproctoring/imagesreport.php',
-        ['cmid' => $cmid]
+        ['cmid' => $cmid, 'report' => 'legacy']
     ))->out(false);
     $imagesreportlabel = get_string('proctoringimagereport', 'quizaccess_quizproctoring', $course->fullname);
 }
