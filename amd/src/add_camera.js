@@ -8925,8 +8925,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
-     * Background tabs skip interval ticks. After a tab switch, take a due snapshot
-     * so continuous switching does not starve green interval images.
+     * After a tab returns, take any overdue interval snapshot.
+     *
+     * Background tabs throttle timers, so gaps can open even though captures
+     * are allowed while hidden. One immediate tick fills the overdue slot.
      *
      * @return {void}
      */
@@ -8963,9 +8965,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (!args || !args.camera) {
             return;
         }
-        scheduleLocalProctorImageCapture(args.camera, args.setinterval, function() {
-            return document.visibilityState !== 'hidden';
-        }, Boolean(immediate));
+        // Keep snapping on the quiz interval while the tab is in the background.
+        // Skipping here left empty minutes (e.g. 18:51) with only away-screens.
+        scheduleLocalProctorImageCapture(args.camera, args.setinterval, null, Boolean(immediate));
     }
 
     /**
@@ -9681,9 +9683,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (shouldSuppressMediaAlerts() || quizTerminationInProgress) {
             return 'retry';
         }
-        if (document.visibilityState === 'hidden') {
-            return 'retry';
-        }
         var pollWin = getActiveStudentIframeWindow();
         if (state.iframeReady && (!USE_AUDIO || mobileAudioPermissionSettled)) {
             // "ready" is sent before the camera starts. Do not treat that as a
@@ -9804,9 +9803,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         var preferLocal = mediaStreamHasLiveVideo(localMediaStream);
         if (preferLocal) {
             if (state.camera) {
-                scheduleLocalProctorImageCapture(state.camera, state.setinterval, function() {
-                    return document.visibilityState !== 'hidden';
-                }, Boolean(immediate));
+                scheduleLocalProctorImageCapture(
+                    state.camera, state.setinterval, null, Boolean(immediate)
+                );
             }
             tryRelayParentStreamToStudentIframe();
             if (iframeWin && !state.iframeReady) {
@@ -9935,9 +9934,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     if (typeof liveProctorPollingResume === 'function') {
                         liveProctorPollingResume();
                     } else if (camera) {
-                        scheduleLocalProctorImageCapture(camera, args.setinterval, function() {
-                            return document.visibilityState !== 'hidden';
-                        });
+                        scheduleLocalProctorImageCapture(camera, args.setinterval, null);
                     }
                 }, 0);
                 if (!stream || !camera) {
@@ -10271,9 +10268,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (attemptMediaResume) {
                 attemptMediaResume.camera = resumeCamera;
             }
-            scheduleLocalProctorImageCapture(resumeCamera, setinterval, function() {
-                return document.visibilityState !== 'hidden';
-            }, true);
+            scheduleLocalProctorImageCapture(resumeCamera, setinterval, null, true);
         }
         return true;
     }
@@ -10394,9 +10389,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     if (verifyduringattempt && !shouldSuppressMediaAlerts()) {
                         bindTabSwitchListener(cmid, attemptid, mainimage);
                         var camera = new Camera(cmid, mainimage, attemptid, quizid);
-                        scheduleLocalProctorImageCapture(camera, setinterval, function() {
-                            return document.visibilityState !== 'hidden';
-                        });
+                        scheduleLocalProctorImageCapture(camera, setinterval, null);
                         bindMobileAudioGestureRetry(
                             attemptid, enablerecordaudio, cmid, mainimage
                         );

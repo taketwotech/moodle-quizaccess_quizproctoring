@@ -1365,5 +1365,27 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120800, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026121000) {
+        // Site default for report rows per page.
+        if (get_config('quizaccess_quizproctoring', 'reporting_pagination') === false) {
+            set_config('reporting_pagination', 10, 'quizaccess_quizproctoring');
+        }
+
+        upgrade_plugin_savepoint(true, 2026121000, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026121001) {
+        // Site setting is authoritative again. Drop leftover personal lengths
+        // (often 100) that kept attempt report showing every row.
+        if (get_config('quizaccess_quizproctoring', 'reporting_pagination') === false) {
+            set_config('reporting_pagination', 10, 'quizaccess_quizproctoring');
+        }
+        $DB->delete_records('user_preferences', [
+            'name' => 'quizaccess_quizproctoring_reporting_pagination',
+        ]);
+
+        upgrade_plugin_savepoint(true, 2026121001, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

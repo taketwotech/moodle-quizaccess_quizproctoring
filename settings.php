@@ -216,6 +216,20 @@ if ($hassiteconfig && !empty($USER->id)) {
         1
     ));
 
+    // Rows per page on proctoring reports (attempt report and DataTables reports).
+    $settings->add(new admin_setting_configselect(
+        'quizaccess_quizproctoring/reporting_pagination',
+        get_string('reportingpagination', 'quizaccess_quizproctoring'),
+        get_string('reportingpagination_help', 'quizaccess_quizproctoring'),
+        10,
+        [
+            10 => '10',
+            25 => '25',
+            50 => '50',
+            100 => '100',
+        ]
+    ));
+
     $settings->add(new admin_setting_configselect(
         'quizaccess_quizproctoring/score_manipulation',
         get_string('scoremanipulation', 'quizaccess_quizproctoring'),

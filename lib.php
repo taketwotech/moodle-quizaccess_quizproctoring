@@ -230,12 +230,19 @@ function quizaccess_quizproctoring_warning_image_sql(string $paramprefix = 'warn
 }
 
 /**
- * Get effective reporting pagination: user preference if set, otherwise 10.
+ * Rows per page for proctoring reports.
+ *
+ * The site "Reporting page pagination" setting wins. A leftover personal
+ * preference must not keep a report on 100 after an admin sets 10.
  *
  * @return int Records per page (10, 25, 50, or 100).
  */
 function quizaccess_quizproctoring_get_reporting_pagination() {
     $allowed = QUIZACCESS_QUIZPROCTORING_PAGINATION_OPTIONS;
+    $site = (int) get_config('quizaccess_quizproctoring', 'reporting_pagination');
+    if (in_array($site, $allowed, true)) {
+        return $site;
+    }
     $userpref = get_user_preferences(QUIZACCESS_QUIZPROCTORING_PREF_REPORTING_PAGINATION, null);
     if ($userpref !== null && in_array((int) $userpref, $allowed, true)) {
         return (int) $userpref;
@@ -244,7 +251,9 @@ function quizaccess_quizproctoring_get_reporting_pagination() {
 }
 
 /**
- * Save reporting pagination to user preference (used when user changes the dropdown).
+ * Save reporting pagination to user preference (legacy DataTables length menu).
+ *
+ * New visits prefer the site setting. This only matters when that setting is unset.
  *
  * @param int $length Value to save (10, 25, 50, or 100).
  * @return bool True if value was valid and saved.
