@@ -569,9 +569,8 @@ class get_attempt_journey extends external_api {
     /**
      * Image for a warning.
      *
-     * Tab-switch and "quiz window was not in focus" use the same graphics the
-     * proctoring report shows for those warnings. The capture stored on the
-     * row is a different picture and is not the report thumbnail.
+     * Tab-switch and "quiz window was not in focus" use the report graphic.
+     * Their shared-screen stills live under Screen captures, not on this row.
      *
      * @param \stdClass $warning Warning or finding row
      * @return string Data URL, or an empty string

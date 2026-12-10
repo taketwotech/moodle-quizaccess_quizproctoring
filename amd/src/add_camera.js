@@ -7986,7 +7986,12 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             if (!video || !video.videoWidth) {
                 return null;
             }
-            if (video.currentTime === screenStillLastTime) {
+            // Hidden tabs freeze the <video> element on the last exam frame, so
+            // a repeated draw is useless. While the page stays visible (focus
+            // lost beside the quiz) the element keeps playing; even an unchanged
+            // desktop is worth storing for the not-in-focus warning.
+            if (document.visibilityState !== 'visible' &&
+                    video.currentTime === screenStillLastTime) {
                 return null;
             }
             screenStillLastTime = video.currentTime;
@@ -11378,18 +11383,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var SPLITSCREEN_NUDGE_MS = 60000;
 
     /**
-     * Gap between evidence stills while the other window stays in front.
-     *
-     * One still proves they switched; a student who then works there for ten
-     * minutes should leave more than a single frame behind. These extra stills
-     * are evidence only and never add warnings, exactly like the away captures
-     * taken during a tab switch.
+     * Extra stills while unfocused used to run on a timer. That left more
+     * screen captures than webcam thumbnails for one focus event. One warning
+     * now pairs with one shared-screen still.
      */
-    var SPLITSCREEN_EVIDENCE_MS = 15000;
-
-    /** Ceiling on evidence stills per absence, so one long stay cannot flood. */
-    var SPLITSCREEN_EVIDENCE_MAX = 10;
-
     var splitScreenEvidenceTimer = null;
 
     /** True while the browser's own screen-picker dialogue holds focus. */
@@ -11523,8 +11520,9 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
      * Record that another window was used beside the quiz.
      *
      * Shown and stored, and left out of the warning threshold. A focus alert
-     * must not bring the attempt closer to being submitted. The still, when
-     * screen sharing is on, is what shows what was open next to the quiz.
+     * must not bring the attempt closer to being submitted. The warning row
+     * keeps the splitscreen thumbnail for the webcam gallery; when screen
+     * sharing is on, the shared-screen still is stored as screen evidence.
      *
      * @param {number} cmid Course module id
      * @param {number} attemptid Attempt id
@@ -11542,16 +11540,17 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         $(document).trigger('popup', message);
         trackWarningAndMaybeQueueEmail(cmid, attemptid);
 
-        var still = (screenShareGranted && screenCaptureTrack && screenShotDuringAttempt()) ?
-            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82}) :
-            Promise.resolve('');
-        still.then(function(screenimg) {
-            Service.call('store_image', {
+        var stillOpts = {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82};
+        // Warning row stays image-less so the webcam gallery shows the
+        // splitscreen thumbnail. The shared-screen still is stored separately
+        // as screen evidence, matching tab-switch / away captures.
+        var storeSplitWarning = function() {
+            return Service.call('store_image', {
                 cmid: cmid,
                 attemptid: attemptid,
                 mainimage: mainimage,
                 splitscreen: true,
-                screenimg: screenimg || ''
+                screenimg: ''
             }).then(function(response) {
                 if (response && response.redirect && response.url) {
                     redirectAfterProctorAutoSubmit(response.url, response.msg, attemptid);
@@ -11560,48 +11559,37 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             }).catch(function() {
                 return null;
             });
-            return null;
+        };
+        var storeSplitScreenStill = function(screenimg) {
+            if (screenimg) {
+                // Same label as the webcam splitscreen thumbnail; lives under
+                // Screen captures only (recorded screen status).
+                recordScreenEvent('splitscreenscreenshot', cmid, attemptid, mainimage, screenimg);
+            }
+        };
+        storeSplitWarning();
+        if (!(screenShareGranted && screenCaptureTrack && screenShotDuringAttempt())) {
+            return;
+        }
+        // Focus just left; ImageCapture can miss the first frame. Retry once.
+        requestScreenStill(2500, stillOpts).then(function(img) {
+            if (img) {
+                storeSplitScreenStill(img);
+                return null;
+            }
+            return new Promise(function(resolve) {
+                window.setTimeout(function() {
+                    requestScreenStill(3000, stillOpts).then(resolve, function() {
+                        resolve('');
+                    });
+                }, 200);
+            }).then(function(retry) {
+                storeSplitScreenStill(retry || '');
+                return null;
+            });
         }, function() {
             return null;
         });
-    }
-
-    /**
-     * Keep photographing the screen while the other window stays in front.
-     *
-     * Runs only while the quiz is still visible and unfocused, which is the
-     * state that produced the warning in the first place. Stops the moment the
-     * student comes back, so returning promptly costs them one still.
-     *
-     * @param {number} cmid Course module id
-     * @param {number} attemptid Attempt id
-     * @param {boolean} mainimage Main image flag
-     * @return {void}
-     */
-    function startSplitScreenEvidence(cmid, attemptid, mainimage) {
-        stopSplitScreenEvidence();
-        if (!screenShareGranted || !screenCaptureTrack) {
-            return;
-        }
-        var taken = 0;
-        splitScreenEvidenceTimer = window.setInterval(function() {
-            var stillAway = !quizSurfaceHasFocus() && document.visibilityState === 'visible';
-            if (!stillAway || taken >= SPLITSCREEN_EVIDENCE_MAX ||
-                    !screenShareGranted || !screenCaptureTrack || !screenShotDuringAttempt()) {
-                stopSplitScreenEvidence();
-                return;
-            }
-            taken += 1;
-            requestScreenStill(2500, {maxWidth: AWAY_CAPTURE_WIDTH, quality: 0.82})
-                .then(function(img) {
-                    if (img) {
-                        recordScreenEvent('awayscreenshot', cmid, attemptid, mainimage, img);
-                    }
-                    return null;
-                }, function() {
-                    return null;
-                });
-        }, SPLITSCREEN_EVIDENCE_MS);
     }
 
     /**
@@ -11669,7 +11657,6 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     return;
                 }
                 reportSplitScreen(cmid, attemptid, mainimage);
-                startSplitScreenEvidence(cmid, attemptid, mainimage);
             }, SPLITSCREEN_GRACE_MS);
         };
         var onFocus = function() {
@@ -13167,8 +13154,8 @@ function handleRealtimeWarningXhrError(xhr, fallbackmessage, cmid, attemptid) {
 /**
  * Whether this warning spends one of the remaining warnings.
  *
- * Camera and microphone warnings always do. Other webcam warnings do only
- * when Count face track alerts is on.
+ * Prefer the server counted flag. Monitor mode does not spend warnings on
+ * camera or microphone alerts; Verify later / Verify live still do.
  *
  * @param {Object} response AJAX payload
  * @return {boolean}
@@ -13177,12 +13164,11 @@ function warningCountsTowardThreshold(response) {
     if (!response || response.counted === false) {
         return false;
     }
-    var code = String(response.errorcode || '');
-    if (code === 'nocameradetected' ||
-            code === 'nocameradisabled' ||
-            code === 'nomicrophonedisabled') {
+    if (response.counted === true) {
         return true;
     }
+    // Legacy payloads without counted: only face-track can spend a warning.
+    // Device alerts without an explicit flag must not decrement (Monitor).
     return !!proctorlinkWarningCounts.facetrack;
 }
 

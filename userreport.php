@@ -293,41 +293,64 @@ if ($attempt->sumgrades === null || empty($attempt->timefinish)) {
     $scaledgrade = $maxsumgrades > 0 ? $rawgrade * $maxgrade / $maxsumgrades : 0;
     $gradetext = quiz_format_grade($quiz, $scaledgrade) . ' / ' . quiz_format_grade($quiz, $maxgrade);
 }
-$scorerow = $DB->get_record('quizaccess_quizproctoring_sc', ['attemptid' => $attemptid]);
-if (!$scorerow || $scorerow->score === null || $scorerow->band === null) {
-    $scoretext = get_string('scorenotyet', 'quizaccess_quizproctoring');
-} else {
-    $scoretext = (int) $scorerow->score . '%';
-}
+$quizsettings = quizaccess_quizproctoring_effective_settings(
+    quizaccess_quizproctoring_get_quiz_settings($quizid)
+);
+// Monitor does not generate a proctor score — omit the column entirely.
+$showscore = quizaccess_quizproctoring_shows_proctor_score($quizsettings);
+$scorerow = null;
+$scoretext = '';
 $scorefill = [241, 243, 245];
 $scorecolor = [108, 117, 125];
-if ($scorerow && $scorerow->score !== null && $scorerow->band !== null) {
-    $scorepalette = [
-        'full' => [[219, 234, 254], [29, 78, 216]],
-        'clean' => [[229, 246, 234], [23, 128, 61]],
-        'review' => [[255, 244, 214], [148, 98, 0]],
-        'serious' => [[253, 232, 232], [201, 42, 42]],
-    ];
-    $scorelevel = quizaccess_quizproctoring_score_level((int) $scorerow->score);
-    if (isset($scorepalette[$scorelevel])) {
-        [$scorefill, $scorecolor] = $scorepalette[$scorelevel];
+if ($showscore) {
+    $scorerow = $DB->get_record('quizaccess_quizproctoring_sc', ['attemptid' => $attemptid]);
+    if (!$scorerow || $scorerow->score === null || $scorerow->band === null) {
+        $scoretext = get_string('scorenotyet', 'quizaccess_quizproctoring');
+    } else {
+        $scoretext = (int) $scorerow->score . '%';
+    }
+    if ($scorerow && $scorerow->score !== null && $scorerow->band !== null) {
+        $scorepalette = [
+            'full' => [[219, 234, 254], [29, 78, 216]],
+            'clean' => [[229, 246, 234], [23, 128, 61]],
+            'review' => [[255, 244, 214], [148, 98, 0]],
+            'serious' => [[253, 232, 232], [201, 42, 42]],
+        ];
+        $scorelevel = quizaccess_quizproctoring_score_level((int) $scorerow->score);
+        if (isset($scorepalette[$scorelevel])) {
+            [$scorefill, $scorecolor] = $scorepalette[$scorelevel];
+        }
     }
 }
 
 $pdf->Ln(6);
-$detailwidths = [56, 46, 40, 38];
-userreport_tablerow($pdf, [
-    get_string('email'),
-    get_string('proctoringmode', 'quizaccess_quizproctoring'),
-    get_string('grades', 'quizaccess_quizproctoring'),
-    get_string('attemptreportscore', 'quizaccess_quizproctoring'),
-], $detailwidths, true);
-userreport_tablerow($pdf, [
-    $email,
-    $proctormode,
-    $gradetext,
-    ['text' => $scoretext, 'fill' => $scorefill, 'color' => $scorecolor],
-], $detailwidths, false);
+if ($showscore) {
+    $detailwidths = [56, 46, 40, 38];
+    userreport_tablerow($pdf, [
+        get_string('email'),
+        get_string('proctoringmode', 'quizaccess_quizproctoring'),
+        get_string('grades', 'quizaccess_quizproctoring'),
+        get_string('attemptreportscore', 'quizaccess_quizproctoring'),
+    ], $detailwidths, true);
+    userreport_tablerow($pdf, [
+        $email,
+        $proctormode,
+        $gradetext,
+        ['text' => $scoretext, 'fill' => $scorefill, 'color' => $scorecolor],
+    ], $detailwidths, false);
+} else {
+    $detailwidths = [70, 60, 50];
+    userreport_tablerow($pdf, [
+        get_string('email'),
+        get_string('proctoringmode', 'quizaccess_quizproctoring'),
+        get_string('grades', 'quizaccess_quizproctoring'),
+    ], $detailwidths, true);
+    userreport_tablerow($pdf, [
+        $email,
+        $proctormode,
+        $gradetext,
+    ], $detailwidths, false);
+}
 
 $pdf->Ln(8);
 

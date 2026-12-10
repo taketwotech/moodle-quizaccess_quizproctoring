@@ -511,6 +511,7 @@ $string['setupcheckrequired'] = 'Zorunlu';
 $string['showprofileimage'] = 'Profil Resmi';
 $string['showprofileimagemsg'] = 'Profil resmi yüklenmemiş';
 $string['splitscreendetected'] = 'Test penceresi deneme sırasında odakta değildi. {$a}';
+$string['splitscreenscreenshot'] = 'Test penceresi deneme sırasında odakta değildi. {$a}';
 $string['splitscreennudge'] = 'En iyi sonuç için devam etmeden önce bu pencereyi büyütün.';
 $string['splitscreenwarning'] = 'Testi odakta tutun. Test penceresinin dışındaki etkinlik kaydedilir.';
 $string['splitscreenwarningmultiple'] = 'Testi odakta tutun. Test penceresinin dışındaki etkinlik kaydedilir. Yalnızca {$a} uyarınız kaldı.';

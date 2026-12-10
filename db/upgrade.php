@@ -1392,5 +1392,35 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121002, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026121003) {
+        // Show shared-screen still on "quiz window not in focus" when captured.
+        upgrade_plugin_savepoint(true, 2026121003, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026121004) {
+        // Split-screen: event thumb in webcam gallery, still in screen captures.
+        upgrade_plugin_savepoint(true, 2026121004, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026121005) {
+        // Split-screen screen stills use the same label as the webcam thumbnail.
+        upgrade_plugin_savepoint(true, 2026121005, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026121006) {
+        // One focus warning pairs with one screen still (no extra evidence stills).
+        upgrade_plugin_savepoint(true, 2026121006, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026121007) {
+        // Screen captures show the Warning image color key for focus stills.
+        upgrade_plugin_savepoint(true, 2026121007, 'quizaccess', 'quizproctoring');
+    }
+
+    if ($oldversion < 2026121008) {
+        // Monitor: hide proctor score in generated PDF; camera/mic do not spend warnings.
+        upgrade_plugin_savepoint(true, 2026121008, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

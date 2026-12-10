@@ -515,6 +515,7 @@ $string['setupcheckrequired'] = 'Required';
 $string['showprofileimage'] = 'Profile Image';
 $string['showprofileimagemsg'] = 'No profile picture uploaded';
 $string['splitscreendetected'] = 'Quiz window was not in focus during the attempt. {$a}';
+$string['splitscreenscreenshot'] = 'Quiz window was not in focus during the attempt. {$a}';
 $string['splitscreennudge'] = 'For best results, maximise this window before continuing.';
 $string['splitscreenwarning'] = 'Keep the quiz in focus. Activity outside the quiz window is recorded.';
 $string['splitscreenwarningmultiple'] = 'Keep the quiz in focus. Activity outside the quiz window is recorded. You have only {$a} warnings left.';

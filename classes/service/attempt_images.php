@@ -87,7 +87,12 @@ function quizaccess_quizproctoring_service_attempt_images(
     $params = array_merge($params, $screen['params']);
 
     $webcamwhere = $where . ' AND ' . $screen['sql_not'];
-    $screenwhere = $where . ' AND ' . $screen['sql_is'];
+    // Screen tab: normal screen statuses, plus legacy split-screen rows that
+    // still carry the shared-screen still on the warning itself.
+    $params['splitst'] = QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED;
+    $params['splitempty'] = '';
+    $screenwhere = $where . ' AND (' . $screen['sql_is'] .
+        ' OR (status = :splitst AND userimg IS NOT NULL AND userimg <> :splitempty))';
 
     if ($evidencetype === 'webcam') {
         $filterwhere = $webcamwhere;
@@ -127,9 +132,12 @@ function quizaccess_quizproctoring_service_attempt_images(
     );
     $screentotal = 0;
     if ($screenshareenabled) {
+        $countparams['csplitst'] = QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED;
+        $countparams['csplitempty'] = '';
         $screentotal = $DB->count_records_sql(
             "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
-              WHERE $countwhere AND {$countscreen['sql_is']}",
+              WHERE $countwhere AND ({$countscreen['sql_is']}
+                 OR (status = :csplitst AND userimg IS NOT NULL AND userimg <> :csplitempty))",
             $countparams
         );
     }
@@ -160,12 +168,15 @@ function quizaccess_quizproctoring_service_attempt_images(
     }
     foreach ($getimages as $img) {
         $target = '';
-        // Tab-switch / split-screen warning rows may carry the away screen still
-        // that was taken at the same moment. That still already appears under
-        // Screen captures; in the webcam tab show the event icon so the two
-        // evidence types stay distinct.
-        $useeventicon = $img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED
-            || $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED;
+        // Webcam gallery: tab-switch / split-screen show the event thumbnail.
+        // Screen gallery: show the real shared-screen still (awayscreenshot, or
+        // a legacy split-screen row that still carries the capture).
+        $hassplitstill = $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED
+            && quizaccess_quizproctoring_image_is_stored($img);
+        $showsplitscreenstill = $evidencetype === 'screen' && $hassplitstill;
+        $useeventicon = ($img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED
+            || $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED)
+            && !$showsplitscreenstill;
         if ($useeventicon || ($img->userimg == '' && $img->image_status != 'M')) {
             if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
                 $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
@@ -202,8 +213,9 @@ function quizaccess_quizproctoring_service_attempt_images(
             $imagestatusstr = 'failed';
         } else if ($img->status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
             $imagestatusstr = 'notproctored';
-        } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
-            // Split-screen captures are stored, but they are not counted as alert images.
+        } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED
+                || $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT) {
+            // Webcam thumbnail and matching screen still share the focus label.
             $imagestatusstr = 'focus';
         } else if (in_array((string) $img->status, QUIZACCESS_QUIZPROCTORING_CLEAN_SCREEN_STATUSES, true)) {
             // Only periodic attempt-page stills ("Keep a screen capture every" /
@@ -230,13 +242,18 @@ function quizaccess_quizproctoring_service_attempt_images(
             'total' => $totalrecord,
         ]);
     }
-    $hasfocus = $DB->record_exists('quizaccess_quizproctoring_da', [
-        'userid' => $userid,
-        'quizid' => $quizid,
-        'attemptid' => $attemptid,
-        'status' => QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
-        'deleted' => 0,
-    ]);
+    $hasfocus = $DB->record_exists_select(
+        'quizaccess_quizproctoring_da',
+        'userid = :userid AND quizid = :quizid AND attemptid = :attemptid
+            AND deleted = 0 AND status IN (:splitwarn, :splitscreenstill)',
+        [
+            'userid' => $userid,
+            'quizid' => $quizid,
+            'attemptid' => $attemptid,
+            'splitwarn' => QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
+            'splitscreenstill' => QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT,
+        ]
+    );
     $haspending = $DB->record_exists('quizaccess_quizproctoring_da', [
         'userid' => $userid,
         'quizid' => $quizid,

@@ -511,6 +511,7 @@ $string['setupcheckrequired'] = 'Obligatorio';
 $string['showprofileimage'] = 'Imagen de perfil';
 $string['showprofileimagemsg'] = 'No se ha cargado ninguna foto de perfil';
 $string['splitscreendetected'] = 'La ventana del cuestionario no estaba enfocada durante el intento. {$a}';
+$string['splitscreenscreenshot'] = 'La ventana del cuestionario no estaba enfocada durante el intento. {$a}';
 $string['splitscreennudge'] = 'Para obtener mejores resultados, maximice esta ventana antes de continuar.';
 $string['splitscreenwarning'] = 'Mantenga el cuestionario enfocado. La actividad fuera de la ventana del cuestionario se registra.';
 $string['splitscreenwarningmultiple'] = 'Mantenga el cuestionario enfocado. La actividad fuera de la ventana del cuestionario se registra. Solo le quedan {$a} advertencias.';

@@ -511,6 +511,7 @@ $string['setupcheckrequired'] = 'Obligatoire';
 $string['showprofileimage'] = 'Image de profil';
 $string['showprofileimagemsg'] = 'Aucune photo de profil téléchargée';
 $string['splitscreendetected'] = 'La fenêtre du quiz n\'était pas au premier plan pendant la tentative. {$a}';
+$string['splitscreenscreenshot'] = 'La fenêtre du quiz n\'était pas au premier plan pendant la tentative. {$a}';
 $string['splitscreennudge'] = 'Pour de meilleurs résultats, agrandissez cette fenêtre avant de continuer.';
 $string['splitscreenwarning'] = 'Gardez le quiz au premier plan. L\'activité en dehors de la fenêtre du quiz est enregistrée.';
 $string['splitscreenwarningmultiple'] = 'Gardez le quiz au premier plan. L\'activité en dehors de la fenêtre du quiz est enregistrée. Il ne vous reste que {$a} avertissements.';

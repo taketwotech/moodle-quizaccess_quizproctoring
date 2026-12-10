@@ -1007,7 +1007,10 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                 var data = {
                                     attemptdate: startdate,
                                     images: images,
-                                    hasfocus: hasfocus && evidencetype === 'webcam',
+                                    // Focus / "Warning image" color key applies to
+                                    // webcam thumbs and matching screen stills.
+                                    hasfocus: hasfocus &&
+                                        (evidencetype === 'webcam' || evidencetype === 'screen'),
                                     haspending: haspending && evidencetype === 'webcam',
                                     hasteacherapproved: hasteacherapproved && evidencetype === 'webcam' && includeAll,
                                     emptymessage: emptyMessage,

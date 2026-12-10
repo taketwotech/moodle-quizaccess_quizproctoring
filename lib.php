@@ -71,6 +71,9 @@ define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTOPPED', 'screensharestopped');
 define('QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED', 'screensharestarted');
 define('QUIZACCESS_QUIZPROCTORING_PAGERELOADED', 'pagereloaded');
 define('QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT', 'awayscreenshot');
+// Shared-screen still taken while the quiz stayed visible but lost focus.
+// Lives under Screen captures; the matching webcam row is splitscreendetected.
+define('QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT', 'splitscreenscreenshot');
 // Proof that the candidate was still on the attempt page: a still of the shared
 // screen taken at an interval while the quiz is showing. Evidence of nothing
 // happening, which is exactly what a reviewer needs to trust the quiet stretches
@@ -98,12 +101,14 @@ define('QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_SCREENSHARESTARTED,
     QUIZACCESS_QUIZPROCTORING_PAGERELOADED,
     QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+    QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT,
     QUIZACCESS_QUIZPROCTORING_SCREENOK,
     QUIZACCESS_QUIZPROCTORING_SCREENSAME,
 ]);
 /** Screen statuses the client is still allowed to record. */
 define('QUIZACCESS_QUIZPROCTORING_RECORDED_SCREEN_STATUSES', [
     QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT,
+    QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT,
     QUIZACCESS_QUIZPROCTORING_SCREENOK,
     QUIZACCESS_QUIZPROCTORING_SCREENSAME,
 ]);
@@ -198,8 +203,9 @@ function quizaccess_quizproctoring_screen_evidence_sql(string $paramprefix = 'sc
  * Webcam rows that count as warning images.
  *
  * A clean interval shot, a paused capture, a frame still waiting on analysis,
- * a frame that could not be analyzed, a focus event, and a screen still are
- * not warning images.
+ * a frame that could not be analyzed, and a screen still are not warning
+ * images. Split-screen focus warnings keep their event thumbnail in the webcam
+ * gallery; the shared-screen still is counted under screen captures instead.
  *
  * @param string $paramprefix Named-parameter prefix unique within the query
  * @return array{sql: string, params: array}
@@ -210,7 +216,6 @@ function quizaccess_quizproctoring_warning_image_sql(string $paramprefix = 'warn
         QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
         QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
         QUIZACCESS_QUIZPROCTORING_REPROCESSFAILED,
-        QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED,
     ];
     $params = $screen['params'];
     $placeholders = [];
@@ -2134,10 +2139,11 @@ function quizaccess_quizproctoring_webcam_statuses() {
  * @return array Status strings
  */
 function quizaccess_quizproctoring_counted_statuses($settings) {
+    $mode = quizaccess_quizproctoring_session_mode($settings);
     $counttab = !isset($settings->warn_on_tabswitch) || !empty($settings->warn_on_tabswitch);
     // Face alerts only happen during the exam in Verify live. Monitor records
     // tab and focus. Verify later checks faces after the exam, not as warnings.
-    $countface = quizaccess_quizproctoring_session_mode($settings) === 'verify_live'
+    $countface = $mode === 'verify_live'
         && (!isset($settings->warn_on_facetrack) || !empty($settings->warn_on_facetrack));
 
     $statuses = [];
@@ -2146,9 +2152,10 @@ function quizaccess_quizproctoring_counted_statuses($settings) {
         // warning. Only leaving the quiz tab moves the threshold.
         $statuses[] = QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED;
     }
-    if (empty($settings->screenshareonly)) {
-        // Camera and microphone warnings spend a warning in every mode that
-        // uses the webcam, including when face alerts are not counted.
+    // Camera and microphone alerts are stored in every webcam mode, but only
+    // Verify later and Verify live spend a warning on them. Monitor tracks tab
+    // and focus; device warnings must not move its threshold.
+    if ($mode !== 'monitor' && empty($settings->screenshareonly)) {
         $statuses = array_merge($statuses, quizaccess_quizproctoring_device_statuses());
     }
     if ($countface) {
