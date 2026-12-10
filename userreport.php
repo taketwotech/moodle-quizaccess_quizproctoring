@@ -101,42 +101,47 @@ function preprocessimage($sourcepath, $tempdir) {
 }
 
 /**
- * One bordered row. Header cells use the attempt-report blue.
+ * One bordered summary row. Header cells use the attempt-report blue.
  *
  * A value cell may be an array with text, fill and color so the proctor score
- * uses the same colours as the score pills.
+ * uses the same colours as the score pills. Text wraps; font stays small so
+ * every column heading fits on A4.
  *
- * @param TCPDF $pdf
+ * @param \TCPDF $pdf
  * @param array $cells Strings, or arrays with text, fill and color
- * @param float[] $widths Column widths in millimetres, summing to the table width
+ * @param float[] $widths Column widths in millimetres
  * @param bool $header
+ * @param float $fontsize
  */
-function userreport_tablerow($pdf, array $cells, array $widths, bool $header): void {
-    $pdf->SetFont('freeserif', $header ? 'B' : '', 10);
-    $height = 8;
+function userreport_tablerow($pdf, array $cells, array $widths, bool $header, float $fontsize = 7.5): void {
+    $pdf->SetFont('freeserif', $header ? 'B' : '', $fontsize);
+    $height = $header ? 9 : 8;
     foreach ($cells as $index => $cell) {
         $text = is_array($cell) ? (string) $cell['text'] : (string) $cell;
-        $height = max($height, $pdf->getStringHeight($widths[$index], $text));
+        $height = max($height, $pdf->getStringHeight($widths[$index], $text) + 1);
     }
     foreach ($cells as $index => $cell) {
         $text = is_array($cell) ? (string) $cell['text'] : (string) $cell;
         if ($header) {
-            // Same blue as the report, washed back so the header is a tint rather than a solid bar.
             $pdf->SetFillColor(219, 234, 254);
             $pdf->SetTextColor(29, 78, 216);
+            $pdf->SetFont('freeserif', 'B', $fontsize);
         } else if (is_array($cell) && isset($cell['fill'])) {
             $pdf->SetFillColor($cell['fill'][0], $cell['fill'][1], $cell['fill'][2]);
             $color = $cell['color'] ?? [33, 37, 41];
             $pdf->SetTextColor($color[0], $color[1], $color[2]);
+            $pdf->SetFont('freeserif', '', $fontsize);
         } else {
             $pdf->SetFillColor(255, 255, 255);
             $pdf->SetTextColor(33, 37, 41);
+            $pdf->SetFont('freeserif', '', $fontsize);
         }
         $pdf->MultiCell($widths[$index], $height, $text, 1, 'C', true, 0, '', '', true, 0, false, true, $height, 'M');
     }
     $pdf->Ln($height);
     $pdf->SetTextColor(0, 0, 0);
     $pdf->SetFillColor(255, 255, 255);
+    $pdf->SetFont('freeserif', '', $fontsize);
 }
 
 /**
@@ -223,7 +228,13 @@ foreach ($getimages as $drow) {
 }
 $combinedimages = array_merge($getmimages, $getimages);
 
-$timestart = userdate($attempt->timestart, get_string('strftimerecent', 'langconfig'));
+$timeformat = get_string('strftimerecent', 'langconfig');
+$timestart = userdate($attempt->timestart, $timeformat);
+if (!empty($attempt->timefinish)) {
+    $timestr = $timestart . "\n- " . userdate($attempt->timefinish, $timeformat);
+} else {
+    $timestr = $timestart;
+}
 
 $pdf = new \TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
 $pdf->SetCreator(PDF_CREATOR);
@@ -244,19 +255,9 @@ $pdf->Ln(5);
 
 $studentname = $user->firstname . ' ' . $user->lastname;
 $attemptidstr = (string) $attemptid;
-$timestr = $timestart;
 $mainproctor = reset($getmimages);
 $deviceinfo = ($mainproctor && !empty($mainproctor->deviceinfo)) ? $mainproctor->deviceinfo : '-';
 $deviceinfo = str_replace(' | ', "\n", $deviceinfo);
-
-$attemptwidths = [50, 30, 76, 24];
-userreport_tablerow($pdf, [
-    get_string('userreport_studentname', 'quizaccess_quizproctoring'),
-    get_string('userreport_attemptid', 'quizaccess_quizproctoring'),
-    get_string('deviceinfo', 'quizaccess_quizproctoring'),
-    get_string('userreport_attempttime', 'quizaccess_quizproctoring'),
-], $attemptwidths, true);
-userreport_tablerow($pdf, [$studentname, $attemptidstr, $deviceinfo, $timestr], $attemptwidths, false);
 
 $sessionmode = $DB->get_field_sql(
     "SELECT sessionmode
@@ -323,34 +324,35 @@ if ($showscore) {
     }
 }
 
-$pdf->Ln(6);
+// One tabular summary row (smaller font so every heading fits on A4).
+$headers = [
+    get_string('userreport_attemptid', 'quizaccess_quizproctoring'),
+    get_string('userreport_studentname', 'quizaccess_quizproctoring'),
+    get_string('email'),
+    get_string('userreport_attempttime', 'quizaccess_quizproctoring'),
+    get_string('deviceinfo', 'quizaccess_quizproctoring'),
+    get_string('proctoringmode', 'quizaccess_quizproctoring'),
+    get_string('grades', 'quizaccess_quizproctoring'),
+];
+$values = [
+    $attemptidstr,
+    $studentname,
+    $email,
+    $timestr,
+    $deviceinfo,
+    $proctormode,
+    $gradetext,
+];
 if ($showscore) {
-    $detailwidths = [56, 46, 40, 38];
-    userreport_tablerow($pdf, [
-        get_string('email'),
-        get_string('proctoringmode', 'quizaccess_quizproctoring'),
-        get_string('grades', 'quizaccess_quizproctoring'),
-        get_string('attemptreportscore', 'quizaccess_quizproctoring'),
-    ], $detailwidths, true);
-    userreport_tablerow($pdf, [
-        $email,
-        $proctormode,
-        $gradetext,
-        ['text' => $scoretext, 'fill' => $scorefill, 'color' => $scorecolor],
-    ], $detailwidths, false);
+    // 190mm usable width on A4 with 10mm margins.
+    $colwidths = [16, 22, 28, 28, 34, 22, 18, 22];
+    $headers[] = get_string('attemptreportscore', 'quizaccess_quizproctoring');
+    $values[] = ['text' => $scoretext, 'fill' => $scorefill, 'color' => $scorecolor];
 } else {
-    $detailwidths = [70, 60, 50];
-    userreport_tablerow($pdf, [
-        get_string('email'),
-        get_string('proctoringmode', 'quizaccess_quizproctoring'),
-        get_string('grades', 'quizaccess_quizproctoring'),
-    ], $detailwidths, true);
-    userreport_tablerow($pdf, [
-        $email,
-        $proctormode,
-        $gradetext,
-    ], $detailwidths, false);
+    $colwidths = [18, 24, 32, 30, 38, 24, 24];
 }
+userreport_tablerow($pdf, $headers, $colwidths, true, 7);
+userreport_tablerow($pdf, $values, $colwidths, false, 7.5);
 
 $pdf->Ln(8);
 
