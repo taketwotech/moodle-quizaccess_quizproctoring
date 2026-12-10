@@ -1422,5 +1422,10 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121008, 'quizaccess', 'quizproctoring');
     }
 
+    if ($oldversion < 2026121009) {
+        // Phone Monitor: keep fixed-interval webcam captures while page is hidden.
+        upgrade_plugin_savepoint(true, 2026121009, 'quizaccess', 'quizproctoring');
+    }
+
     return true;
 }

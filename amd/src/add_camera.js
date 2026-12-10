@@ -10357,13 +10357,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                             );
                         }
                     }
-                    let allowproctoring = true;
-
-                    bindTabSwitchListener(cmid, attemptid, mainimage, function(state) {
-                        if (ismobiledevice()) {
-                            allowproctoring = state !== 'hidden';
-                        }
-                    });
+                    // Keep the quiz-interval webcam stills running on phones too
+                    // (Monitor and local capture). Pausing while the page was
+                    // hidden left Monitor attempts with no fixed-interval images.
+                    bindTabSwitchListener(cmid, attemptid, mainimage);
 
                     var camera = new Camera(cmid, mainimage, attemptid, quizid);
                     camera.startcamera(stream);
@@ -10383,9 +10380,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         }
                     }
 
-                    scheduleLocalProctorImageCapture(camera, setinterval, function() {
-                        return allowproctoring;
-                    });
+                    scheduleLocalProctorImageCapture(camera, setinterval, null);
 
                     return stream;
                 })
