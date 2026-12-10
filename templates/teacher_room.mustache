@@ -20,9 +20,14 @@
 <div class="proctorlink-teacher-room-wrapper">
     <div class="proctorlink-teacher-header d-flex flex-wrap align-items-center justify-content-between bg-white rounded shadow-sm border" style="padding: 12px 20px; min-height: 60px; margin-bottom: 12px;">
         <div class="d-flex align-items-center flex-wrap" style="gap: 16px;">
-            <a href="{{quizurl}}" class="btn btn-sm proctorlink-back-btn" title="Back to Quiz" style="width: 34px; height: 34px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #d1d5db; color: #4b5563; background-color: #ffffff;">
-                <i class="fa fa-arrow-left"></i>
-            </a>
+            <button type="button" id="proctorlink-end-session-btn" class="btn btn-sm proctorlink-end-session-btn" data-quizurl="{{quizurl}}" title="End &amp; Return to Quiz" aria-label="End and return to quiz">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/>
+                    <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+                <span>End</span>
+            </button>
             <div class="quiz-info">
                 <div class="course-subtitle text-muted small font-weight-bold text-uppercase" style="line-height: 1.1; font-size: 0.72rem; letter-spacing: 0.05em;">{{coursename}}</div>
                 <h5 class="quiz-title mb-0 font-weight-bold text-primary" style="line-height: 1.25; font-size: 1.2rem;">{{quizname}}</h5>
@@ -75,6 +80,50 @@
     var statusBadge = document.getElementById('proctorlink-teacher-status');
     var studentsBadge = document.getElementById('proctorlink-active-students');
     var groupSelect = document.getElementById('proctorlink-group-select');
+    var endSessionBtn = document.getElementById('proctorlink-end-session-btn');
+    var endingSession = false;
+
+    // Disconnect LiveKit cleanly before leaving so another proctor can take the slot immediately.
+    if (endSessionBtn) {
+        endSessionBtn.addEventListener('click', function() {
+            if (endingSession) {
+                return;
+            }
+            endingSession = true;
+            var quizUrl = this.getAttribute('data-quizurl');
+            this.disabled = true;
+            var label = this.querySelector('span');
+            if (label) {
+                label.textContent = 'Ending...';
+            }
+
+            if (!iframe || !iframe.contentWindow) {
+                window.location.href = quizUrl;
+                return;
+            }
+
+            var finished = false;
+            var finish = function() {
+                if (finished) {
+                    return;
+                }
+                finished = true;
+                window.removeEventListener('message', onSessionEnded);
+                window.location.href = quizUrl;
+            };
+            var onSessionEnded = function(event) {
+                if (iframe.contentWindow && event.source && event.source !== iframe.contentWindow) {
+                    return;
+                }
+                if (event.data && event.data.type === 'teacher-session-ended') {
+                    finish();
+                }
+            };
+            window.addEventListener('message', onSessionEnded);
+            iframe.contentWindow.postMessage({ type: 'end-teacher-session' }, '*');
+            window.setTimeout(finish, 800);
+        });
+    }
 
     // Admin group switch rebuilds room.php with the selected group room only for this session.
     if (groupSelect) {

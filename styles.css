@@ -1000,23 +1000,67 @@ label[for="id_consentcheckbox"] {
     box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.03);
 }
 
-.proctorlink-back-btn {
-    width: 34px;
+button.btn.proctorlink-end-session-btn,
+.proctorlink-end-session-btn {
+    --bs-btn-color: #dc2626;
+    --bs-btn-bg: #ffffff;
+    --bs-btn-border-color: #f87171;
+    --bs-btn-hover-color: #dc2626;
+    --bs-btn-hover-bg: #fef2f2;
+    --bs-btn-hover-border-color: #dc2626;
+    --bs-btn-active-color: #b91c1c;
+    --bs-btn-active-bg: #fee2e2;
+    --bs-btn-active-border-color: #b91c1c;
     height: 34px;
-    border-radius: 8px;
+    padding: 0 12px;
+    border-radius: 6px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid #d1d5db;
-    color: #4b5563;
-    background-color: #ffffff;
-    transition: all 0.15s ease-in-out;
+    gap: 6px;
+    border: 1px solid #f87171 !important;
+    color: #dc2626 !important;
+    background-color: #ffffff !important;
+    font-weight: 600;
+    font-size: 0.85rem;
+    line-height: 1;
+    letter-spacing: 0.01em;
+    box-shadow: 0 1px 2px rgba(220, 38, 38, 0.06);
+    cursor: pointer;
+    transition: background-color 150ms ease-in-out, border-color 150ms ease-in-out, color 150ms ease-in-out, box-shadow 150ms ease-in-out;
 }
 
-.proctorlink-back-btn:hover {
-    background-color: #f3f4f6;
-    color: #111827;
-    border-color: #9ca3af;
+.proctorlink-end-session-btn span,
+.proctorlink-end-session-btn svg {
+    color: inherit !important;
+    flex-shrink: 0;
+}
+
+button.btn.proctorlink-end-session-btn:hover:not(:disabled),
+.proctorlink-end-session-btn:hover:not(:disabled),
+button.btn.proctorlink-end-session-btn:focus:not(:disabled),
+.proctorlink-end-session-btn:focus:not(:disabled) {
+    background-color: #fef2f2 !important;
+    border-color: #dc2626 !important;
+    color: #dc2626 !important;
+    box-shadow: 0 1px 3px rgba(220, 38, 38, 0.14);
+}
+
+button.btn.proctorlink-end-session-btn:active:not(:disabled),
+.proctorlink-end-session-btn:active:not(:disabled) {
+    background-color: #fee2e2 !important;
+    border-color: #b91c1c !important;
+    color: #b91c1c !important;
+}
+
+.proctorlink-end-session-btn:focus-visible {
+    outline: 2px solid #ef4444;
+    outline-offset: 2px;
+}
+
+.proctorlink-end-session-btn:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
 }
 
 .proctorlink-status-pill {
