@@ -66,21 +66,16 @@ if (!empty($proctorrecord) && !empty($proctorrecord->enableteacherproctor)) {
     // Only the primary (super) admin can switch across all groups and bypass the proctor limit.
     $isadmin = is_primary_admin($USER->id);
     $groupoptions = [];
-    $selectedgroupid = optional_param('groupid', 0, PARAM_INT);
+    $selectedgroupid = optional_param('groupid', -1, PARAM_INT);
 
     if ($proctoringgrouping) {
         if ($isadmin) {
-            // Admins can monitor ungrouped students (default) or switch to any proctoring group.
+            // Admins can monitor any proctoring group (first group by name by default) or ungrouped students.
             $admingroups = groups_get_all_groups($course->id, 0, $proctoringgrouping->id);
             if (!empty($admingroups)) {
-                if ($selectedgroupid !== 0 && !isset($admingroups[$selectedgroupid])) {
-                    $selectedgroupid = 0;
+                if ($selectedgroupid !== 0 && ($selectedgroupid < 0 || !isset($admingroups[$selectedgroupid]))) {
+                    $selectedgroupid = (int) reset($admingroups)->id;
                 }
-                $groupoptions[] = [
-                    'id' => 0,
-                    'name' => get_string('nogroup', 'group'),
-                    'selected' => $selectedgroupid === 0,
-                ];
                 foreach ($admingroups as $group) {
                     $groupoptions[] = [
                         'id' => (int) $group->id,
@@ -91,6 +86,11 @@ if (!empty($proctorrecord) && !empty($proctorrecord->enableteacherproctor)) {
                         $usergroup = $group->name;
                     }
                 }
+                $groupoptions[] = [
+                    'id' => 0,
+                    'name' => get_string('nogroup', 'group'),
+                    'selected' => $selectedgroupid === 0,
+                ];
             }
         } else {
             $sql = "SELECT g.name
