@@ -2688,6 +2688,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var liveIframeImageSeen = false;
     var lastLiveIframeImageAt = 0;
     var publisherReconnectGraceUntil = 0;
+    /** @type {boolean} */
+    var attemptPermissionSyncBound = false;
+    /** @type {number|null} */
+    var androidPermRecoverTimer = null;
     /** @type {string|null} */
     var pausedStudentIframeSrc = null;
     /** @type {Promise<void>|null} */
@@ -9574,6 +9578,23 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             parentMediaUseWebRtcBridge = false;
             return;
         }
+        if (data.type === 'media-permission-changed') {
+            if (data.state === 'denied' || data.state === 'prompt') {
+                liveIframeImageSeen = false;
+                publisherReconnectGraceUntil = 0;
+                handleAttemptMediaLost(state.cmid, state.attemptid, state.mainimage);
+            } else if (data.state === 'granted') {
+                clearMediaDisabledAlertState();
+                if (!liveUseParentMedia && isAndroidPhone()) {
+                    scheduleAndroidIframeRecovery();
+                } else if (!mediaAcquireInProgress &&
+                        (!mediaStreamHasLiveVideo(localMediaStream) ||
+                            (ASK_AUDIO && !mediaStreamHasLiveAudio(localMediaStream)))) {
+                    restartAttemptMediaFromResume();
+                }
+            }
+            return;
+        }
         if (data.type === 'parent-media-relay-failed') {
             if (isWebKitBrowser() && !parentMediaRelayConfirmed) {
                 parentMediaUseWebRtcBridge = true;
@@ -9839,6 +9860,155 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     }
 
     /**
+     * Tell the embedded LiveKit iframe to re-check browser site permissions.
+     *
+     * @return {void}
+     */
+    function postStudentPermissionSync() {
+        var iframeEl = document.querySelector('.student-iframe-container iframe');
+        if (!canPostToLiveStudentIframe(iframeEl)) {
+            return;
+        }
+        try {
+            iframeEl.contentWindow.postMessage({
+                type: 'media-permission-sync',
+                timestamp: Date.now()
+            }, externalserver);
+        } catch (syncErr) {
+            // Ignore.
+        }
+    }
+
+    /**
+     * On Android, bounce only the LiveKit iframe if granted permissions stay stuck.
+     *
+     * @return {void}
+     */
+    function scheduleAndroidIframeRecovery() {
+        if (androidPermRecoverTimer) {
+            window.clearTimeout(androidPermRecoverTimer);
+            androidPermRecoverTimer = null;
+        }
+        if (!isAndroidPhone() || quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+            return;
+        }
+        liveIframeImageSeen = false;
+        publisherReconnectGraceUntil = Date.now() + 8000;
+        postStudentPermissionSync();
+        androidPermRecoverTimer = window.setTimeout(function() {
+            androidPermRecoverTimer = null;
+            if (quizTerminationInProgress || shouldSuppressMediaAlerts() || liveIframeImageSeen) {
+                return;
+            }
+            reviveLiveStudentPublisher(true);
+        }, 2800);
+    }
+
+    /**
+     * Watch Permissions API + focus/visibility on attempt pages so toggling
+     * camera/microphone settings on mobile auto-recovers cleanly.
+     *
+     * @param {Object} args
+     * @return {void}
+     */
+    function bindAttemptPermissionSync(args) {
+        if (attemptPermissionSyncBound) {
+            return;
+        }
+        attemptPermissionSyncBound = true;
+        var prevStates = {};
+        var checkAndSync = function() {
+            if (quizTerminationInProgress || shouldSuppressMediaAlerts() ||
+                    document.visibilityState === 'hidden') {
+                return;
+            }
+            if (!navigator.permissions || typeof navigator.permissions.query !== 'function') {
+                if (!liveUseParentMedia && isAndroidPhone()) {
+                    postStudentPermissionSync();
+                }
+                return;
+            }
+            var permNames = ASK_AUDIO ? ['camera', 'microphone'] : ['camera'];
+            Promise.all(permNames.map(function(name) {
+                return navigator.permissions.query({name: name}).then(function(st) {
+                    return {name: name, state: st.state};
+                }).catch(function() {
+                    return {name: name, state: 'unsupported'};
+                });
+            })).then(function(results) {
+                if (quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                    return;
+                }
+                var anyDenied = false;
+                var transitionedToGranted = false;
+                results.forEach(function(item) {
+                    var prev = prevStates[item.name];
+                    prevStates[item.name] = item.state;
+                    if (item.state === 'denied' || (item.state === 'prompt' && prev === 'granted')) {
+                        anyDenied = true;
+                    }
+                    if (item.state === 'granted' && prev && prev !== 'granted') {
+                        transitionedToGranted = true;
+                    }
+                });
+                if (anyDenied) {
+                    liveIframeImageSeen = false;
+                    publisherReconnectGraceUntil = 0;
+                    if (!liveUseParentMedia && isAndroidPhone()) {
+                        postStudentPermissionSync();
+                    }
+                    handleAttemptMediaLost(args.cmid, args.attemptid, args.mainimage);
+                    return;
+                }
+                var allGranted = results.every(function(item) {
+                    return item.state === 'granted' || item.state === 'unsupported';
+                });
+                if (!allGranted) {
+                    return;
+                }
+                if (transitionedToGranted) {
+                    clearMediaDisabledAlertState();
+                }
+                if (!liveUseParentMedia && isAndroidPhone()) {
+                    if (transitionedToGranted) {
+                        scheduleAndroidIframeRecovery();
+                    } else {
+                        postStudentPermissionSync();
+                    }
+                } else if (!mediaAcquireInProgress &&
+                        (!mediaStreamHasLiveVideo(localMediaStream) ||
+                            (ASK_AUDIO && !mediaStreamHasLiveAudio(localMediaStream)))) {
+                    restartAttemptMediaFromResume();
+                }
+            }).catch(function() {
+                return null;
+            });
+        };
+
+        if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+            (ASK_AUDIO ? ['camera', 'microphone'] : ['camera']).forEach(function(name) {
+                navigator.permissions.query({name: name}).then(function(status) {
+                    prevStates[name] = status.state;
+                    var onChange = function() {
+                        checkAndSync();
+                    };
+                    if (typeof status.addEventListener === 'function') {
+                        status.addEventListener('change', onChange);
+                    } else {
+                        status.onchange = onChange;
+                    }
+                    return null;
+                }).catch(function() {
+                    return null;
+                });
+            });
+        }
+        window.addEventListener('focus', checkAndSync);
+        window.addEventListener('pageshow', checkAndSync);
+        document.addEventListener('visibilitychange', checkAndSync);
+    }
+
+    /**
      * @param {Object} args
      * @return {Camera}
      */
@@ -9905,6 +10075,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             attemptMediaResume.liveIframeUrl = iframeUrl;
         }
         bindTabSwitchListener(args.cmid, args.attemptid, args.mainimage);
+        bindAttemptPermissionSync(args);
         var camera = new Camera(args.cmid, args.mainimage, args.attemptid, args.quizid);
         if (attemptMediaResume) {
             attemptMediaResume.camera = camera;
