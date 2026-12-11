@@ -115,7 +115,7 @@ if ($proctoringimageshow == 1) {
         'usersimages', 'usersscreens',
         'attemptstarted', 'proctoringidentity', 'allimages', 'eyeofferror',
         'alerts', 'proctoringaudio', 'reprocessimages', 'reprocessimages_busy', 'reprocessimages_processing',
-        'reprocessimages_error'], 'quizaccess_quizproctoring');
+        'reprocessimages_error', 'deviceinformation'], 'quizaccess_quizproctoring');
     $PAGE->requires->css(new moodle_url('/mod/quiz/accessrule/quizproctoring/libraries/css/lightbox.min.css'));
 
     $headers = [

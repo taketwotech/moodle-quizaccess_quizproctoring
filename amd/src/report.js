@@ -1288,36 +1288,38 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 });
             });
 
-            // Handle click on device info icon to display device name in modal
+            // Device icon / identity thumbnail → device information modal.
+            var showDeviceInfoModal = function(deviceinfo) {
+                if (!deviceinfo) {
+                    return undefined;
+                }
+                var escapedDeviceInfo = $('<div>').text(String(deviceinfo)).html();
+                var parts = escapedDeviceInfo.split(/\s+\|\s+/);
+                var inner;
+                if (parts.length > 1) {
+                    inner = '<ul class="device-info-list">' + parts.map(function(part) {
+                        return '<li>' + part + '</li>';
+                    }).join('') + '</ul>';
+                } else {
+                    inner = '<p>' + escapedDeviceInfo + '</p>';
+                }
+                return ModalFactory.create({
+                    type: ModalFactory.types.DEFAULT,
+                    body: '<div class="device-info-content">' + inner + '</div>',
+                    title: M.util.get_string('deviceinformation', 'quizaccess_quizproctoring'),
+                }).then(function(modal) {
+                    modal.getRoot().on(ModalEvents.hidden, modal.destroy.bind(modal));
+                    modal.show();
+                    return null;
+                }).catch(function() {
+                    // Error logging disabled.
+                });
+            };
+
             $(document).on('click', '.device-info-icon', function(event) {
                 event.preventDefault();
                 event.stopPropagation();
-                var deviceinfo = $(this).attr('data-deviceinfo') || $(this).data('deviceinfo');
-                if (deviceinfo) {
-                    // Escape device info to prevent XSS, then show each labelled part on its own line.
-                    var escapedDeviceInfo = $('<div>').text(String(deviceinfo)).html();
-                    var parts = escapedDeviceInfo.split(/\s+\|\s+/);
-                    var inner;
-                    if (parts.length > 1) {
-                        inner = '<ul class="device-info-list">' + parts.map(function(part) {
-                            return '<li>' + part + '</li>';
-                        }).join('') + '</ul>';
-                    } else {
-                        inner = '<p>' + escapedDeviceInfo + '</p>';
-                    }
-                    return ModalFactory.create({
-                        type: ModalFactory.types.DEFAULT,
-                        body: '<div class="device-info-content">' + inner + '</div>',
-                        title: 'Device Information',
-                    }).then(function(modal) {
-                        modal.getRoot().on(ModalEvents.hidden, modal.destroy.bind(modal));
-                        modal.show();
-                        return null;
-                    }).catch(function() {
-                        // Error logging disabled.
-                    });
-                }
-                return undefined;
+                return showDeviceInfoModal($(this).attr('data-deviceinfo') || $(this).data('deviceinfo'));
             });
 
             $('#attemptsreporttable, #attemptoverviewtable').on('click', '.generate', function(event) {

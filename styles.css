@@ -2469,6 +2469,21 @@ body.proctorlink-screenshare-fallback::before {
     color: #1d4ed8;
 }
 
+#attemptoverviewtable .attempt-overview-attemptcell {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+#attemptoverviewtable .attempt-overview-deviceicon {
+    margin: 0;
+    color: #007bff;
+    font-size: 0.9em;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
 .attempt-popup-tabs {
     margin-bottom: 16px;
 }

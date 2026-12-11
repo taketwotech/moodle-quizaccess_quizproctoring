@@ -52,6 +52,9 @@ class attempt_report extends \table_sql {
     /** @var array Proctor alerts for the current page, keyed by attempt id */
     protected $alertsbyattempt = [];
 
+    /** @var array Fallback deviceinfo by userid when the attempt row has none */
+    protected $devicebyuserid = [];
+
     /** @var bool Show screen-capture evidence chips */
     protected $showscreencaptures = false;
 
@@ -93,14 +96,15 @@ class attempt_report extends \table_sql {
         $this->quiz = $DB->get_record('quiz', ['id' => $quizid], 'id, grade, sumgrades, decimalpoints', MUST_EXIST);
         $this->groupaccess = $groupaccess;
 
-        $columns = ['attemptid', 'fullname'];
+        $columns = ['attemptid', 'fullname', 'lastattempt'];
         $headers = [
             get_string('userreport_attemptid', 'quizaccess_quizproctoring'),
             get_string('fullname', 'quizaccess_quizproctoring'),
+            get_string('attemptslast', 'quizaccess_quizproctoring'),
         ];
         // Null where the heading has no _help string. Help is rendered beside
         // the sort link by define_help_for_headers, same as the older reports.
-        $helpicons = [null, null];
+        $helpicons = [null, null, null];
         if ($showscore) {
             $columns[] = 'score';
             $headers[] = get_string('attemptreportscore', 'quizaccess_quizproctoring');
@@ -209,7 +213,9 @@ class attempt_report extends \table_sql {
         $fields = "qa.id AS attemptid, qa.attempt, qa.userid, qa.sumgrades, qa.timestart, qa.timefinish,
                    {user}.firstname, {user}.lastname, {user}.firstnamephonetic, {user}.lastnamephonetic,
                    {user}.middlename, {user}.alternatename, {user}.username, {user}.email,
-                   qmp.isautosubmit, qmp.issubmitbyteacher, sc.score, sc.band,
+                   qmp.isautosubmit, qmp.issubmitbyteacher, qmp.deviceinfo,
+                   qmp.timecreated AS lastattempt,
+                   sc.score, sc.band,
                    COALESCE(alc.alertcount, 0) AS alertcount,
                    COALESCE(img.images, 0) AS images,
                    COALESCE(img.screens, 0) AS screens,
@@ -279,14 +285,42 @@ class attempt_report extends \table_sql {
 
         parent::query_db($pagesize, $useinitialsbar);
         $this->alertsbyattempt = [];
+        $this->devicebyuserid = [];
         if (empty($this->rawdata)) {
             return;
         }
 
         $attemptids = [];
+        $needdevice = [];
         foreach ($this->rawdata as $row) {
             $attemptids[] = (int) $row->attemptid;
+            if (trim((string) ($row->deviceinfo ?? '')) === '') {
+                $needdevice[(int) $row->userid] = (int) $row->userid;
+            }
         }
+        if ($needdevice) {
+            [$uinsql, $uparams] = $DB->get_in_or_equal(array_values($needdevice), SQL_PARAMS_NAMED, 'duid');
+            $uparams['quizid'] = $this->quizid;
+            // Latest non-empty device string per student on this quiz (same as old report).
+            $devices = $DB->get_records_sql(
+                "SELECT userid, deviceinfo
+                   FROM {quizaccess_quizproctoring_ma}
+                  WHERE quizid = :quizid
+                    AND deleted = 0
+                    AND userid $uinsql
+                    AND deviceinfo IS NOT NULL
+                    AND deviceinfo <> ''
+               ORDER BY timemodified DESC",
+                $uparams
+            );
+            foreach ($devices as $device) {
+                $userid = (int) $device->userid;
+                if (!isset($this->devicebyuserid[$userid])) {
+                    $this->devicebyuserid[$userid] = trim((string) $device->deviceinfo);
+                }
+            }
+        }
+
         [$insql, $params] = $DB->get_in_or_equal($attemptids, SQL_PARAMS_NAMED);
         $params['quizid'] = $this->quizid;
         $alerts = $DB->get_records_sql(
@@ -339,15 +373,37 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Attempt id link plus device icon (opens device info), same as the old report.
+     *
      * @param \stdClass $row Attempt row
      * @return string
      */
     public function col_attemptid($row) {
-        return \html_writer::link('#', (int) $row->attemptid, [
+        $link = \html_writer::link('#', (int) $row->attemptid, [
             'class' => 'attempt-overview-attempt',
             'data-cmid' => $this->cmid,
             'data-attemptid' => (int) $row->attemptid,
         ]);
+
+        $deviceinfo = trim((string) ($row->deviceinfo ?? ''));
+        if ($deviceinfo === '') {
+            $deviceinfo = $this->devicebyuserid[(int) $row->userid] ?? '';
+        }
+        if ($deviceinfo === '') {
+            return $link;
+        }
+
+        $deviceiconclass = quizaccess_quizproctoring_device_icon_class($deviceinfo);
+        $devicetitle = get_string('deviceinfo', 'quizaccess_quizproctoring') . ': ' . $deviceinfo;
+        $deviceicon = \html_writer::tag('i', '', [
+            'class' => 'icon fa ' . $deviceiconclass . ' device-info-icon attempt-overview-deviceicon',
+            'title' => $devicetitle,
+            'aria-label' => $devicetitle,
+            'data-deviceinfo' => $deviceinfo,
+            'role' => 'img',
+        ]);
+
+        return \html_writer::span($link . ' ' . $deviceicon, 'attempt-overview-attemptcell');
     }
 
     /**
@@ -360,6 +416,19 @@ class attempt_report extends \table_sql {
             'course' => $this->courseid,
         ]);
         return \html_writer::link($profileurl, fullname($row), ['class' => 'attempt-overview-name']);
+    }
+
+    /**
+     * Attempt date/time, same format as the legacy proctoring report.
+     *
+     * @param \stdClass $row Attempt row
+     * @return string
+     */
+    public function col_lastattempt($row) {
+        if (empty($row->lastattempt)) {
+            return '-';
+        }
+        return userdate($row->lastattempt, get_string('strftimerecent', 'langconfig'));
     }
 
     /**

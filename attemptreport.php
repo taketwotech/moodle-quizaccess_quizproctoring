@@ -121,6 +121,7 @@ $PAGE->requires->strings_for_js([
     'usersimages', 'usersscreens', 'attemptstarted', 'proctoringidentity', 'allimages',
     'proctoringaudio', 'alerts', 'viewallimages_checkbox', 'reprocessimages',
     'approveimage', 'approveimageconfirm', 'approvedbyteacher', 'recalculatescoreupdated',
+    'deviceinformation',
 ], 'quizaccess_quizproctoring');
 
 $showliveproctor = quizaccess_quizproctoring_session_mode($storerecord) === 'verify_live'
