@@ -63,8 +63,8 @@ if (!empty($proctorrecord) && !empty($proctorrecord->enableteacherproctor)) {
     $PAGE->add_body_class('drawer-closed');
     $proctoringgrouping = $DB->get_record('groupings', ['name' => 'proctoring', 'courseid' => $course->id]);
     $usergroup = '';
-    // Only the primary (super) admin can switch across all groups and bypass the proctor limit.
-    $isadmin = is_primary_admin($USER->id);
+    // Site admins can switch across all groups and bypass the proctor limit.
+    $isadmin = is_siteadmin($USER->id);
     $groupoptions = [];
     $selectedgroupid = optional_param('groupid', -1, PARAM_INT);
 
