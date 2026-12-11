@@ -111,6 +111,7 @@ $string['deleteallimagesuser'] = 'Do you want to delete all images, screen captu
 $string['deleteattemptaudios'] = 'Delete the audio recordings for attempt {$a->attempt} ({$a->name})? This cannot be undone.';
 $string['deleteattemptimages'] = 'Delete the images, screen captures and audio for attempt {$a->attempt} ({$a->name})? This cannot be undone.';
 $string['delinformation'] = '"{$a}" Quiz Report: You can remove all images, screen captures and audio from this quiz. This will delete them for all users.';
+$string['delinformationgroup'] = '"{$a}" Quiz Report: You can remove images, screen captures and audio for students in your group(s) only. Data for other groups is not shown and will not be deleted.';
 $string['delinformationu'] = 'User Images Report: View full proctoring information for each user in this quiz, including attempts, captured images, warnings and identity.';
 $string['demovideo'] = 'To watch full process, please click here';
 $string['deviceinfo'] = 'Device info';

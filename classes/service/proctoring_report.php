@@ -136,15 +136,12 @@ function quizaccess_quizproctoring_service_proctoring_report(
 
 $searchsql = '';
 $params = ['quizid' => $quizid];
-$groupjoin = '';
-
-if ($groupid > 0) {
-    $group = $DB->get_record('groups', ['id' => $groupid, 'courseid' => $courseid]);
-    if ($group) {
-        $groupjoin = " JOIN {groups_members} gm ON gm.userid = u.id AND gm.groupid = :groupid ";
-        $params['groupid'] = $groupid;
-    }
-}
+$cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
+$course = get_course($courseid);
+$groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, (int) $groupid);
+$groupsql = quizaccess_quizproctoring_report_group_sql('u.id', $groupaccess, 'prgrp');
+$groupjoin = $groupsql['join'];
+$params += $groupsql['params'];
 
 if (!empty($searchvalue)) {
     $searchsql = " AND (
@@ -158,6 +155,7 @@ if (!empty($searchvalue)) {
     $params['searchlastname'] = "%{$searchvalue}%";
     $params['searchemail'] = "%{$searchvalue}%";
 }
+$searchsql .= $groupsql['where'];
 
 $totalsql = "SELECT COUNT(DISTINCT u.id)
              FROM {user} u

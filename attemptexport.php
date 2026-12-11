@@ -47,9 +47,6 @@ require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $con
 if (!in_array($scoreband, ['high', 'medium', 'low', 'clean'], true)) {
     $scoreband = '';
 }
-if ($groupid && !$DB->record_exists('groups', ['id' => $groupid, 'courseid' => $course->id])) {
-    $groupid = 0;
-}
 
 $quiz = $DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST);
 $settings = quizaccess_quizproctoring_effective_settings(
@@ -59,15 +56,14 @@ $showscore = quizaccess_quizproctoring_shows_proctor_score($settings);
 if (!$showscore) {
     $scoreband = '';
 }
-$groupjoin = '';
+$groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, $groupid);
+$groupsql = quizaccess_quizproctoring_report_group_sql('u.id', $groupaccess, 'exgrp');
+$groupjoin = $groupsql['join'];
 $params = [
     'quizid1' => $quizid,
     'quizid2' => $quizid,
-];
-if ($groupid > 0) {
-    $groupjoin = " JOIN {groups_members} gm ON gm.userid = u.id AND gm.groupid = :groupid ";
-    $params['groupid'] = $groupid;
-}
+] + $groupsql['params'];
+$groupwhere = $groupsql['where'];
 $scorewhere = '';
 $riskbands = [
     'high' => 'serious',
@@ -104,6 +100,7 @@ LEFT JOIN {quizaccess_quizproctoring_da} p
     ON p.userid = u.id AND p.quizid = :quizid2 AND p.deleted = 0 AND mp.attemptid = p.attemptid
 WHERE mp.userimg IS NOT NULL AND mp.userimg != '' AND p.image_status != 'M'
     $scorewhere
+    $groupwhere
 GROUP BY mp.attemptid, u.id, u.firstname, u.lastname, u.username, mp.deviceinfo, sc.score, sc.band
 ORDER BY totalwarnings DESC";
 $records = $DB->get_records_sql($sql, $params);

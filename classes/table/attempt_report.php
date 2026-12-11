@@ -58,11 +58,14 @@ class attempt_report extends \table_sql {
     /** @var bool Show audio evidence chips */
     protected $showaudio = false;
 
+    /** @var array From quizaccess_quizproctoring_report_group_access() */
+    protected $groupaccess = [];
+
     /**
      * @param int $cmid Course module id
      * @param int $quizid Quiz id
      * @param int $courseid Course id
-     * @param int $groupid Group filter, 0 for everyone
+     * @param array $groupaccess From quizaccess_quizproctoring_report_group_access()
      * @param string $scoreband Proctoring risk level: high, medium or low
      * @param bool $showscore Whether this quiz calculates a proctoring score
      * @param bool $showliveproctor Remarks and Terminated (Verify live + Live proctoring only)
@@ -73,7 +76,7 @@ class attempt_report extends \table_sql {
         int $cmid,
         int $quizid,
         int $courseid,
-        int $groupid = 0,
+        array $groupaccess = [],
         string $scoreband = '',
         bool $showscore = true,
         bool $showliveproctor = false,
@@ -88,6 +91,7 @@ class attempt_report extends \table_sql {
         $this->showscreencaptures = $showscreencaptures;
         $this->showaudio = $showaudio;
         $this->quiz = $DB->get_record('quiz', ['id' => $quizid], 'id, grade, sumgrades, decimalpoints', MUST_EXIST);
+        $this->groupaccess = $groupaccess;
 
         $columns = ['attemptid', 'fullname'];
         $headers = [
@@ -148,7 +152,7 @@ class attempt_report extends \table_sql {
         $this->set_attribute('class', 'attempt-overview-table generaltable');
         $this->column_class('fullname', 'attempt-overview-namecell');
 
-        [$fields, $from, $where, $params] = $this->build_sql($quizid, $courseid, $groupid, $scoreband);
+        [$fields, $from, $where, $params] = $this->build_sql($quizid, $scoreband);
         $this->set_sql($fields, $from, $where, $params);
     }
 
@@ -178,14 +182,10 @@ class attempt_report extends \table_sql {
      * The user table is not aliased so the core initials bar can filter on firstname and lastname.
      *
      * @param int $quizid Quiz id
-     * @param int $courseid Course id
-     * @param int $groupid Group filter
      * @param string $scoreband Proctoring risk level: high, medium or low
      * @return array
      */
-    protected function build_sql(int $quizid, int $courseid, int $groupid, string $scoreband = ''): array {
-        global $DB;
-
+    protected function build_sql(int $quizid, string $scoreband = ''): array {
         $screenin = quizaccess_quizproctoring_screen_evidence_sql('ovscr');
         $warnings = quizaccess_quizproctoring_warning_image_sql('ovwarn');
         $params = [
@@ -199,11 +199,12 @@ class attempt_report extends \table_sql {
         $params += $screenin['params'];
         $params += $warnings['params'];
 
-        $groupjoin = '';
-        if ($groupid > 0 && $DB->record_exists('groups', ['id' => $groupid, 'courseid' => $courseid])) {
-            $groupjoin = " JOIN {groups_members} gm ON gm.userid = {user}.id AND gm.groupid = :groupid ";
-            $params['groupid'] = $groupid;
-        }
+        $groupsql = quizaccess_quizproctoring_report_group_sql(
+            '{user}.id',
+            $this->groupaccess,
+            'ovgrp'
+        );
+        $params += $groupsql['params'];
 
         $fields = "qa.id AS attemptid, qa.attempt, qa.userid, qa.sumgrades, qa.timestart, qa.timefinish,
                    {user}.firstname, {user}.lastname, {user}.firstnamephonetic, {user}.lastnamephonetic,
@@ -224,7 +225,7 @@ class attempt_report extends \table_sql {
               GROUP BY attemptid
             ) qpick ON qpick.attemptid = qa.id
             JOIN {quizaccess_quizproctoring_ma} qmp ON qmp.id = qpick.id
-            $groupjoin
+            {$groupsql['join']}
             LEFT JOIN {quizaccess_quizproctoring_sc} sc ON sc.attemptid = qa.id
             LEFT JOIN (
                 SELECT attemptid,
@@ -249,7 +250,7 @@ class attempt_report extends \table_sql {
               GROUP BY attemptid
             ) alc ON alc.attemptid = qa.id";
 
-        $where = 'qa.quiz = :quizid';
+        $where = 'qa.quiz = :quizid' . $groupsql['where'];
         $riskbands = [
             'high' => 'serious',
             'medium' => 'review',

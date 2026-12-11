@@ -52,7 +52,9 @@ class get_attempt_summary extends external_api {
      * @return array
      */
     public static function execute(int $cmid, int $attemptid): array {
-        global $DB;
+        global $CFG, $DB;
+
+        require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
         [
             'cmid' => $cmid,
@@ -70,6 +72,7 @@ class get_attempt_summary extends external_api {
         $context = \context_module::instance($cm->id);
         self::validate_context($context);
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+        quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $attempt->userid);
 
         $user = $DB->get_record('user', ['id' => $attempt->userid], '*', MUST_EXIST);
         $devices = self::device_rows(self::deviceinfo($attempt));

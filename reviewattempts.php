@@ -41,6 +41,9 @@ $course = $coursemodule[0];
 $cm = $coursemodule[1];
 require_login($course, true, $cm);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, (int) $userid)) {
+    throw new moodle_exception('nopermissions', 'error', '', get_string('reviewattempts', 'quizaccess_quizproctoring'));
+}
 $proctoringimageshow = 1;
 if ($proctoringimageshow == 1) {
     $PAGE->set_url(new moodle_url('/mod/quiz/accessrule/quizproctoring/reviewattempts.php', [

@@ -32,7 +32,10 @@ $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
 $userid = required_param('userid', PARAM_INT);
 $username = required_param('username', PARAM_RAW);
-quizaccess_quizproctoring_require_report_access($quizid);
+[$cm, $course, $context] = quizaccess_quizproctoring_require_report_access($quizid);
+if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, $userid)) {
+    throw new moodle_exception('nopermissions', 'error', '', get_string('userreport_title', 'quizaccess_quizproctoring', $username));
+}
 
 $quiz = $DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST);
 $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);

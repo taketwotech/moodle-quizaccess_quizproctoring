@@ -63,6 +63,11 @@ function quizaccess_quizproctoring_service_review_attempts(
     $context = context_module::instance($cmid);
     $PAGE->set_context($context);
     require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+    $cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
+    $course = get_course($cm->course);
+    if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, (int) $userid)) {
+        throw new moodle_exception('nopermissions', 'error', '', get_string('reviewattempts', 'quizaccess_quizproctoring'));
+    }
 
     $defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
     $length = (int) $length;

@@ -65,10 +65,8 @@ $reporturl = new moodle_url('/mod/quiz/accessrule/quizproctoring/attemptreport.p
     'cmid' => $cmid,
     'quizid' => $quizid,
 ]);
-$allowedgroups = groups_get_all_groups($course->id);
-if ($groupid && empty($allowedgroups[$groupid])) {
-    $groupid = 0;
-}
+$groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, $groupid);
+$groupid = (int) $groupaccess['selectedgroupid'];
 if ($groupid) {
     $reporturl->param('groupid', $groupid);
 }
@@ -79,6 +77,9 @@ if ($scoreband) {
 if ($deleteimages) {
     require_sesskey();
     $attempt = $DB->get_record('quiz_attempts', ['id' => $deleteimages, 'quiz' => $quizid], '*', MUST_EXIST);
+    if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, (int) $attempt->userid)) {
+        throw new moodle_exception('nopermissions', 'error', '', get_string('attemptreport', 'quizaccess_quizproctoring'));
+    }
     quizaccess_quizproctoring_delete_media([
         'quizid' => $quizid,
         'attemptid' => (int) $attempt->id,
@@ -130,7 +131,7 @@ $table = new \quizaccess_quizproctoring\table\attempt_report(
     $cmid,
     $quizid,
     (int) $course->id,
-    (int) $groupid,
+    $groupaccess,
     $scoreband,
     $showscore,
     $showliveproctor,
@@ -139,21 +140,7 @@ $table = new \quizaccess_quizproctoring\table\attempt_report(
 );
 $table->define_baseurl($reporturl);
 
-$groups = [];
-if (!empty($allowedgroups)) {
-    $groups[] = [
-        'id' => 0,
-        'name' => get_string('allparticipants'),
-        'selected' => $groupid === 0,
-    ];
-    foreach ($allowedgroups as $group) {
-        $groups[] = [
-            'id' => (int) $group->id,
-            'name' => format_string($group->name),
-            'selected' => $groupid === (int) $group->id,
-        ];
-    }
-}
+$groups = quizaccess_quizproctoring_report_group_options($groupaccess);
 $scoreoptions = [];
 foreach ([
     '' => 'scorefilterall',

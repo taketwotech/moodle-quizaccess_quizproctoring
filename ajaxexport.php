@@ -26,6 +26,7 @@
 require_once(__DIR__ . '/../../../../config.php');
 require_login();
 require_sesskey();
+require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 require_once($CFG->libdir . '/pdflib.php');
 
 $cmid = required_param('cmid', PARAM_INT);
@@ -48,20 +49,16 @@ if (!empty($USER->lang)) {
     }
 }
 
-$groupjoin = '';
+$cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
+$course = get_course($cm->course);
+$groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, $groupid);
+$groupsql = quizaccess_quizproctoring_report_group_sql('u.id', $groupaccess, 'axgrp');
+$groupjoin = $groupsql['join'];
 $params = [
     'quizid1' => $quizid,
     'quizid2' => $quizid,
-];
-
-if ($groupid > 0) {
-    $cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
-    $group = $DB->get_record('groups', ['id' => $groupid, 'courseid' => $cm->course]);
-    if ($group) {
-        $groupjoin = " JOIN {groups_members} gm ON gm.userid = u.id AND gm.groupid = :groupid ";
-        $params['groupid'] = $groupid;
-    }
-}
+] + $groupsql['params'];
+$groupwhere = $groupsql['where'];
 
 $sql = "SELECT
     mp.attemptid AS pid, u.id, u.firstname, u.lastname, u.username, mp.deviceinfo,
@@ -83,6 +80,7 @@ LEFT JOIN {quizaccess_quizproctoring_da} p
     ON p.userid = u.id AND p.quizid = :quizid2 AND p.deleted = 0
      AND mp.attemptid= p.attemptid
 WHERE mp.userimg IS NOT NULL AND mp.userimg != '' AND p.image_status != 'M'
+    $groupwhere
 GROUP BY mp.attemptid, u.id, u.firstname, u.lastname, u.username, mp.deviceinfo
 ORDER BY totalwarnings DESC";
 $records = $DB->get_records_sql($sql, $params);

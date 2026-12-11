@@ -73,6 +73,7 @@ class approve_journey_image extends external_api {
         $context = \context_module::instance($cm->id);
         self::validate_context($context);
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+        quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $image->userid);
         if (!quizaccess_quizproctoring_score_manipulation_enabled()) {
             throw new moodle_exception('nopermissions', 'error', '', get_string('approveimage', 'quizaccess_quizproctoring'));
         }

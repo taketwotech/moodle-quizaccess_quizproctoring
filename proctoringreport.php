@@ -88,11 +88,9 @@ $reportingpagination = quizaccess_quizproctoring_get_reporting_pagination();
 $pendingcount = quizaccess_quizproctoring_count_pending_images($quizid);
 $allowreprocess = quizaccess_quizproctoring_session_mode($storerecord) === 'verify_live';
 
-// Course groups for filter (0 = all participants).
-$allowedgroups = groups_get_all_groups($course->id);
-if ($groupid && empty($allowedgroups[$groupid])) {
-    $groupid = 0;
-}
+// Course groups for filter (0 = all authorised participants).
+$groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, $groupid);
+$groupid = (int) $groupaccess['selectedgroupid'];
 
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/proctoring_report_table', 'init', [[
     'cmid' => $cmid,
@@ -122,6 +120,9 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/proctoring_report_table'
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 
 if ($deleteuserid && $all) {
+    if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, (int) $deleteuserid)) {
+        throw new moodle_exception('nopermissions', 'error', '', get_string('proctoringreport', 'quizaccess_quizproctoring'));
+    }
     quizaccess_quizproctoring_delete_media([
         'quizid' => $quizid,
         'userid' => $deleteuserid,
@@ -139,6 +140,9 @@ if ($deleteuserid && $all) {
 }
 
 if ($deleteaudio) {
+    if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, (int) $deleteaudio)) {
+        throw new moodle_exception('nopermissions', 'error', '', get_string('proctoringreport', 'quizaccess_quizproctoring'));
+    }
     $sqlm = "SELECT * FROM {quizaccess_quizproctoring_au}
              WHERE userid = :userid AND quizid = :quizid AND deleted = 0";
     $params = ['userid' => $deleteaudio, 'quizid' => $quizid];
@@ -193,20 +197,8 @@ if ($enableaudio) {
         $OUTPUT->render(new help_icon('actionas', 'quizaccess_quizproctoring'));
 }
 
-$groups = [];
-if (!empty($allowedgroups)) {
-    $groups[] = [
-        'id' => 0,
-        'name' => get_string('allparticipants'),
-        'selected' => (int) $groupid === 0,
-    ];
-    foreach ($allowedgroups as $group) {
-        $groups[] = [
-            'id' => (int) $group->id,
-            'name' => format_string($group->name),
-            'selected' => (int) $groupid === (int) $group->id,
-        ];
-    }
+$groups = quizaccess_quizproctoring_report_group_options($groupaccess);
+if (!empty($groups)) {
     $groups[0]['first'] = true;
     $groups[count($groups) - 1]['last'] = true;
 }

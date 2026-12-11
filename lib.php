@@ -290,6 +290,271 @@ function quizaccess_quizproctoring_set_reporting_pagination($length) {
 }
 
 /**
+ * Resolve which course groups a reporter may see for this quiz activity.
+ *
+ * Matches Moodle separate-groups behaviour: users without
+ * moodle/site:accessallgroups only see students in their own groups.
+ * "All participants" then means all of those authorised groups, not the
+ * whole course.
+ *
+ * @param stdClass|cm_info $cm Course module
+ * @param stdClass $course Course
+ * @param context $context Module context
+ * @param int $requestedgroupid Requested filter (0 = all authorised)
+ * @param int $userid Viewer user id, 0 for current user
+ * @return array{
+ *     allowedgroups: array<int,stdClass>,
+ *     selectedgroupid: int,
+ *     canaccessall: bool,
+ *     restricted: bool,
+ *     empty: bool,
+ *     usergroupids: int[],
+ *     showfilter: bool
+ * }
+ */
+function quizaccess_quizproctoring_report_group_access(
+    $cm,
+    $course,
+    $context,
+    int $requestedgroupid = 0,
+    int $userid = 0
+): array {
+    global $USER;
+
+    $userid = $userid ?: (int) $USER->id;
+    $groupmode = groups_get_activity_groupmode($cm, $course);
+    $groupingid = (int) ($cm->groupingid ?? 0);
+    $membergroups = groups_get_all_groups($course->id, $userid, $groupingid) ?: [];
+    $hasaccessall = has_capability('moodle/site:accessallgroups', $context, $userid)
+        || is_siteadmin($userid);
+
+    // Invigilators assigned to course groups are scoped to those groups for
+    // ProctorLink reports, even when the activity group mode is "No groups"
+    // or their role still carries accessallgroups (typical editing teacher).
+    // Site admins, and users who are not in any group but may access all
+    // groups, keep the full participant list.
+    if (!empty($membergroups) && !is_siteadmin($userid)) {
+        $restricted = true;
+        $canaccessall = false;
+        $allowedgroups = $membergroups;
+    } else if ($groupmode == SEPARATEGROUPS && !$hasaccessall) {
+        $restricted = true;
+        $canaccessall = false;
+        $allowedgroups = $membergroups;
+    } else {
+        $restricted = false;
+        $canaccessall = true;
+        $allowedgroups = groups_get_all_groups($course->id, 0, $groupingid) ?: [];
+    }
+
+    $usergroupids = array_map('intval', array_keys($allowedgroups));
+    $selectedgroupid = (int) $requestedgroupid;
+    if ($selectedgroupid && empty($allowedgroups[$selectedgroupid])) {
+        $selectedgroupid = 0;
+    }
+    // One authorised group: lock the report to it. No filter choice left.
+    if ($restricted && count($usergroupids) === 1) {
+        $selectedgroupid = (int) reset($usergroupids);
+    }
+
+    return [
+        'allowedgroups' => $allowedgroups,
+        'selectedgroupid' => $selectedgroupid,
+        'canaccessall' => $canaccessall,
+        'restricted' => $restricted,
+        'empty' => $restricted && empty($usergroupids),
+        'usergroupids' => $usergroupids,
+        'showfilter' => !$restricted || count($usergroupids) > 1,
+    ];
+}
+
+/**
+ * SQL join/where fragment that limits report rows to authorised group members.
+ *
+ * @param string $useridcolumn SQL expression for the student user id (e.g. 'u.id')
+ * @param array $access Result from quizaccess_quizproctoring_report_group_access()
+ * @param string $paramprefix Unique named-parameter prefix
+ * @return array{join:string,where:string,params:array}
+ */
+function quizaccess_quizproctoring_report_group_sql(
+    string $useridcolumn,
+    array $access,
+    string $paramprefix = 'rpg'
+): array {
+    global $DB;
+
+    if (!empty($access['empty'])) {
+        return [
+            'join' => '',
+            'where' => ' AND 1 = 0 ',
+            'params' => [],
+        ];
+    }
+
+    $selected = (int) ($access['selectedgroupid'] ?? 0);
+    if ($selected > 0) {
+        $alias = $paramprefix . 'gm';
+        return [
+            'join' => " JOIN {groups_members} {$alias} ON {$alias}.userid = {$useridcolumn}
+                AND {$alias}.groupid = :{$paramprefix}gid ",
+            'where' => '',
+            'params' => [$paramprefix . 'gid' => $selected],
+        ];
+    }
+
+    if (!empty($access['restricted'])) {
+        $groupids = array_values(array_map('intval', $access['usergroupids'] ?? []));
+        if (empty($groupids)) {
+            return [
+                'join' => '',
+                'where' => ' AND 1 = 0 ',
+                'params' => [],
+            ];
+        }
+        // Subquery avoids duplicate rows when a student is in several of the
+        // viewer's authorised groups.
+        [$insql, $inparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, $paramprefix . 'g');
+        return [
+            'join' => '',
+            'where' => " AND {$useridcolumn} IN (
+                    SELECT {$paramprefix}gm.userid
+                      FROM {groups_members} {$paramprefix}gm
+                     WHERE {$paramprefix}gm.groupid {$insql}
+                ) ",
+            'params' => $inparams,
+        ];
+    }
+
+    return [
+        'join' => '',
+        'where' => '',
+        'params' => [],
+    ];
+}
+
+/**
+ * Whether the viewer may open a specific student's proctoring report.
+ *
+ * @param stdClass|cm_info $cm Course module
+ * @param stdClass $course Course
+ * @param context $context Module context
+ * @param int $targetuserid Student user id
+ * @param int $viewerid Viewer user id, 0 for current user
+ * @return bool
+ */
+function quizaccess_quizproctoring_can_view_student_report(
+    $cm,
+    $course,
+    $context,
+    int $targetuserid,
+    int $viewerid = 0
+): bool {
+    global $DB, $USER;
+
+    $viewerid = $viewerid ?: (int) $USER->id;
+    $access = quizaccess_quizproctoring_report_group_access($cm, $course, $context, 0, $viewerid);
+    if (!$access['restricted']) {
+        return true;
+    }
+    if ($access['empty']) {
+        return false;
+    }
+    [$insql, $params] = $DB->get_in_or_equal($access['usergroupids'], SQL_PARAMS_NAMED, 'cvsg');
+    $params['userid'] = $targetuserid;
+    return $DB->record_exists_select(
+        'groups_members',
+        "userid = :userid AND groupid {$insql}",
+        $params
+    );
+}
+
+/**
+ * Require group permission to view one student's proctoring data.
+ *
+ * @param stdClass|cm_info $cm Course module
+ * @param context $context Module context
+ * @param int $targetuserid Student user id
+ * @return void
+ */
+function quizaccess_quizproctoring_require_student_report_access($cm, $context, int $targetuserid): void {
+    $course = get_course($cm->course);
+    if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, $targetuserid)) {
+        throw new moodle_exception(
+            'nopermissions',
+            'error',
+            '',
+            get_string('attemptreport', 'quizaccess_quizproctoring')
+        );
+    }
+}
+
+/**
+ * Filter dropdown entries for the report group selector.
+ *
+ * @param array $access Result from quizaccess_quizproctoring_report_group_access()
+ * @return array<int,array{id:int,name:string,selected:bool}>
+ */
+function quizaccess_quizproctoring_report_group_options(array $access): array {
+    $groups = [];
+    // Restricted viewers with zero or one group: no selector (that group is locked).
+    if (!empty($access['empty']) || empty($access['showfilter'])) {
+        return $groups;
+    }
+    if (empty($access['allowedgroups'])) {
+        return $groups;
+    }
+    $groups[] = [
+        'id' => 0,
+        'name' => get_string('allparticipants'),
+        'selected' => (int) $access['selectedgroupid'] === 0,
+    ];
+    foreach ($access['allowedgroups'] as $group) {
+        $groups[] = [
+            'id' => (int) $group->id,
+            'name' => format_string($group->name),
+            'selected' => (int) $access['selectedgroupid'] === (int) $group->id,
+        ];
+    }
+    return $groups;
+}
+
+/**
+ * Student user ids in scope for a group-restricted report action.
+ *
+ * @param array $access Result from quizaccess_quizproctoring_report_group_access()
+ * @return int[]|null Null when the viewer is not group-restricted; otherwise the
+ *                    authorised student ids (possibly empty).
+ */
+function quizaccess_quizproctoring_report_scoped_userids(array $access): ?array {
+    global $DB;
+
+    if (empty($access['restricted'])) {
+        return null;
+    }
+    if (!empty($access['empty'])) {
+        return [];
+    }
+
+    $groupids = [];
+    $selected = (int) ($access['selectedgroupid'] ?? 0);
+    if ($selected > 0) {
+        $groupids = [$selected];
+    } else {
+        $groupids = array_values(array_map('intval', $access['usergroupids'] ?? []));
+    }
+    if (!$groupids) {
+        return [];
+    }
+
+    [$insql, $params] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, 'rscuid');
+    $userids = $DB->get_fieldset_sql(
+        "SELECT DISTINCT userid FROM {groups_members} WHERE groupid {$insql}",
+        $params
+    );
+    return array_values(array_map('intval', $userids ?: []));
+}
+
+/**
  * Plugin config name for a saved recalculation of one attempt.
  *
  * The key includes the quiz id so the flag belongs to that quiz, and the
@@ -1455,8 +1720,10 @@ function quizaccess_quizproctoring_delete_camera_image($record, $tablename = 'qu
  * that table clears both. Audio is always removed with images so a "delete
  * images" action on a user, quiz, course or attempt does not leave recordings.
  *
- * @param array $filters Keys: quizid (int), quizids (int[]), userid (int), attemptid (int).
- *                       At least quizid or quizids is required.
+ * @param array $filters Keys: quizid (int), quizids (int[]), userid (int), userids (int[]),
+ *                       attemptid (int). At least quizid or quizids is required.
+ *                       When userids is present (even empty), deletion is limited to those
+ *                       students — used for group-scoped quiz/course deletes.
  * @return void
  */
 function quizaccess_quizproctoring_delete_media(array $filters) {
@@ -1472,6 +1739,16 @@ function quizaccess_quizproctoring_delete_media(array $filters) {
     if (!empty($filters['userid'])) {
         $where[] = 'userid = :userid';
         $params['userid'] = (int) $filters['userid'];
+    } else if (array_key_exists('userids', $filters)) {
+        $userids = is_array($filters['userids'])
+            ? array_values(array_filter(array_map('intval', $filters['userids'])))
+            : [];
+        if (!$userids) {
+            return;
+        }
+        [$uidinsql, $uidinparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid');
+        $where[] = "userid $uidinsql";
+        $params += $uidinparams;
     }
     if (!empty($filters['quizid'])) {
         $where[] = 'quizid = :quizid';

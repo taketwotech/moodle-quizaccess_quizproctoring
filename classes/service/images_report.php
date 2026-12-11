@@ -59,6 +59,19 @@ function quizaccess_quizproctoring_service_images_report(
     $reportkind = quizaccess_quizproctoring_report_kind($reportkind);
 
     $course = get_course($courseid);
+    [$coursecheck, $cm] = get_course_and_cm_from_cmid($cmid, 'quiz');
+    unset($coursecheck);
+    $groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, 0);
+    // Distinct prefixes so named params never collide across the subqueries.
+    $mpgroup = quizaccess_quizproctoring_report_group_sql('mp.userid', $groupaccess, 'imgmp');
+    $pdgroup = quizaccess_quizproctoring_report_group_sql('pd.userid', $groupaccess, 'imgpd');
+    $mp2group = quizaccess_quizproctoring_report_group_sql('mp2.userid', $groupaccess, 'imgmp2');
+    $pd2group = quizaccess_quizproctoring_report_group_sql('pd2.userid', $groupaccess, 'imgpd2');
+    $usergroup = quizaccess_quizproctoring_report_group_sql('mu.userid', $groupaccess, 'imgmu');
+    $augroup = quizaccess_quizproctoring_report_group_sql('au.userid', $groupaccess, 'imgau');
+    $groupparams = $mpgroup['params'] + $pdgroup['params'] + $mp2group['params']
+        + $pd2group['params'] + $usergroup['params'] + $augroup['params'];
+
     $defaultlength = quizaccess_quizproctoring_get_reporting_pagination();
     $length = (int) $length;
     if (!in_array($length, [10, 25, 50, 100], true)) {
@@ -91,113 +104,125 @@ function quizaccess_quizproctoring_service_images_report(
     }
     $orderdir = $orderdirsql;
 
-$basewhere = 'q.course = :courseid';
-$params = ['courseid' => $courseid];
-if ($searchvalue !== '') {
-    $basewhere .= ' AND (' . $DB->sql_like('q.name', ':searchname', false) . ')';
-    $params['searchname'] = '%' . $DB->sql_like_escape($searchvalue) . '%';
-}
+    $basewhere = 'q.course = :courseid';
+    $params = ['courseid' => $courseid] + $groupparams;
+    if ($searchvalue !== '') {
+        $basewhere .= ' AND (' . $DB->sql_like('q.name', ':searchname', false) . ')';
+        $params['searchname'] = '%' . $DB->sql_like_escape($searchvalue) . '%';
+    }
 
-$countsql = "SELECT COUNT(q.id) FROM {quiz} q WHERE $basewhere";
-$recordstotal = $DB->count_records_sql($countsql, $params);
-$recordsfiltered = $recordstotal;
+    $countsql = "SELECT COUNT(q.id) FROM {quiz} q WHERE $basewhere";
+    $recordstotal = $DB->count_records_sql($countsql, $params);
+    $recordsfiltered = $recordstotal;
 
-$basesql = "SELECT
+    $basesql = "SELECT
     q.id AS quizid,
     q.name AS quizname,
     (
         SELECT COUNT(mp.userimg)
         FROM {quizaccess_quizproctoring_ma} mp
+        {$mpgroup['join']}
         WHERE mp.quizid = q.id
           AND mp.deleted = 0
           AND mp.userimg IS NOT NULL
           AND mp.userimg != ''
+          {$mpgroup['where']}
     ) AS main_proctor_images,
     (
         SELECT COUNT(pd.userimg)
         FROM {quizaccess_quizproctoring_da} pd
+        {$pdgroup['join']}
         WHERE pd.quizid = q.id
           AND pd.deleted = 0
           AND pd.userimg IS NOT NULL
           AND pd.userimg != ''
           AND pd.image_status != 'M'
+          {$pdgroup['where']}
     ) AS proctor_data_images,
     (
         (
-            SELECT COUNT(mp.userimg)
-            FROM {quizaccess_quizproctoring_ma} mp
-            WHERE mp.quizid = q.id
-              AND mp.deleted = 0
-              AND mp.userimg IS NOT NULL
-              AND mp.userimg != ''
+            SELECT COUNT(mp2.userimg)
+            FROM {quizaccess_quizproctoring_ma} mp2
+            {$mp2group['join']}
+            WHERE mp2.quizid = q.id
+              AND mp2.deleted = 0
+              AND mp2.userimg IS NOT NULL
+              AND mp2.userimg != ''
+              {$mp2group['where']}
         ) +
         (
-            SELECT COUNT(pd.userimg)
-            FROM {quizaccess_quizproctoring_da} pd
-            WHERE pd.quizid = q.id
-              AND pd.deleted = 0
-              AND pd.userimg IS NOT NULL
-              AND pd.userimg != ''
-              AND pd.image_status != 'M'
+            SELECT COUNT(pd2.userimg)
+            FROM {quizaccess_quizproctoring_da} pd2
+            {$pd2group['join']}
+            WHERE pd2.quizid = q.id
+              AND pd2.deleted = 0
+              AND pd2.userimg IS NOT NULL
+              AND pd2.userimg != ''
+              AND pd2.image_status != 'M'
+              {$pd2group['where']}
         )
     ) AS total_images,
     (
-        SELECT COUNT(DISTINCT userid)
-        FROM {quizaccess_quizproctoring_ma}
-        WHERE quizid = q.id AND deleted = 0
+        SELECT COUNT(DISTINCT mu.userid)
+        FROM {quizaccess_quizproctoring_ma} mu
+        {$usergroup['join']}
+        WHERE mu.quizid = q.id AND mu.deleted = 0
+        {$usergroup['where']}
     ) AS total_users,
     (
         SELECT COUNT(*)
-        FROM {quizaccess_quizproctoring_au}
-        WHERE quizid = q.id AND deleted = 0
+        FROM {quizaccess_quizproctoring_au} au
+        {$augroup['join']}
+        WHERE au.quizid = q.id AND au.deleted = 0
+        {$augroup['where']}
     ) AS total_audios
 FROM {quiz} q
 WHERE $basewhere";
 
-$sql = "SELECT * FROM ($basesql) sub ORDER BY $ordercol $orderdirsql";
-$records = $DB->get_records_sql($sql, $params, $start, $length);
+    $sql = "SELECT * FROM ($basesql) sub ORDER BY $ordercol $orderdirsql";
+    $records = $DB->get_records_sql($sql, $params, $start, $length);
 
-$data = [];
-foreach ($records as $record) {
-    if ($record->total_images == 0) {
-        $deleteicon = '<span title="' . get_string('delete') . '" class="delete-quizs disabled"
+    $data = [];
+    foreach ($records as $record) {
+        if ($record->total_images == 0) {
+            $deleteicon = '<span title="' . get_string('delete') . '" class="delete-quizs disabled"
             style="opacity: 0.5; cursor: not-allowed;">
             <i class="icon fa fa-trash"></i>
         </span>';
-    } else {
-        $deleteicon = '<a href="#" title="' . get_string('delete') . '"
+        } else {
+            $deleteicon = '<a href="#" title="' . get_string('delete') . '"
             class="delete-quiz" data-cmid="' . $cmid . '" data-quizid="' . $record->quizid . '"
             data-quiz="' . s($record->quizname) . '">
             <i class="icon fa fa-trash"></i></a>';
-    }
-    if ($record->total_audios == 0) {
-        $deleteaudioicon = '<span title="' . get_string('delete') . '" class="delete-audio-quizs disabled"
+        }
+        if ($record->total_audios == 0) {
+            $deleteaudioicon = '<span title="' . get_string('delete') . '" class="delete-audio-quizs disabled"
             style="opacity: 0.5; cursor: not-allowed;">
             <i class="icon fa fa-trash"></i>
         </span>';
-    } else {
-        $deleteaudioicon = '<a href="#" title="' . get_string('delete') . '"
+        } else {
+            $deleteaudioicon = '<a href="#" title="' . get_string('delete') . '"
             class="delete-audio-quiz" data-cmid="' . $cmid . '" data-quizid="' . $record->quizid . '"
             data-quiz="' . s($record->quizname) . '">
             <i class="icon fa fa-trash"></i></a>';
-    }
-    $quizcm = get_coursemodule_from_instance('quiz', $record->quizid, $course->id);
-    $reportscript = $reportkind === 'legacy' ? 'proctoringreport.php' : 'attemptreport.php';
-    $backurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/' . $reportscript, [
-        'cmid' => $quizcm->id,
-        'quizid' => $record->quizid,
-    ]);
-    $helptext = get_string('hoverhelptext', 'quizaccess_quizproctoring', $record->quizname);
-    $quiznamehtml = '<a href="' . $backurl . '" title="' . s($helptext) . '">' . s($record->quizname) . '</a>';
+        }
+        $quizcm = get_coursemodule_from_instance('quiz', $record->quizid, $course->id);
+        $reportscript = $reportkind === 'legacy' ? 'proctoringreport.php' : 'attemptreport.php';
+        $backurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/' . $reportscript, [
+            'cmid' => $quizcm->id,
+            'quizid' => $record->quizid,
+        ]);
+        $helptext = get_string('hoverhelptext', 'quizaccess_quizproctoring', $record->quizname);
+        $quiznamehtml = '<a href="' . $backurl . '" title="' . s($helptext) . '">' . s($record->quizname) . '</a>';
 
-    $data[] = [
-        $quiznamehtml,
-        (int) $record->total_users,
-        (int) $record->total_images,
-        $deleteicon,
-        $deleteaudioicon,
-    ];
-}
+        $data[] = [
+            $quiznamehtml,
+            (int) $record->total_users,
+            (int) $record->total_images,
+            $deleteicon,
+            $deleteaudioicon,
+        ];
+    }
 
     return [
         'draw' => (int) $draw,

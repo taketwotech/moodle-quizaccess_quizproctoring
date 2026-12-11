@@ -111,6 +111,7 @@ $string['deleteallimagesuser'] = '"{$a}" adlı kullanıcıya ait tüm görseller
 $string['deleteattemptaudios'] = '{$a->attempt} numaralı denemenin ({$a->name}) ses kayıtları silinsin mi? Bu işlem geri alınamaz.';
 $string['deleteattemptimages'] = '{$a->attempt} numaralı denemenin ({$a->name}) görselleri ve ekran görüntüleri silinsin mi? Bu işlem geri alınamaz.';
 $string['delinformation'] = '"{$a}" Test Raporu: Bu testteki tüm görselleri kaldırabilirsiniz. Bu işlem tüm kullanıcılar için geçerli olacaktır.';
+$string['delinformationgroup'] = '"{$a}" Test Raporu: Yalnızca grubunuzdaki/gruplarınızdaki öğrencilerin görsellerini, ekran görüntülerini ve seslerini silebilirsiniz. Diğer grupların verileri gösterilmez ve silinmez.';
 $string['delinformationu'] = 'Kullanıcı Görsel Raporu: Bu testteki her kullanıcı için denemeler, yakalanan görseller, uyarılar ve kimlik dahil tam gözetim bilgilerini görüntüleyin.';
 $string['demovideo'] = 'Tüm süreci izlemek için buraya tıklayın';
 $string['deviceinfo'] = 'Cihaz bilgisi';

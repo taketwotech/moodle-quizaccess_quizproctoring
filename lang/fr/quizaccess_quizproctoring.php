@@ -111,6 +111,7 @@ $string['deleteallimagesuser'] = 'Voulez-vous supprimer toutes les images associ
 $string['deleteattemptaudios'] = 'Supprimer les enregistrements audio de la tentative {$a->attempt} ({$a->name}) ? Cette action est irréversible.';
 $string['deleteattemptimages'] = 'Supprimer les images et les captures d\'écran de la tentative {$a->attempt} ({$a->name}) ? Cette action est irréversible.';
 $string['delinformation'] = 'Rapport du quiz "{$a}" : Vous pouvez supprimer toutes les images de ce quiz. Cela supprimera les images de tous les utilisateurs.';
+$string['delinformationgroup'] = 'Rapport du quiz "{$a}" : Vous pouvez supprimer les images, captures d\'écran et audio uniquement pour les étudiants de votre/vos groupe(s). Les données des autres groupes ne sont ni affichées ni supprimées.';
 $string['delinformationu'] = 'Rapport des images utilisateur : Consultez les informations complètes de surveillance pour chaque utilisateur dans ce quiz (tentatives, images capturées, avertissements, identité).';
 $string['demovideo'] = 'Pour voir le processus complet, cliquez ici';
 $string['deviceinfo'] = 'Informations appareil';

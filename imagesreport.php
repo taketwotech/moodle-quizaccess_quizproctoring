@@ -43,6 +43,10 @@ $cm = $courseandcm[1];
 require_login($course, true);
 require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
 
+$groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, 0);
+$scopeduserids = quizaccess_quizproctoring_report_scoped_userids($groupaccess);
+$groupsql = quizaccess_quizproctoring_report_group_sql('p.userid', $groupaccess, 'imgrep');
+
 if ($deletequizid || $delcourse || $deleteaudioquiz || $deleteaudiocourse) {
     require_sesskey();
 }
@@ -98,8 +102,13 @@ $PAGE->requires->js_call_amd('quizaccess_quizproctoring/images_report_table', 'i
 ]]);
 $PAGE->requires->js_call_amd('quizaccess_quizproctoring/report', 'init');
 if (($deletequizid || $delcourse) && $all) {
+    $deletefilters = [];
+    if ($scopeduserids !== null) {
+        $deletefilters['userids'] = $scopeduserids;
+    }
     if ($deletequizid) {
-        quizaccess_quizproctoring_delete_media(['quizid' => (int) $deletequizid]);
+        $deletefilters['quizid'] = (int) $deletequizid;
+        quizaccess_quizproctoring_delete_media($deletefilters);
     } else if ($delcourse) {
         $quizids = $DB->get_fieldset_sql(
             "SELECT q.id
@@ -109,7 +118,8 @@ if (($deletequizid || $delcourse) && $all) {
               WHERE cm.course = :courseid",
             ['modname' => 'quiz', 'courseid' => (int) $delcourse]
         );
-        quizaccess_quizproctoring_delete_media(['quizids' => $quizids]);
+        $deletefilters['quizids'] = $quizids;
+        quizaccess_quizproctoring_delete_media($deletefilters);
     }
     $notification = new \core\output\notification(
         get_string('imagesdeleted', 'quizaccess_quizproctoring'),
@@ -124,9 +134,15 @@ if (($deletequizid || $delcourse) && $all) {
 }
 
 if ($deleteaudioquiz || $deleteaudiocourse) {
+    $audiorecords = [];
+    $deletequiz = null;
+    $audiogroupsql = quizaccess_quizproctoring_report_group_sql('au.userid', $groupaccess, 'imgaugrp');
     if ($deleteaudioquiz) {
-        $sql = "SELECT * FROM {quizaccess_quizproctoring_au} WHERE quizid = :quizid AND deleted = 0";
-        $params = ['quizid' => $deleteaudioquiz];
+        $sql = "SELECT au.* FROM {quizaccess_quizproctoring_au} au
+                {$audiogroupsql['join']}
+                WHERE au.quizid = :quizid AND au.deleted = 0
+                {$audiogroupsql['where']}";
+        $params = ['quizid' => $deleteaudioquiz] + $audiogroupsql['params'];
         $audiorecords = $DB->get_records_sql($sql, $params);
         $deletequiz = $deleteaudioquiz;
     } else if ($deleteaudiocourse) {
@@ -144,8 +160,11 @@ if ($deleteaudioquiz || $deleteaudiocourse) {
         }, $quizrecords);
         if (!empty($quizids)) {
             [$insql, $inparams] = $DB->get_in_or_equal($quizids, SQL_PARAMS_NAMED);
-            $sql = "SELECT * FROM {quizaccess_quizproctoring_au} WHERE quizid $insql AND deleted = 0";
-            $audiorecords = $DB->get_records_sql($sql, $inparams);
+            $sql = "SELECT au.* FROM {quizaccess_quizproctoring_au} au
+                    {$audiogroupsql['join']}
+                    WHERE au.quizid $insql AND au.deleted = 0
+                    {$audiogroupsql['where']}";
+            $audiorecords = $DB->get_records_sql($sql, $inparams + $audiogroupsql['params']);
             $deletequiz = $quizids;
         } else {
             $audiorecords = [];
@@ -156,16 +175,13 @@ if ($deleteaudioquiz || $deleteaudiocourse) {
         foreach ($audiorecords as $audiorecord) {
             quizaccess_quizproctoring_delete_audio_file($audiorecord);
         }
-        if (!empty($deletequiz)) {
-            if (is_array($deletequiz)) {
-                [$insql, $inparams] = $DB->get_in_or_equal($deletequiz, SQL_PARAMS_NAMED);
-                $sql = "UPDATE {quizaccess_quizproctoring_au}
-                        SET deleted = 1 WHERE quizid $insql";
-                $DB->execute($sql, $inparams);
-            } else {
-                $sql = "UPDATE {quizaccess_quizproctoring_au} SET deleted = 1 WHERE quizid = :quizid";
-                $DB->execute($sql, ['quizid' => $deletequiz]);
-            }
+        if (!empty($deletequiz) && !empty($audiorecords)) {
+            $audioids = array_map('intval', array_keys($audiorecords));
+            [$idinsql, $idinparams] = $DB->get_in_or_equal($audioids, SQL_PARAMS_NAMED, 'auid');
+            $DB->execute(
+                "UPDATE {quizaccess_quizproctoring_au} SET deleted = 1 WHERE id $idinsql",
+                $idinparams
+            );
         }
         $notification = new \core\output\notification(
             get_string('audiosdeleted', 'quizaccess_quizproctoring'),
@@ -190,15 +206,20 @@ $headers = [
 $sqlcount = "SELECT COUNT(DISTINCT p.quizid) AS totalcount
              FROM {quizaccess_quizproctoring_ma} p
              JOIN {quiz} q ON p.quizid = q.id
+             {$groupsql['join']}
              WHERE p.userimg IS NOT NULL AND p.deleted=0
-             AND p.userimg !='' AND q.course = :courseid";
-$totalcount = $DB->count_records_sql($sqlcount, ['courseid' => $course->id]);
+             AND p.userimg !='' AND q.course = :courseid
+             {$groupsql['where']}";
+$totalcount = $DB->count_records_sql($sqlcount, ['courseid' => $course->id] + $groupsql['params']);
+$noticestring = !empty($groupaccess['restricted'])
+    ? 'delinformationgroup'
+    : 'delinformation';
 echo $OUTPUT->header();
 echo $PAGE->get_renderer('quizaccess_quizproctoring')->render(new \quizaccess_quizproctoring\output\page(
     'quizaccess_quizproctoring/images_report',
     [
         'notice' => $totalcount > 0
-            ? get_string('delinformation', 'quizaccess_quizproctoring', $course->fullname)
+            ? get_string($noticestring, 'quizaccess_quizproctoring', $course->fullname)
             : '',
         'candelete' => $totalcount > 0 && has_capability('quizaccess/quizproctoring:quizproctoringreport', $context),
         'cmid' => $cmid,

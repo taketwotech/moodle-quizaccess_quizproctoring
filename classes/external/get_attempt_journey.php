@@ -75,6 +75,7 @@ class get_attempt_journey extends external_api {
         $context = \context_module::instance($cm->id);
         self::validate_context($context);
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+        quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $attempt->userid);
 
         $user = $DB->get_record('user', ['id' => $attempt->userid], '*', MUST_EXIST);
         // Approve and recalculate stay hidden until the student has finished.

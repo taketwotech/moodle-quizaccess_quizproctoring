@@ -70,6 +70,7 @@ class recalculate_attempt_score extends external_api {
         $context = \context_module::instance($cm->id);
         self::validate_context($context);
         require_capability('quizaccess/quizproctoring:quizproctoringoverallreport', $context);
+        quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $attempt->userid);
         if (!quizaccess_quizproctoring_score_manipulation_enabled()) {
             throw new moodle_exception(
                 'nopermissions',

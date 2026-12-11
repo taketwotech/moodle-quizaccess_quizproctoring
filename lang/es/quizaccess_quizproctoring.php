@@ -111,6 +111,7 @@ $string['deleteallimagesuser'] = '¿Desea eliminar todas las imágenes asociadas
 $string['deleteattemptaudios'] = '¿Eliminar las grabaciones de audio del intento {$a->attempt} ({$a->name})? Esta acción no se puede deshacer.';
 $string['deleteattemptimages'] = '¿Eliminar las imágenes y capturas de pantalla del intento {$a->attempt} ({$a->name})? Esta acción no se puede deshacer.';
 $string['delinformation'] = 'Informe del cuestionario "{$a}": Puede eliminar todas las imágenes de este cuestionario. Esto eliminará las imágenes de todos los usuarios.';
+$string['delinformationgroup'] = 'Informe del cuestionario "{$a}": Solo puede eliminar imágenes, capturas de pantalla y audio de los estudiantes de su(s) grupo(s). Los datos de otros grupos no se muestran ni se eliminan.';
 $string['delinformationu'] = 'Informe de imágenes de usuario: Consulte la información completa de supervisión de cada usuario en este cuestionario, incluidos intentos, imágenes capturadas, advertencias e identidad.';
 $string['demovideo'] = 'Para ver el proceso completo, haga clic aquí';
 $string['deviceinfo'] = 'Información del dispositivo';
