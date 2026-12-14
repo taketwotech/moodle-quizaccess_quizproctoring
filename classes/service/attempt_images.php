@@ -22,6 +22,7 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 defined('MOODLE_INTERNAL') || die();
 
 require_once($CFG->libdir . '/completionlib.php');
@@ -180,8 +181,10 @@ function quizaccess_quizproctoring_service_attempt_images(
         if ($useeventicon || ($img->userimg == '' && $img->image_status != 'M')) {
             if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED) {
                 $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/splitscreen.png';
-            } else if ($img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED
-                    || $img->status === 'minimizedetected') {
+            } else if (
+                $img->status === QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED
+                || $img->status === 'minimizedetected'
+            ) {
                 $imagepath = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/tabswitch.png';
             } else if (in_array($img->status, QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES, true)) {
                 // Screen-sharing events carry no image of their own; a screen icon
@@ -213,8 +216,10 @@ function quizaccess_quizproctoring_service_attempt_images(
             $imagestatusstr = 'failed';
         } else if ($img->status === QUIZACCESS_QUIZPROCTORING_NOTPROCTORED) {
             $imagestatusstr = 'notproctored';
-        } else if ($img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED
-                || $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT) {
+        } else if (
+            $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED
+            || $img->status === QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT
+        ) {
             // Webcam thumbnail and matching screen still share the focus label.
             $imagestatusstr = 'focus';
         } else if (in_array((string) $img->status, QUIZACCESS_QUIZPROCTORING_CLEAN_SCREEN_STATUSES, true)) {

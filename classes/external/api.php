@@ -33,7 +33,6 @@ require_once($CFG->libdir . '/externallib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class api extends \external_api {
-
     /**
      * Load a service implementation from classes/service (Moodle API layer).
      *
@@ -357,7 +356,13 @@ class api extends \external_api {
     public static function set_eye_tracking_returns(): \external_single_structure {
         return new \external_single_structure([
             'success' => new \external_value(PARAM_BOOL, 'Whether the call succeeded'),
-            'globalpreference' => new \external_value(PARAM_INT, 'Global eye-tracking preference', VALUE_OPTIONAL, null, NULL_ALLOWED),
+            'globalpreference' => new \external_value(
+                PARAM_INT,
+                'Global eye-tracking preference',
+                VALUE_OPTIONAL,
+                null,
+                NULL_ALLOWED
+            ),
             'error' => new \external_value(PARAM_TEXT, 'Error message', VALUE_OPTIONAL),
             'iseyecheck' => new \external_value(PARAM_INT, 'Eye-check state', VALUE_OPTIONAL),
             'action' => new \external_value(PARAM_ALPHA, 'Action applied', VALUE_OPTIONAL),
@@ -800,6 +805,8 @@ class api extends \external_api {
     }
 
     /**
+     * Return structure for get_proctoring_report.
+     *
      * @return \external_single_structure
      */
     public static function get_proctoring_report_returns(): \external_single_structure {
@@ -877,6 +884,8 @@ class api extends \external_api {
     }
 
     /**
+     * Return structure for get_images_report.
+     *
      * @return \external_single_structure
      */
     public static function get_images_report_returns(): \external_single_structure {
@@ -969,6 +978,8 @@ class api extends \external_api {
     }
 
     /**
+     * Return structure for get_review_attempts.
+     *
      * @return \external_single_structure
      */
     public static function get_review_attempts_returns(): \external_single_structure {

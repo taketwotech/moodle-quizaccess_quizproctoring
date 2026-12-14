@@ -31,7 +31,6 @@ use moodle_exception;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class get_attempt_summary extends external_api {
-
     /**
      * Parameters for the attempt summary.
      *

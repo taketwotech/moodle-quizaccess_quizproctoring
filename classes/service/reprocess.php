@@ -27,6 +27,8 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
+ * Reprocess one batch of pending verify-later images.
+ *
  * @param int $cmid Course module id
  * @param int $quizid Quiz id
  * @param int $userid Limit to one student

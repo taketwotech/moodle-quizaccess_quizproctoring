@@ -27,6 +27,8 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
+ * Queue a warning-threshold email when the browser count matches the setting.
+ *
  * @param int $cmid Course module id
  * @param int $quizid Quiz id
  * @param int $attemptid Attempt id

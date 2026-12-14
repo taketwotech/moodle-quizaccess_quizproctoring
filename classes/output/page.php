@@ -34,7 +34,7 @@ use core\output\renderer_base;
  * @copyright  2026 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class page implements renderable, named_templatable {
+class page implements named_templatable, renderable {
     /** @var string Template name, including the component. */
     private $templatename;
 
@@ -42,6 +42,8 @@ class page implements renderable, named_templatable {
     private $data;
 
     /**
+     * Create a page from a template name and context.
+     *
      * @param string $templatename Template name, including the component
      * @param array $data Template context
      */

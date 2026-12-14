@@ -22,10 +22,9 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-defined('MOODLE_INTERNAL') || die();
-
-
 /**
+ * Read or change eye tracking for an attempt.
+ *
  * @param int $cmid Course module id
  * @param int $attemptid Attempt id
  * @param int $targetuserid Student user id

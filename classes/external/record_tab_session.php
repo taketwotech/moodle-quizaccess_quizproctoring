@@ -31,7 +31,6 @@ use quizaccess_quizproctoring\tabsessions;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class record_tab_session extends external_api {
-
     /**
      * Parameters for a leave or return.
      *

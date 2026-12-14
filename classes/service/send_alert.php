@@ -29,6 +29,8 @@ require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
+ * Store a teacher alert, finish an attempt, or read the eye-check flag.
+ *
  * @param int $attemptid Attempt id
  * @param bool $eyeoff Read the eye-check flag
  * @param int $quizid Quiz id

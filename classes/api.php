@@ -60,8 +60,11 @@ class api {
      * rewrites all three together.
      */
     const URL_PLAN_DETAILS = 'https://app-dev.proctorlink.com/plan-details';
+    /** @var string Create-session endpoint */
     const URL_CREATE_SESSION = 'https://app-dev.proctorlink.com/create-session';
+    /** @var string End-session endpoint */
     const URL_END_SESSION = 'https://app-dev.proctorlink.com/end-session';
+    /** @var string Moodle attempts feed endpoint */
     const URL_MOODLE_ATTEMPTS = 'https://app-dev.proctorlink.com/api/v1/dashboard/moodle/attempts';
     /**
      * Where the browser uploads frames. Same host as the rest, so

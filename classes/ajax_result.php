@@ -31,6 +31,8 @@ class ajax_result extends \Exception {
     public $payload;
 
     /**
+     * Store the payload that the external function should return.
+     *
      * @param array $payload Response returned to the browser
      */
     public function __construct(array $payload) {

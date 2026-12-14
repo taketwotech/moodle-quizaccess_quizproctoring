@@ -22,6 +22,7 @@
  * @copyright  2020 Mahendra Soni <ms@taketwotechnologies.com> {@link https://taketwotechnologies.com}
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->libdir . '/filelib.php');
@@ -38,6 +39,8 @@ class quizproctoring_autosubmit_exception extends moodle_exception {
     public $redirectpayload;
 
     /**
+     * Attach the redirect payload for AJAX auto-submit callers.
+     *
      * @param array $payload Redirect payload for the attempt page
      */
     public function __construct(array $payload) {
@@ -61,8 +64,8 @@ define('QUIZACCESS_QUIZPROCTORING_COMPLETION_PASSED', 'completionpassed');
 define('QUIZACCESS_QUIZPROCTORING_COMPLETION_FAILED', 'completionfailed');
 define('QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED', 'minimizedetected');
 // Another window was used beside the quiz: focus moved away while the quiz
-// stayed on screen, which no tab-switch event reports because the page is never
-// hidden.
+// ...stayed on screen, which no tab-switch event reports because the page is never
+// ...hidden.
 define('QUIZACCESS_QUIZPROCTORING_SPLITSCREENDETECTED', 'splitscreendetected');
 define('QUIZACCESS_QUIZPROCTORING_LEFTMOVEDETECTED', 'leftmovedetected');
 define('QUIZACCESS_QUIZPROCTORING_RIGHTMOVEDETECTED', 'rightmovedetected');
@@ -75,14 +78,14 @@ define('QUIZACCESS_QUIZPROCTORING_AWAYSCREENSHOT', 'awayscreenshot');
 // Lives under Screen captures; the matching webcam row is splitscreendetected.
 define('QUIZACCESS_QUIZPROCTORING_SPLITSCREENSHOT', 'splitscreenscreenshot');
 // Proof that the candidate was still on the attempt page: a still of the shared
-// screen taken at an interval while the quiz is showing. Evidence of nothing
-// happening, which is exactly what a reviewer needs to trust the quiet stretches
-// between alerts.
+// ...screen taken at an interval while the quiz is showing. Evidence of nothing
+// ...happening, which is exactly what a reviewer needs to trust the quiet stretches
+// ...between alerts.
 define('QUIZACCESS_QUIZPROCTORING_SCREENOK', 'screenok');
 // The candidate left the quiz, but the shared screen still showed the exam page.
 // Usually a second monitor, or a window that does not cover the quiz. Recorded
-// rather than dropped: "they switched and we saw the exam page" is a finding,
-// and a tab switch with no picture at all reads as a broken capture.
+// ...rather than dropped: "they switched and we saw the exam page" is a finding,
+// ...and a tab switch with no picture at all reads as a broken capture.
 define('QUIZACCESS_QUIZPROCTORING_SCREENSAME', 'screensame');
 /**
  * Statuses that describe the shared screen rather than the webcam.
@@ -118,11 +121,11 @@ define('QUIZACCESS_QUIZPROCTORING_CLEAN_SCREEN_STATUSES', [
 ]);
 define('QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING', 'pendingprocessing');
 // Captured while the attempt's session is paused. Not a warning and not an
-// approval: an empty status is what the reports treat as a clean image.
+// ...approval: an empty status is what the reports treat as a clean image.
 define('QUIZACCESS_QUIZPROCTORING_NOTPROCTORED', 'notproctored');
 // Sent in place of both images when a screen-sharing-only attempt starts. The
-// validation service does no image work for it; the call exists so the attempt
-// is logged and counted as a session.
+// ...validation service does no image work for it; the call exists so the attempt
+// ...is logged and counted as a session.
 define('QUIZACCESS_QUIZPROCTORING_SCREENSHAREONLY', 'screenshareonly');
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_BATCH_SIZE', 80);
 define('QUIZACCESS_QUIZPROCTORING_REPROCESS_TIME_BUDGET', 45);
@@ -330,9 +333,9 @@ function quizaccess_quizproctoring_report_group_access(
 
     // Invigilators assigned to course groups are scoped to those groups for
     // ProctorLink reports, even when the activity group mode is "No groups"
-    // or their role still carries accessallgroups (typical editing teacher).
+    // ...or their role still carries accessallgroups (typical editing teacher).
     // Site admins, and users who are not in any group but may access all
-    // groups, keep the full participant list.
+    // ...groups, keep the full participant list.
     if (!empty($membergroups) && !is_siteadmin($userid)) {
         $restricted = true;
         $canaccessall = false;
@@ -412,7 +415,7 @@ function quizaccess_quizproctoring_report_group_sql(
             ];
         }
         // Subquery avoids duplicate rows when a student is in several of the
-        // viewer's authorised groups.
+        // ...viewer's authorised groups.
         [$insql, $inparams] = $DB->get_in_or_equal($groupids, SQL_PARAMS_NAMED, $paramprefix . 'g');
         return [
             'join' => '',
@@ -662,7 +665,7 @@ function quizaccess_quizproctoring_get_main_proctor($userid, $quizid, $attemptid
     }
 
     // The photo taken on the start dialog. Prefer it over an empty main row
-    // created when the attempt opened before this picture was attached.
+    // ...created when the attempt opened before this picture was attached.
     $photo = quizaccess_quizproctoring_unbound_identity($userid, $quizid);
     if ($photo) {
         if ($main && (int) $main->id !== (int) $photo->id && empty($main->userimg)) {
@@ -760,7 +763,7 @@ function quizaccess_quizproctoring_get_user_profile_image_content($userid = null
 function quizaccess_quizproctoring_image_storage() {
     $storage = (string) get_config('quizaccess_quizproctoring', 'image_storage');
     // Dataroot may still be present until upgrade runs; treat it as files for
-    // new writes while reads keep checking the legacy directory.
+    // ...new writes while reads keep checking the legacy directory.
     if ($storage === 's3') {
         return 's3';
     }
@@ -1044,8 +1047,11 @@ function quizaccess_quizproctoring_s3_rebind_image_attempt(
     int $fromattemptid,
     int $toattemptid
 ): bool {
-    if ($fromattemptid === $toattemptid || !quizaccess_quizproctoring_image_is_stored($record) ||
-            empty($record->id)) {
+    if (
+        $fromattemptid === $toattemptid ||
+        !quizaccess_quizproctoring_image_is_stored($record) ||
+        empty($record->id)
+    ) {
         return $fromattemptid === $toattemptid;
     }
     if (quizaccess_quizproctoring_image_storage() !== 's3') {
@@ -1268,8 +1274,13 @@ function quizaccess_quizproctoring_image_context($record) {
  * @return bool Whether the bytes were stored anywhere
  */
 function quizaccess_quizproctoring_store_image_file($record, $tablename, $content) {
-    if (!quizaccess_quizproctoring_image_is_stored($record) || empty($record->id) ||
-        $content === '' || $content === false || $content === null) {
+    if (
+        !quizaccess_quizproctoring_image_is_stored($record) ||
+        empty($record->id) ||
+        $content === '' ||
+        $content === false ||
+        $content === null
+    ) {
         return false;
     }
 
@@ -1277,11 +1288,14 @@ function quizaccess_quizproctoring_store_image_file($record, $tablename, $conten
 
     if ($storage === 's3') {
         $key = quizaccess_quizproctoring_s3_image_key($record, $tablename);
-        if ($key && quizaccess_quizproctoring_s3_put(
-            $key,
-            $content,
-            quizaccess_quizproctoring_image_mimetype($record->userimg, $content)
-        )) {
+        if (
+            $key &&
+            quizaccess_quizproctoring_s3_put(
+                $key,
+                $content,
+                quizaccess_quizproctoring_image_mimetype($record->userimg, $content)
+            )
+        ) {
             return true;
         }
         debugging(
@@ -1295,8 +1309,8 @@ function quizaccess_quizproctoring_store_image_file($record, $tablename, $conten
             try {
                 $fs = get_file_storage();
                 // Two captures in the same second share a filename. Different
-                // rows keep them apart, but a retry of the same row must not
-                // hit "file already exists".
+                // ...rows keep them apart, but a retry of the same row must not
+                // ...hit "file already exists".
                 $existing = $fs->get_file(
                     $context->id,
                     'quizaccess_quizproctoring',
@@ -1355,7 +1369,7 @@ function quizaccess_quizproctoring_get_image_file($record, $tablename = 'quizacc
     $areas = [quizaccess_quizproctoring_image_filearea($tablename)];
     if ($areas[0] !== QUIZACCESS_QUIZPROCTORING_FILEAREA_FRAMES) {
         // Identity snapshots were looked for under the frame area before the
-        // two areas were split apart.
+        // ...two areas were split apart.
         $areas[] = QUIZACCESS_QUIZPROCTORING_FILEAREA_FRAMES;
     }
     $fs = get_file_storage();
@@ -1410,8 +1424,8 @@ function quizaccess_quizproctoring_get_image_content($record, $tablename = 'quiz
                 }
             }
             // Identity photos saved before the attempt opens live under
-            // attemptid 0. After bind, heal the key so later reads stay on the
-            // attempt path.
+            // ...attemptid 0. After bind, heal the key so later reads stay on the
+            // ...attempt path.
             $attemptid = (int) ($record->attemptid ?? 0);
             if (
                 $tablename === 'quizaccess_quizproctoring_ma' &&
@@ -1662,7 +1676,7 @@ function quizaccess_quizproctoring_migrate_images($limit = 500, $dryrun = false,
             $context = quizaccess_quizproctoring_image_context($record);
             if (!$context) {
                 // The quiz is gone, so there is no context to store into. The
-                // file stays on disk, which is where the reports still look.
+                // ...file stays on disk, which is where the reports still look.
                 $results['failed']++;
                 continue;
             }
@@ -1876,11 +1890,15 @@ function quizaccess_quizproctoring_store_audio_file($record, $pathname) {
     if ($storage === 's3') {
         $content = file_get_contents($pathname);
         $key = quizaccess_quizproctoring_s3_audio_key($record);
-        if ($content !== false && $key && quizaccess_quizproctoring_s3_put(
-            $key,
-            $content,
-            quizaccess_quizproctoring_audio_mimetype($record->audioname)
-        )) {
+        if (
+            $content !== false &&
+            $key &&
+            quizaccess_quizproctoring_s3_put(
+                $key,
+                $content,
+                quizaccess_quizproctoring_audio_mimetype($record->audioname)
+            )
+        ) {
             if (is_uploaded_file($pathname)) {
                 @unlink($pathname);
             }
@@ -2309,8 +2327,8 @@ function quizaccess_quizproctoring_pluginfile(
     global $DB;
 
     // This component is not a module, so pluginfile.php performs no login or
-    // capability check before calling here. Identity documents are the only
-    // files this serves, and only a user who can view the proctoring report.
+    // ...capability check before calling here. Identity documents are the only
+    // ...files this serves, and only a user who can view the proctoring report.
     if ($context->contextlevel != CONTEXT_MODULE || empty($cm) || $cm->modname !== 'quiz') {
         return false;
     }
@@ -2326,7 +2344,7 @@ function quizaccess_quizproctoring_pluginfile(
         $filepath = '/' . implode('/', $args) . '/';
     }
     // Captured frames stay refused. The report pages inline them after their
-    // own access checks. Only the identity document is fetched by URL.
+    // ...own access checks. Only the identity document is fetched by URL.
     if ($filearea !== 'identity') {
         return false;
     }
@@ -2419,25 +2437,25 @@ function quizaccess_quizproctoring_counted_statuses($settings) {
     $mode = quizaccess_quizproctoring_session_mode($settings);
     $counttab = !isset($settings->warn_on_tabswitch) || !empty($settings->warn_on_tabswitch);
     // Face alerts only happen during the exam in Verify live. Monitor records
-    // tab and focus. Verify later checks faces after the exam, not as warnings.
+    // ...tab and focus. Verify later checks faces after the exam, not as warnings.
     $countface = $mode === 'verify_live'
         && (!isset($settings->warn_on_facetrack) || !empty($settings->warn_on_facetrack));
 
     $statuses = [];
     if ($counttab) {
         // Focus (split screen) is stored and shown, and it does not spend a
-        // warning. Only leaving the quiz tab moves the threshold.
+        // ...warning. Only leaving the quiz tab moves the threshold.
         $statuses[] = QUIZACCESS_QUIZPROCTORING_MINIMIZEDETECTED;
     }
     // Camera and microphone alerts are stored in every webcam mode, but only
     // Verify later and Verify live spend a warning on them. Monitor tracks tab
-    // and focus; device warnings must not move its threshold.
+    // ...and focus; device warnings must not move its threshold.
     if ($mode !== 'monitor' && empty($settings->screenshareonly)) {
         $statuses = array_merge($statuses, quizaccess_quizproctoring_device_statuses());
     }
     if ($countface) {
         // Head-turn alerts are read from the webcam as well, so they belong with
-        // the rest of the webcam group rather than on their own.
+        // ...the rest of the webcam group rather than on their own.
         $statuses = array_merge($statuses, quizaccess_quizproctoring_face_alert_statuses());
     }
     return array_values(array_unique($statuses));
@@ -2460,7 +2478,7 @@ function quizaccess_quizproctoring_count_alerts($settings, $userid, $quizid, $at
         return 0;
     }
 
-    list($insql, $params) = $DB->get_in_or_equal($counted, SQL_PARAMS_NAMED, 'status');
+    [$insql, $params] = $DB->get_in_or_equal($counted, SQL_PARAMS_NAMED, 'status');
     $params += [
         'userid' => $userid,
         'quizid' => $quizid,
@@ -2602,8 +2620,11 @@ function quizaccess_quizproctoring_effective_settings($settings) {
     $settings->proctoringvideo_link = ($videolink === false) ? '' : (string) $videolink;
 
     $quizid = (int) ($settings->quizid ?? 0);
-    if ($quizid && quizaccess_quizproctoring_quiz_requires_seb($quizid)
-            && (!empty($settings->enablescreenshare) || !empty($settings->screenshareonly))) {
+    if (
+        $quizid &&
+        quizaccess_quizproctoring_quiz_requires_seb($quizid) &&
+        (!empty($settings->enablescreenshare) || !empty($settings->screenshareonly))
+    ) {
         $settings->enablescreenshare = 0;
         $settings->screenshareonly = 0;
     }
@@ -2631,9 +2652,9 @@ function quizaccess_quizproctoring_effective_settings($settings) {
         // Microphone.
         'enablerecordaudio',
         // Hidden in the quiz form, so a stored value must not still act.
-        // warning_threshold and warn_on_tabswitch stay: a tab switch is still a
-        // tab switch without a webcam. Face tracking is not, and the quiz form
-        // saves that checkbox as No.
+        // ...warning_threshold and warn_on_tabswitch stay: a tab switch is still a
+        // ...tab switch without a webcam. Face tracking is not, and the quiz form
+        // ...saves that checkbox as No.
         'warn_on_facetrack',
         'warning_email_threshold',
     ];
@@ -2665,7 +2686,7 @@ function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizi
         return;
     }
     // A paused session stores nothing through /validate. The attempt itself
-    // was already opened with /create-session.
+    // ...was already opened with /create-session.
     if (!quizaccess_quizproctoring_should_analyse_attempt($attemptid)) {
         return;
     }
@@ -2684,7 +2705,7 @@ function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizi
         $response = false;
     }
     // Remember only once the service answered, so an unreachable service is
-    // retried on the next page of the attempt.
+    // ...retried on the next page of the attempt.
     if ($response !== false) {
         if (empty($SESSION->proctorlinkscreenshareonlycounted)) {
             $SESSION->proctorlinkscreenshareonlycounted = [];
@@ -2749,9 +2770,9 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // DB work and camera initialisation — the parent frame already owns the stream
     // (works for both live and non-live proctoring).
     // Before the iframe shortcut below: after preflight the attempt page is
-    // loaded inside the proctoring shell iframe, so that is where the count has
-    // to happen. Effective settings so a stored screenshare-only flag is ignored
-    // when Safe Exam Browser is required.
+    // ...loaded inside the proctoring shell iframe, so that is where the count has
+    // ...to happen. Effective settings so a stored screenshare-only flag is ignored
+    // ...when Safe Exam Browser is required.
     $quizaproctoring = quizaccess_quizproctoring_effective_settings(
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
     );
@@ -2768,7 +2789,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
             quizaccess_quizproctoring_get_main_proctor($USER->id, $quizid, $attemptid);
         }
         // The quiz iframe does not capture. It does hold the upload ticket,
-        // which the parent shell reads before it starts the capture loop.
+        // ...which the parent shell reads before it starts the capture loop.
         $frameupload = quizaccess_quizproctoring_frame_upload_params((int) $quizid, (int) $attemptid);
         if (!empty($attemptid)) {
             $PAGE->requires->js_call_amd('quizaccess_quizproctoring/tab_session', 'init', [
@@ -2830,8 +2851,8 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
 
     if (isset($quizaproctoring->warning_threshold) && $quizaproctoring->warning_threshold != 0) {
         // Remaining, not the original setting. A main image used to force the
-        // full threshold back into the page, and the countdown then stayed at
-        // zero after any earlier alert had cleared the local copy.
+        // ...full threshold back into the page, and the countdown then stayed at
+        // ...zero after any earlier alert had cleared the local copy.
         $warningsleft = max(0, (int) $quizaproctoring->warning_threshold -
             quizaccess_quizproctoring_count_alerts($quizaproctoring, $user->id, $quizid, $attemptid));
     }
@@ -3071,7 +3092,7 @@ function quizproctoring_autosubmit_attempt($userid, $quizid, $attemptid) {
 
     $attemptobj = quiz_attempt::create($attemptid);
     // Record the real reason before finish fires attempt_submitted, which
-    // would otherwise close the session as an ordinary submit. The first end wins.
+    // ...would otherwise close the session as an ordinary submit. The first end wins.
     quizaccess_quizproctoring_close_attempt_session($attemptid, 'terminated');
     if ($attemptobj->get_state() === quiz_attempt::IN_PROGRESS) {
         $attemptobj->process_finish(time(), false);
@@ -3123,7 +3144,7 @@ function quizproctoring_ajax_storeimage(
             $storeallimg
         );
         // The picture was inside the configured interval. Tell the browser how
-        // long is left so it waits out that remainder instead of another full gap.
+        // ...long is left so it waits out that remainder instead of another full gap.
         if (is_int($wait) && $wait > 0) {
             throw new \quizaccess_quizproctoring\ajax_result([
                 'success' => 1,
@@ -3223,7 +3244,7 @@ function quizaccess_quizproctoring_interval_capture_wait(
     }
     if (!$last) {
         // The first on-screen still waits out one full interval from the
-        // start of the attempt, the same gap as every still after it.
+        // ...start of the attempt, the same gap as every still after it.
         if ($screenok) {
             $started = (int) $DB->get_field('quiz_attempts', 'timestart', ['id' => $attemptid]);
             if ($started > 0) {
@@ -3275,7 +3296,7 @@ function quizproctoring_storeimage(
     );
 
     // Webcam interval shots and "quiz still on screen" stills follow their
-    // configured interval. Warning images are stored immediately.
+    // ...configured interval. Warning images are stored immediately.
     if (!$mainimage) {
         $wait = quizaccess_quizproctoring_interval_capture_wait(
             (int) $quizid,
@@ -3290,11 +3311,14 @@ function quizproctoring_storeimage(
 
     // When the client signals camera/microphone being manually disabled
     // (and no image was sent), store configured fallback icon as evidence.
-    if (empty($data) && (
-        $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED ||
-        $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED ||
-        $status === 'nocameradetectedm'
-    )) {
+    if (
+        empty($data) &&
+        (
+            $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED ||
+            $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED ||
+            $status === 'nocameradetectedm'
+        )
+    ) {
         $pixfile = $CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/pix/' .
             ($status === QUIZACCESS_QUIZPROCTORING_NOCAMERADISABLED ? 'cameradisabled.png' : 'nocamera.png');
         if (file_exists($pixfile)) {
@@ -3313,7 +3337,7 @@ function quizproctoring_storeimage(
         }
     }
     // We are all good, store the image. A Verify later frame keeps its upload
-    // sequence in the name, so a later verdict can find this exact picture.
+    // ...sequence in the name, so a later verdict can find this exact picture.
     if (
         $data &&
         $status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING &&
@@ -3347,7 +3371,7 @@ function quizproctoring_storeimage(
 
         // Webcam frames stay small. A shared-screen still is stored at up to
         // 1280px and about 100KB. 1920px cannot fit in 100KB without turning
-        // the text into a blur.
+        // ...the text into a blur.
         if (quizaccess_quizproctoring_is_screen_still($status)) {
             $compresseddata = quizproctoring_compress_image($imagedata, 100000, 1280, 800, 40);
         } else {
@@ -3362,7 +3386,7 @@ function quizproctoring_storeimage(
         quizaccess_quizproctoring_store_image_file($record, 'quizaccess_quizproctoring_da', $compresseddata);
     }
 
-    // notproctored is evidence that analysis was skipped. It is not a warning.
+    // Notproctored is evidence that analysis was skipped. It is not a warning.
     if (
         !$mainimage && $status != '' &&
         $status !== QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING &&
@@ -3371,8 +3395,8 @@ function quizproctoring_storeimage(
         $errorstring = '';
         if (isset($quizaccessquizproctoring->warning_threshold) && $quizaccessquizproctoring->warning_threshold != 0) {
             // Only the alert types the teacher chose to count. An alert outside
-            // them is still stored and still warns the student, but it never
-            // ends the attempt.
+            // ...them is still stored and still warns the student, but it never
+            // ...ends the attempt.
             $countedstatuses = quizaccess_quizproctoring_counted_statuses($quizaccessquizproctoring);
             $thiscounts = in_array($status, $countedstatuses, true);
             $countedalerts = quizaccess_quizproctoring_count_alerts(
@@ -3388,8 +3412,8 @@ function quizproctoring_storeimage(
                 );
             } else {
                 // Uncounted alerts (tab switch off, face alerts off, focus) still
-                // pop up and are still stored, but they must not say how many
-                // warnings are left: that number did not change.
+                // ...pop up and are still stored, but they must not say how many
+                // ...warnings are left: that number did not change.
                 $showremaining = $thiscounts;
                 if ($status && $showremaining) {
                     $left = $quizaccessquizproctoring->warning_threshold - $countedalerts;
@@ -3461,7 +3485,7 @@ function quizproctoring_storeimage_realtime_response(
             $payload['status'] = 'eyecheckon';
         }
         // Remaining count after this alert was stored, so the browser popup and
-        // localStorage agree on how many warnings are left.
+        // ...localStorage agree on how many warnings are left.
         $settings = quizaccess_quizproctoring_effective_settings(
             $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
         );
@@ -3509,7 +3533,7 @@ function quizaccess_quizproctoring_schedule_warning_email(
     global $DB;
 
     // Only one warning email per user/quiz/attempt. Check and claim before queueing
-    // so duplicate AJAX calls (e.g. double visibility events) do not queue multiple tasks.
+    // ...so duplicate AJAX calls (e.g. double visibility events) do not queue multiple tasks.
     $mainproctor = $DB->get_record('quizaccess_quizproctoring_ma', [
         'userid' => (int)$userid,
         'quizid' => (int)$quizid,
@@ -3619,7 +3643,7 @@ function quizproctoring_storemainimage(
     $preserveddevice = '';
     if ($mainimage) {
         // Replacing the identity row must keep the session decision. The row is
-        // deleted and inserted again, and an empty status would read as approved.
+        // ...deleted and inserted again, and an empty status would read as approved.
         $keepsession = function ($row) use (&$preservedsession, &$preserveddevice) {
             if (!empty($row->deviceinfo) && $preserveddevice === '') {
                 $preserveddevice = $row->deviceinfo;
@@ -3665,7 +3689,7 @@ function quizproctoring_storemainimage(
         }
     }
     // Store device information if provided. A replacement of this same attempt
-    // keeps the device already recorded when the new photo did not send one.
+    // ...keeps the device already recorded when the new photo did not send one.
     $deviceinfo = quizaccess_quizproctoring_clean_deviceinfo($deviceinfo);
     if ($deviceinfo !== '') {
         $record->deviceinfo = $deviceinfo;
@@ -3830,13 +3854,13 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
             QUIZACCESS_QUIZPROCTORING_REPROCESS_API_TIMEOUT
         );
         // No identity bytes available (missing main image). Still honour the
-        // quiz eye-check setting — do not force eyesnotopened on every blink.
+        // ...quiz eye-check setting — do not force eyesnotopened on every blink.
         $eyecheckon = $proctoringdata && (int) $proctoringdata->enableeyecheck === 1;
         $validate = \quizaccess_quizproctoring\api::validate($response, $data1, '', $eyecheckon);
     }
 
     // Verify live compares the identity photo with the profile picture when
-    // that option is on. Interval frames are compared with that photo instead.
+    // ...that option is on. Interval frames are compared with that photo instead.
     if (
         $validate === '' &&
         $target === '' &&
@@ -3866,12 +3890,14 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
             if ($profileresp === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING) {
                 return ['status' => 'pending', 'recordid' => $record->id];
             }
-            if (in_array($profileresp, [
-                QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
-                QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
-                QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
-                QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
-            ], true)) {
+            if (
+                in_array($profileresp, [
+                    QUIZACCESS_QUIZPROCTORING_NOFACEDETECTED,
+                    QUIZACCESS_QUIZPROCTORING_MULTIFACESDETECTED,
+                    QUIZACCESS_QUIZPROCTORING_FACESNOTMATCHED,
+                    QUIZACCESS_QUIZPROCTORING_FACEMASKDETECTED,
+                ], true)
+            ) {
                 $validate = $profileresp;
                 $response = $profileresponse;
             }
@@ -4301,8 +4327,8 @@ function quizaccess_quizproctoring_close_attempt_session($attemptid, $reason) {
     }
     try {
         // Always send a count. Dashboard seals proctoring_sessions only when
-        // frames is present; omitting it left status active and framesClaimed
-        // null. Zero means the browser never reported uploads, not "unknown".
+        // ...frames is present; omitting it left status active and framesClaimed
+        // ...null. Zero means the browser never reported uploads, not "unknown".
         $frames = $DB->get_field_sql(
             "SELECT uploadedframes
                FROM {quizaccess_quizproctoring_ma}
@@ -4344,8 +4370,8 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $fields->sessionmode = quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null);
     $fields->sessioncredits = array_key_exists('credits', $decision) ? (int) $decision['credits'] : null;
     // The upload ticket, when ProctorLink issued one. Verify later uses it to
-    // send frames to S3 and also stores a copy here. Monitor and Verify live
-    // do not upload. Missing fields leave the attempt running.
+    // ...send frames to S3 and also stores a copy here. Monitor and Verify live
+    // ...do not upload. Missing fields leave the attempt running.
     $fields->uploadsessionid = clean_param($decision['uploadSessionId'] ?? '', PARAM_ALPHANUMEXT);
     $fields->uploadtoken = isset($decision['uploadToken']) && is_string($decision['uploadToken'])
         ? $decision['uploadToken'] : null;
@@ -4354,7 +4380,7 @@ function quizaccess_quizproctoring_save_session_decision($userid, $quizid, $atte
     $fields->timemodified = time();
 
     // Attach to the identity row the reports already show. Preflight stores it
-    // with attemptid 0, sometimes still as I, until the attempt page binds it.
+    // ...with attemptid 0, sometimes still as I, until the attempt page binds it.
     $lookups = [
         ['attemptid' => $attemptid, 'image_status' => 'M'],
         ['attemptid' => 0, 'image_status' => 'M'],
@@ -4480,7 +4506,7 @@ function quizaccess_quizproctoring_shows_proctor_score($settings) {
         return false;
     }
     // Read proctoringmode directly. session_mode() forces monitor when
-    // screenshareonly is on (billing), which would hide the score column.
+    // ...screenshareonly is on (billing), which would hide the score column.
     $mode = $settings->proctoringmode ?? '';
     if (!in_array($mode, ['monitor', 'verify_later', 'verify_live'], true)) {
         $mode = 'monitor';
@@ -4652,7 +4678,7 @@ function quizaccess_quizproctoring_subscription_session_charge($quizid, $existin
     );
     $mode = quizaccess_quizproctoring_session_mode($settings);
     // /create-session "credits" is the amount charged for this session (1/3/5),
-    // not the remaining balance. Fall back to the quiz mode price when absent.
+    // ...not the remaining balance. Fall back to the quiz mode price when absent.
     $modecost = quizaccess_quizproctoring_mode_credit_cost(
         quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null) ?? $mode
     );
@@ -4685,7 +4711,7 @@ function quizaccess_quizproctoring_subscription_session_charge($quizid, $existin
 
     // Effective ledger: positive remaining, or -overdraftUsed when main credits are 0.
     // Using plain remaining (often stored as 0 in overdraft) would reset used and
-    // make Overdraft Credits / Credits Remaining jump upward.
+    // ...make Overdraft Credits / Credits Remaining jump upward.
     [$remaining] = quizaccess_quizproctoring_get_plan_credits($display);
     [, $used] = quizaccess_quizproctoring_get_plan_overdraft($display);
     if ($remaining > 0) {
@@ -4935,7 +4961,7 @@ function quizaccess_quizproctoring_format_plan_expiry_date(array $display) {
     if ($timestamp > 0) {
         return ltrim(userdate($timestamp, '%d %B %Y'), '0');
     }
-    // plan-details may already send a ready-made date string.
+    // Plan-details may already send a ready-made date string.
     if (!empty($display['expiryDate']) && is_string($display['expiryDate'])) {
         return $display['expiryDate'];
     }
@@ -5023,8 +5049,8 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
         return $html . quizaccess_quizproctoring_plan_status_note($refreshlink, $display);
     }
 
-    // getplaninfo=0 covers real expiry and credit/overdraft exhaustion. Do not
-    // call an exhausted credit plan "expired" when the date is still valid.
+    // Getplaninfo=0 covers real expiry and credit/overdraft exhaustion. Do not
+    // ...call an exhausted credit plan "expired" when the date is still valid.
     $expiryts = quizaccess_quizproctoring_get_plan_expiry_timestamp($display);
     $expired = $expiryts > 0 && $expiryts < time();
     $usescredits = quizaccess_quizproctoring_is_credit_plan($display)
@@ -5180,12 +5206,20 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
                 ?? 0
             );
             $overdraftused = 0;
-            if (array_key_exists('overdraft', $displaydata) && $displaydata['overdraft'] !== null && $displaydata['overdraft'] !== '') {
+            if (
+                array_key_exists('overdraft', $displaydata) &&
+                $displaydata['overdraft'] !== null &&
+                $displaydata['overdraft'] !== ''
+            ) {
                 [$overdraftlimit, $overdraftused] = quizaccess_quizproctoring_parse_overdraft_fields(
                     $displaydata['overdraft'],
                     $overdraftlimit
                 );
-            } else if (array_key_exists('overdraft', $details) && $details['overdraft'] !== null && $details['overdraft'] !== '') {
+            } else if (
+                array_key_exists('overdraft', $details) &&
+                $details['overdraft'] !== null &&
+                $details['overdraft'] !== ''
+            ) {
                 [$overdraftlimit, $overdraftused] = quizaccess_quizproctoring_parse_overdraft_fields(
                     $details['overdraft'],
                     $overdraftlimit
@@ -5210,7 +5244,7 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
 
             if ($subscriptioncredits) {
                 // A plan refresh must not put back credits this site already spent
-                // while the service still reports the same balance.
+                // ...while the service still reports the same balance.
                 $rawcredits = (int) $details['credits'];
                 $seen = get_config('quizaccess_quizproctoring', 'getplancreditsfromapi');
                 $local = get_config('quizaccess_quizproctoring', 'getplancredits');
@@ -5247,7 +5281,7 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
             $expired = $expiretimestamp > 0 && $expiretimestamp < time();
             $planname = $displaydata['activePlan'] ?? $data['plan']['planName'] ?? 'credit';
             // Credits at 0 with unused overdraft, or a negative balance still
-            // inside the overdraft limit, keep the plan active.
+            // ...inside the overdraft limit, keep the plan active.
             $hascreditroom = $credits > 0 || ($overdraftlimit > 0 && $overdraftused < $overdraftlimit);
             if ($hascreditroom && $planactive && !$expired) {
                 set_config('getplaninfo', 1, 'quizaccess_quizproctoring');
@@ -5328,7 +5362,7 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
 function quizaccess_quizproctoring_finding_weights() {
     return [
         // Behaviour: cheap to observe, weak alone, strong when the answer
-        // trail agrees. These are the ones corroboration was built for.
+        // ...trail agrees. These are the ones corroboration was built for.
         'tabswitch' => [3, 25],
         'splitscreen' => [3, 25],
         'pagereload' => [0, 0],
@@ -5343,7 +5377,7 @@ function quizaccess_quizproctoring_finding_weights() {
         'noface' => [10, 25],
         // The attempt was submitted because the warning limit was reached.
         // 50 points is the high-risk line, so this one finding puts the
-        // attempt there even when the warnings themselves cost less.
+        // ...attempt there even when the warnings themselves cost less.
         'proctorfailed' => [50, 50],
         // The record itself: we could not see, and the attempt carried on.
         'cameraoff' => [10, 25],
@@ -5434,8 +5468,11 @@ function quizaccess_quizproctoring_approved_face_covers_finding($finding, array 
         if ($seq > 0 && quizaccess_quizproctoring_local_frame_seq($row, $attemptid) === $seq) {
             $matches = true;
         }
-        if (!$matches && $seq > 0 &&
-                preg_match('/^r' . $attemptid . '_' . $seq . '\.jpg$/', (string) $row->userimg)) {
+        if (
+            !$matches &&
+            $seq > 0 &&
+            preg_match('/^r' . $attemptid . '_' . $seq . '\.jpg$/', (string) $row->userimg)
+        ) {
             $matches = true;
         }
         $time = (int) $row->timecreated;
@@ -5521,7 +5558,7 @@ function quizaccess_quizproctoring_build_findings($attempt) {
     }
 
     // Only what the browser saw is rebuilt. Findings pulled from ProctorLink's
-    // analysis are the other half of the picture and are not ours to discard.
+    // ...analysis are the other half of the picture and are not ours to discard.
     $DB->delete_records('quizaccess_quizproctoring_fi', [
         'attemptid' => $attempt->id,
         'source' => 'local',
@@ -5548,11 +5585,13 @@ function quizaccess_quizproctoring_build_findings($attempt) {
         'source' => 'remote',
     ], 'timestart ASC');
     foreach ($remote as $finding) {
-        if (quizaccess_quizproctoring_approved_face_covers_finding(
-            $finding,
-            $facemismatches,
-            (int) $attempt->id
-        )) {
+        if (
+            quizaccess_quizproctoring_approved_face_covers_finding(
+                $finding,
+                $facemismatches,
+                (int) $attempt->id
+            )
+        ) {
             continue;
         }
         $findings[] = $finding;
@@ -5586,8 +5625,8 @@ function quizaccess_quizproctoring_attempt_coverage($attempt, $settings) {
     $interval = (int) ($settings->time_interval ?? 0);
     if ($interval <= 0 || $elapsed <= 0) {
         // Nothing to measure against. Unknown coverage is reported as full
-        // rather than as a failure: the alternative marks every attempt on a
-        // site with no interval set as not assessable.
+        // ...rather than as a failure: the alternative marks every attempt on a
+        // ...site with no interval set as not assessable.
         return 100;
     }
 
@@ -5635,7 +5674,7 @@ function quizaccess_quizproctoring_score_from_findings(array $findings) {
         }
         $weight = empty($finding->corroborated) ? $weights[$kind][0] : $weights[$kind][1];
         // Recorded on the finding itself, so a score can still be explained a
-        // year later when the weights in the dashboard have moved on.
+        // ...year later when the weights in the dashboard have moved on.
         $finding->severity = $weight;
         if ($weight <= 0) {
             continue;
@@ -5780,8 +5819,8 @@ function quizaccess_quizproctoring_score_summary(array $findings, array $perkind
     }
 
     // Say when the answer trail agreed. It is the difference between "they
-    // left the quiz" and "they left the quiz and came back to change an
-    // answer", and it is the reason the score is what it is.
+    // ...left the quiz" and "they left the quiz and came back to change an
+    // ...answer", and it is the reason the score is what it is.
     foreach ($findings as $finding) {
         if (!empty($finding->corroborated)) {
             $parts[] = get_string('scorecorroborated', 'quizaccess_quizproctoring');
@@ -5934,12 +5973,12 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
 
     $findings = quizaccess_quizproctoring_build_findings($attempt);
     // Tab-switch findings are stamped at leave. Stretch them to the recorded
-    // return so a changed answer in the minute after coming back still matches.
+    // ...return so a changed answer in the minute after coming back still matches.
     $findings = quizaccess_quizproctoring_align_tabswitch_findings($findings, (int) $attempt->id);
 
     // The half of the attempt no camera can see. Read only when the site has
-    // asked for it: an institution whose rules keep assessment data out of
-    // proctoring gets the evidence basis and nothing from the question engine.
+    // ...asked for it: an institution whose rules keep assessment data out of
+    // ...proctoring gets the evidence basis and nothing from the question engine.
     $basis = quizaccess_quizproctoring_score_basis();
     if ($basis === 'evidenceandquiz') {
         $events = quizaccess_quizproctoring_answer_events($attempt);
@@ -5956,8 +5995,8 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
     $coverage = quizaccess_quizproctoring_attempt_coverage($attempt, $settings);
 
     // The weights the scoring just applied, written back onto the rows they
-    // came from. A finding beyond the per-kind cap keeps the weight it would
-    // have carried, which is what lets a reviewer see why it cost nothing.
+    // ...came from. A finding beyond the per-kind cap keeps the weight it would
+    // ...have carried, which is what lets a reviewer see why it cost nothing.
     foreach ($findings as $finding) {
         if (!empty($finding->id) && (int) $finding->severity > 0) {
             $DB->set_field(
@@ -5976,7 +6015,7 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
         'score' => $result['score'],
         'band' => quizaccess_quizproctoring_score_band($result['score'], $coverage),
         // Recorded on the score, because a 78 from evidence alone and a 78
-        // with the answer trail behind it are not the same claim.
+        // ...with the answer trail behind it are not the same claim.
         'basis' => $basis,
         'coverage' => $coverage,
         'findings' => count($findings),
@@ -6011,9 +6050,9 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
 function quizaccess_quizproctoring_score_pending($limit = 200) {
     global $DB;
 
-    // uniqueid reaches the question engine for the quiz basis.
+    // Uniqueid reaches the question engine for the quiz basis.
     // Attempts that still have a retired finding are scored again so that
-    // deduction, which is no longer calculated, drops off.
+    // ...deduction, which is no longer calculated, drops off.
     $sql = "SELECT qa.id, qa.quiz, qa.userid, qa.timestart, qa.timefinish, qa.state,
                    qa.uniqueid, q.course AS courseid
               FROM {quiz_attempts} qa
@@ -6131,11 +6170,11 @@ function quizaccess_quizproctoring_answer_events($attempt) {
     }
 
     // Only completed saves are scored events. A "change" is a complete after
-    // any earlier response on that question — including an autosave draft.
+    // ...any earlier response on that question — including an autosave draft.
     // Moodle stores autosave as sequencenumber -1 (not > 0). Leave-flush and
-    // the ~60s timer both use that. Next/Previous then writes the first
-    // complete at sequencenumber 1; counting only prior > 0 would miss the
-    // draft and label it a first answer.
+    // ...the ~60s timer both use that. Next/Previous then writes the first
+    // ...complete at sequencenumber 1; counting only prior > 0 would miss the
+    // ...draft and label it a first answer.
     $sql = "SELECT qas.id, qas.timecreated, qas.sequencenumber, qas.state, qas.userid, qna.slot,
                    (SELECT COUNT(1)
                       FROM {question_attempt_steps} prev
@@ -6283,7 +6322,7 @@ function quizaccess_quizproctoring_corroborate(array $findings, array $events, $
             }
             if (!$leavekind) {
                 // Prefer the journey-style change flag. Fall back to sequencenumber
-                // for unit tests that pass bare events.
+                // ...for unit tests that pass bare events.
                 if (isset($event->ischanged)) {
                     if (empty($event->ischanged)) {
                         continue;
@@ -6408,8 +6447,8 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
     $feed = \quizaccess_quizproctoring\api::moodle_attempts($cursor, $limit);
     if (!is_array($feed) || !isset($feed['attempts'])) {
         // Unreachable, unauthorised or nothing useful. The cursor stays where
-        // it was, so the next run asks for the same window rather than
-        // skipping attempts we never saw.
+        // ...it was, so the next run asks for the same window rather than
+        // ...skipping attempts we never saw.
         return ['pulled' => 0, 'findings' => 0, 'images' => 0, 'moved' => false];
     }
 
@@ -6430,15 +6469,15 @@ function quizaccess_quizproctoring_pull_verdicts($limit = 50) {
         );
         if (!$row) {
             // The attempt was deleted here after we analysed it. Nothing to
-            // attach a finding to, and the cursor still moves past it.
+            // ...attach a finding to, and the cursor still moves past it.
             continue;
         }
         $written += quizaccess_quizproctoring_store_remote_findings($row, $attempt);
         $images += quizaccess_quizproctoring_store_remote_images($row, $attempt);
 
         // Verify later is scored from the frames that were waiting. The score
-        // is written here, once those frames have a response, rather than on
-        // the earlier pass that only saw them as pending.
+        // ...is written here, once those frames have a response, rather than on
+        // ...the earlier pass that only saw them as pending.
         $settings = quizaccess_quizproctoring_get_quiz_settings($row->quiz);
         if (
             $settings &&
@@ -6530,8 +6569,8 @@ function quizaccess_quizproctoring_store_remote_findings($attempt, array $payloa
                 'timestart' => $time,
                 'timeend' => $time,
                 // The signed link dies quickly. The picture itself is copied
-                // into Moodle by store_remote_images(); this only remembers
-                // which frame the finding came from.
+                // ...into Moodle by store_remote_images(); this only remembers
+                // ...which frame the finding came from.
                 'detail' => json_encode([
                     'seq' => (int) ($frame['seq'] ?? 0),
                     'url' => $frame['url'] ?? null,
@@ -6544,7 +6583,7 @@ function quizaccess_quizproctoring_store_remote_findings($attempt, array $payloa
     }
 
     // Replace, never append: a re-pull of the same attempt must leave one
-    // generation of rows behind, not two.
+    // ...generation of rows behind, not two.
     $DB->delete_records('quizaccess_quizproctoring_fi', [
         'attemptid' => (int) $attempt->id,
         'source' => 'remote',
@@ -6554,7 +6593,7 @@ function quizaccess_quizproctoring_store_remote_findings($attempt, array $payloa
     }
 
     // The attempt's score was computed without these. Clearing the timestamp
-    // is what makes the scoring task pick it up again on its next pass.
+    // ...is what makes the scoring task pick it up again on its next pass.
     $DB->set_field(
         'quizaccess_quizproctoring_sc',
         'timecalculated',
@@ -6678,7 +6717,7 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $payload)
         $checked = (int) $payload['verdict']['framesChecked'];
     }
     // The feed only lists an attempt after analysis. A result with no flagged
-    // frames and no count is a clean attempt, and its pictures are still done.
+    // ...frames and no count is a clean attempt, and its pictures are still done.
     if ($checked <= 0 && (array_key_exists('flaggedFrames', $payload) || isset($payload['verdict']))) {
         $checked = 1;
     }
@@ -6737,8 +6776,10 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $payload)
                 $saved++;
                 continue;
             }
-            if ($row->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING ||
-                (string) $row->response === QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE) {
+            if (
+                $row->status === QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING ||
+                (string) $row->response === QUIZACCESS_QUIZPROCTORING_REMOTE_IMAGE
+            ) {
                 $DB->set_field('quizaccess_quizproctoring_da', 'status', '', ['id' => $row->id]);
                 $DB->set_field(
                     'quizaccess_quizproctoring_da',
@@ -6824,3 +6865,4 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $payload)
 
     return $saved;
 }
+

@@ -27,6 +27,8 @@ defined('MOODLE_INTERNAL') || die();
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
+ * List audio recordings for one attempt.
+ *
  * @param int $attemptid Attempt id
  * @param int $page Page number
  * @param int $perpage Page size

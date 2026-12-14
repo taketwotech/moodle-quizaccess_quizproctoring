@@ -35,7 +35,6 @@ use quizaccess_quizproctoring\tabsessions;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class get_attempt_journey extends external_api {
-
     /**
      * Parameters for the journey.
      *
@@ -154,10 +153,13 @@ class get_attempt_journey extends external_api {
             'source' => 'remote',
         ], 'timestart ASC, id ASC');
         foreach ($remote as $finding) {
-            if (!isset($kinds[$finding->kind]) && !get_string_manager()->string_exists(
-                'finding_' . $finding->kind,
-                'quizaccess_quizproctoring'
-            )) {
+            if (
+                !isset($kinds[$finding->kind]) &&
+                !get_string_manager()->string_exists(
+                    'finding_' . $finding->kind,
+                    'quizaccess_quizproctoring'
+                )
+            ) {
                 continue;
             }
             $time = (int) $finding->timestart;
@@ -619,10 +621,13 @@ class get_attempt_journey extends external_api {
         if ($status === QUIZACCESS_QUIZPROCTORING_NOMICROPHONEDISABLED || $kind === 'microphoneoff') {
             return 'microphonedisabled.png';
         }
-        // "Camera or microphone is disabled" is stored without a picture.
+        // Camera or microphone disabled is stored without a picture.
         // The image report shows nocamera.png for that row.
-        if ($status === QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED || $status === 'nocameradetectedm'
-                || $kind === 'cameraoff') {
+        if (
+            $status === QUIZACCESS_QUIZPROCTORING_NOCAMERADETECTED ||
+            $status === 'nocameradetectedm' ||
+            $kind === 'cameraoff'
+        ) {
             return 'nocamera.png';
         }
         return '';

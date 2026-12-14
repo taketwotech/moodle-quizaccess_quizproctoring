@@ -24,14 +24,13 @@
 
 namespace quizaccess_quizproctoring\admin;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Non-persistent setting that renders an S3 connection test control.
  */
 class setting_s3_test extends \admin_setting {
-
     /**
+     * Create a non-persistent S3 test control.
+     *
      * @param string $name Setting name
      * @param string $visiblename Visible name
      * @param string $description Help text
@@ -42,6 +41,8 @@ class setting_s3_test extends \admin_setting {
     }
 
     /**
+     * Read the setting value.
+     *
      * @return bool
      */
     public function get_setting() {
@@ -49,6 +50,8 @@ class setting_s3_test extends \admin_setting {
     }
 
     /**
+     * Default setting value.
+     *
      * @return bool
      */
     public function get_defaultsetting() {
@@ -56,6 +59,8 @@ class setting_s3_test extends \admin_setting {
     }
 
     /**
+     * Ignore writes; this control does not persist.
+     *
      * @param mixed $data Unused
      * @return string
      */
@@ -64,6 +69,8 @@ class setting_s3_test extends \admin_setting {
     }
 
     /**
+     * Render the S3 test button and result area.
+     *
      * @param string $data Unused
      * @param string $query Search query
      * @return string

@@ -28,13 +28,20 @@ require_once($CFG->libdir . '/pdflib.php');
 // Defines the QUIZACCESS_QUIZPROCTORING_* status constants this report reads.
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
+require_login();
+
 $attemptid = required_param('attemptid', PARAM_INT);
 $quizid = required_param('quizid', PARAM_INT);
 $userid = required_param('userid', PARAM_INT);
 $username = required_param('username', PARAM_RAW);
 [$cm, $course, $context] = quizaccess_quizproctoring_require_report_access($quizid);
 if (!quizaccess_quizproctoring_can_view_student_report($cm, $course, $context, $userid)) {
-    throw new moodle_exception('nopermissions', 'error', '', get_string('userreport_title', 'quizaccess_quizproctoring', $username));
+    throw new moodle_exception(
+        'nopermissions',
+        'error',
+        '',
+        get_string('userreport_title', 'quizaccess_quizproctoring', $username)
+    );
 }
 
 $quiz = $DB->get_record('quiz', ['id' => $quizid], '*', MUST_EXIST);
@@ -186,8 +193,8 @@ function userreport_image_tone($img): array {
 $params = ['userid' => $userid, 'quizid' => $quizid, 'attemptid' => $attemptid];
 
 // Screen sharing only never uses the webcam or microphone, so warnings about
-// either say nothing about this attempt. Rows can still exist from an attempt
-// taken before the quiz was switched over, and they were being listed.
+// ...either say nothing about this attempt. Rows can still exist from an attempt
+// ...taken before the quiz was switched over, and they were being listed.
 $statusfilter = '';
 $screenshareonly = quizaccess_quizproctoring_screenshare_only_enabled($quizid);
 $proctorsettings = quizaccess_quizproctoring_effective_settings(
@@ -195,7 +202,7 @@ $proctorsettings = quizaccess_quizproctoring_effective_settings(
 );
 $screenshareenabled = !empty($proctorsettings->enablescreenshare);
 if ($screenshareonly) {
-    list($notinsql, $notinparams) = $DB->get_in_or_equal(
+    [$notinsql, $notinparams] = $DB->get_in_or_equal(
         quizaccess_quizproctoring_webcam_statuses(),
         SQL_PARAMS_NAMED,
         'nostatus',
@@ -222,7 +229,7 @@ $sql = "SELECT * FROM {quizaccess_quizproctoring_da}
          AND image_status != 'M' $statusfilter ORDER BY id ASC";
 $getimages = $DB->get_records_sql($sql, $params);
 // Each row has to carry its own table, because the two of them number rows
-// independently and the stored file is addressed by table and row id.
+// ...independently and the stored file is addressed by table and row id.
 foreach ($getmimages as $mrow) {
     $mrow->proctoringtable = 'quizaccess_quizproctoring_ma';
 }

@@ -143,13 +143,15 @@ $table->define_baseurl($reporturl);
 
 $groups = quizaccess_quizproctoring_report_group_options($groupaccess);
 $scoreoptions = [];
-foreach ([
-    '' => 'scorefilterall',
-    'high' => 'scorefilter_high',
-    'medium' => 'scorefilter_medium',
-    'low' => 'scorefilter_low',
-    'clean' => 'scorefilter_clean',
-] as $value => $stringid) {
+foreach (
+    [
+        '' => 'scorefilterall',
+        'high' => 'scorefilter_high',
+        'medium' => 'scorefilter_medium',
+        'low' => 'scorefilter_low',
+        'clean' => 'scorefilter_clean',
+    ] as $value => $stringid
+) {
     $scoreoptions[] = [
         'value' => $value,
         'tone' => $value === '' ? 'all' : $value,

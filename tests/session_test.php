@@ -36,7 +36,6 @@ require_once(__DIR__ . '/../lib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 final class session_test extends \advanced_testcase {
-
     /**
      * Screen sharing is ignored when the quiz requires Safe Exam Browser.
      *

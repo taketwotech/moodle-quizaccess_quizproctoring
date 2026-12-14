@@ -87,7 +87,7 @@ function quizaccess_quizproctoring_service_proctoring_report(
     // violation, and counting one as a warning is what makes a clean attempt look
     // alarming in the list.
     $screenstatuslist = "'" . implode("', '", array_map(
-        function($status) {
+        function ($status) {
             return addslashes($status);
         },
         QUIZACCESS_QUIZPROCTORING_SCREEN_STATUSES
@@ -134,215 +134,215 @@ function quizaccess_quizproctoring_service_proctoring_report(
     }
     $orderdir = $orderdirsql;
 
-$searchsql = '';
-$params = ['quizid' => $quizid];
-$cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
-$course = get_course($courseid);
-$groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, (int) $groupid);
-$groupsql = quizaccess_quizproctoring_report_group_sql('u.id', $groupaccess, 'prgrp');
-$groupjoin = $groupsql['join'];
-$params += $groupsql['params'];
+    $searchsql = '';
+    $params = ['quizid' => $quizid];
+    $cm = get_coursemodule_from_id('quiz', $cmid, 0, false, MUST_EXIST);
+    $course = get_course($courseid);
+    $groupaccess = quizaccess_quizproctoring_report_group_access($cm, $course, $context, (int) $groupid);
+    $groupsql = quizaccess_quizproctoring_report_group_sql('u.id', $groupaccess, 'prgrp');
+    $groupjoin = $groupsql['join'];
+    $params += $groupsql['params'];
 
-if (!empty($searchvalue)) {
-    $searchsql = " AND (
-        u.username LIKE :searchusername OR
-        u.firstname LIKE :searchfirstname OR
-        u.lastname LIKE :searchlastname OR
-        u.email LIKE :searchemail
-    )";
-    $params['searchusername'] = "%{$searchvalue}%";
-    $params['searchfirstname'] = "%{$searchvalue}%";
-    $params['searchlastname'] = "%{$searchvalue}%";
-    $params['searchemail'] = "%{$searchvalue}%";
-}
-$searchsql .= $groupsql['where'];
+    if (!empty($searchvalue)) {
+        $searchsql = " AND (
+            u.username LIKE :searchusername OR
+            u.firstname LIKE :searchfirstname OR
+            u.lastname LIKE :searchlastname OR
+            u.email LIKE :searchemail
+        )";
+        $params['searchusername'] = "%{$searchvalue}%";
+        $params['searchfirstname'] = "%{$searchvalue}%";
+        $params['searchlastname'] = "%{$searchvalue}%";
+        $params['searchemail'] = "%{$searchvalue}%";
+    }
+    $searchsql .= $groupsql['where'];
 
-$totalsql = "SELECT COUNT(DISTINCT u.id)
-             FROM {user} u
-             JOIN {quizaccess_quizproctoring_ma} mp ON mp.userid = u.id
-             $groupjoin
-             WHERE mp.quizid = :quizid AND mp.deleted = 0 $searchsql";
-$recordstotal = $DB->count_records_sql($totalsql, $params);
+    $totalsql = "SELECT COUNT(DISTINCT u.id)
+                 FROM {user} u
+                 JOIN {quizaccess_quizproctoring_ma} mp ON mp.userid = u.id
+                 $groupjoin
+                 WHERE mp.quizid = :quizid AND mp.deleted = 0 $searchsql";
+    $recordstotal = $DB->count_records_sql($totalsql, $params);
 
-if ($needfullcounts) {
-    $sql = "
-        SELECT
-            u.id,
-            u.username,
-            u.firstname,
-            u.lastname,
-            u.email,
-            mp.lastattempt,
-            COALESCE(img.totalimages, 0) AS totalimages,
-            COALESCE(img.totalscreens, 0) AS totalscreens,
-            COALESCE(mimg.totalmimages, 0) AS totalmimages,
-            COALESCE(img.warnings, 0) AS warnings,
-            (COALESCE(img.totalimages, 0) + COALESCE(mimg.totalmimages, 0)) AS imagetotal
-        FROM {user} u
-        JOIN (
-            SELECT userid, MAX(timecreated) AS lastattempt
-            FROM {quizaccess_quizproctoring_ma}
-            WHERE quizid = :quizid AND deleted = 0
-            GROUP BY userid
-        ) mp ON mp.userid = u.id
-        LEFT JOIN (
-            SELECT userid,
-                SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
-                    AND $notscreensql
-                    THEN 1 ELSE 0 END) AS totalimages,
-                SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
-                    THEN 1 ELSE 0 END) AS totalscreens,
-                SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
-                    AND status <> 'notproctored' AND status <> 'reprocessfailed'
-                    AND (teacherapproved = 0 OR teacherapproved IS NULL) AND $notscreensql
-                    THEN 1 ELSE 0 END) AS warnings
-            FROM {quizaccess_quizproctoring_da}
-            WHERE quizid = :quizidimg AND deleted = 0
-            GROUP BY userid
-        ) img ON img.userid = u.id
-        LEFT JOIN (
-            SELECT userid, COUNT(1) AS totalmimages
-            FROM {quizaccess_quizproctoring_ma}
-            WHERE quizid = :quizidmimg AND deleted = 0
-              AND userimg IS NOT NULL AND userimg <> ''
-            GROUP BY userid
-        ) mimg ON mimg.userid = u.id
-        $groupjoin
-        WHERE 1 = 1 $searchsql
-        ORDER BY $ordercolumn $orderdirsql
-    ";
-    $params['quizidimg'] = $quizid;
-    $params['quizidmimg'] = $quizid;
-    $records = $DB->get_records_sql($sql, $params, $start, $length);
-} else {
-    $sql = "
-        SELECT
-            u.id,
-            u.username,
-            u.firstname,
-            u.lastname,
-            u.email,
-            MAX(mp.timecreated) AS lastattempt
-        FROM {user} u
-        JOIN {quizaccess_quizproctoring_ma} mp ON mp.userid = u.id
-        $groupjoin
-        WHERE mp.quizid = :quizid AND mp.deleted = 0 $searchsql
-        GROUP BY u.id, u.username, u.firstname, u.lastname, u.email
-        ORDER BY $ordercolumn $orderdirsql
-    ";
-    $records = $DB->get_records_sql($sql, $params, $start, $length);
+    if ($needfullcounts) {
+        $sql = "
+            SELECT
+                u.id,
+                u.username,
+                u.firstname,
+                u.lastname,
+                u.email,
+                mp.lastattempt,
+                COALESCE(img.totalimages, 0) AS totalimages,
+                COALESCE(img.totalscreens, 0) AS totalscreens,
+                COALESCE(mimg.totalmimages, 0) AS totalmimages,
+                COALESCE(img.warnings, 0) AS warnings,
+                (COALESCE(img.totalimages, 0) + COALESCE(mimg.totalmimages, 0)) AS imagetotal
+            FROM {user} u
+            JOIN (
+                SELECT userid, MAX(timecreated) AS lastattempt
+                FROM {quizaccess_quizproctoring_ma}
+                WHERE quizid = :quizid AND deleted = 0
+                GROUP BY userid
+            ) mp ON mp.userid = u.id
+            LEFT JOIN (
+                SELECT userid,
+                    SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
+                        AND $notscreensql
+                        THEN 1 ELSE 0 END) AS totalimages,
+                    SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
+                        THEN 1 ELSE 0 END) AS totalscreens,
+                    SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
+                        AND status <> 'notproctored' AND status <> 'reprocessfailed'
+                        AND (teacherapproved = 0 OR teacherapproved IS NULL) AND $notscreensql
+                        THEN 1 ELSE 0 END) AS warnings
+                FROM {quizaccess_quizproctoring_da}
+                WHERE quizid = :quizidimg AND deleted = 0
+                GROUP BY userid
+            ) img ON img.userid = u.id
+            LEFT JOIN (
+                SELECT userid, COUNT(1) AS totalmimages
+                FROM {quizaccess_quizproctoring_ma}
+                WHERE quizid = :quizidmimg AND deleted = 0
+                  AND userimg IS NOT NULL AND userimg <> ''
+                GROUP BY userid
+            ) mimg ON mimg.userid = u.id
+            $groupjoin
+            WHERE 1 = 1 $searchsql
+            ORDER BY $ordercolumn $orderdirsql
+        ";
+        $params['quizidimg'] = $quizid;
+        $params['quizidmimg'] = $quizid;
+        $records = $DB->get_records_sql($sql, $params, $start, $length);
+    } else {
+        $sql = "
+            SELECT
+                u.id,
+                u.username,
+                u.firstname,
+                u.lastname,
+                u.email,
+                MAX(mp.timecreated) AS lastattempt
+            FROM {user} u
+            JOIN {quizaccess_quizproctoring_ma} mp ON mp.userid = u.id
+            $groupjoin
+            WHERE mp.quizid = :quizid AND mp.deleted = 0 $searchsql
+            GROUP BY u.id, u.username, u.firstname, u.lastname, u.email
+            ORDER BY $ordercolumn $orderdirsql
+        ";
+        $records = $DB->get_records_sql($sql, $params, $start, $length);
 
-    if (!empty($records)) {
+        if (!empty($records)) {
+            $userids = array_keys($records);
+            [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid');
+            $countparams = array_merge(['quizid' => $quizid], $inparams);
+
+            $imgcounts = $DB->get_records_sql("
+                SELECT userid,
+                    SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
+                        AND $notscreensql
+                        THEN 1 ELSE 0 END) AS totalimages,
+                    SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
+                        THEN 1 ELSE 0 END) AS totalscreens,
+                    SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
+                        AND status <> 'notproctored' AND status <> 'reprocessfailed'
+                        AND (teacherapproved = 0 OR teacherapproved IS NULL) AND $notscreensql
+                        THEN 1 ELSE 0 END) AS warnings
+                FROM {quizaccess_quizproctoring_da}
+                WHERE quizid = :quizid AND deleted = 0 AND userid $insql
+                GROUP BY userid
+            ", $countparams);
+
+            $mimgcounts = $DB->get_records_sql("
+                SELECT userid, COUNT(1) AS totalmimages
+                FROM {quizaccess_quizproctoring_ma}
+                WHERE quizid = :quizid AND deleted = 0
+                  AND userimg IS NOT NULL AND userimg <> ''
+                  AND userid $insql
+                GROUP BY userid
+            ", $countparams);
+
+            foreach ($records as $userid => $record) {
+                $record->totalimages = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->totalimages : 0;
+                $record->totalscreens = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->totalscreens : 0;
+                $record->warnings = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->warnings : 0;
+                $record->totalmimages = isset($mimgcounts[$userid]) ? (int) $mimgcounts[$userid]->totalmimages : 0;
+            }
+        }
+    }
+
+    $hasaudio = [];
+    if ($enableaudio && !empty($records)) {
         $userids = array_keys($records);
-        [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid');
-        $countparams = array_merge(['quizid' => $quizid], $inparams);
-
-        $imgcounts = $DB->get_records_sql("
-            SELECT userid,
-                SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND image_status <> 'M'
-                    AND $notscreensql
-                    THEN 1 ELSE 0 END) AS totalimages,
-                SUM(CASE WHEN userimg IS NOT NULL AND userimg <> '' AND $isscreensql
-                    THEN 1 ELSE 0 END) AS totalscreens,
-                SUM(CASE WHEN status <> '' AND status <> 'pendingprocessing'
-                    AND status <> 'notproctored' AND status <> 'reprocessfailed'
-                    AND (teacherapproved = 0 OR teacherapproved IS NULL) AND $notscreensql
-                    THEN 1 ELSE 0 END) AS warnings
-            FROM {quizaccess_quizproctoring_da}
+        [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'auid');
+        $hasaudio = $DB->get_records_sql("
+            SELECT DISTINCT userid
+            FROM {quizaccess_quizproctoring_au}
             WHERE quizid = :quizid AND deleted = 0 AND userid $insql
-            GROUP BY userid
-        ", $countparams);
+        ", array_merge(['quizid' => $quizid], $inparams));
+    }
 
-        $mimgcounts = $DB->get_records_sql("
-            SELECT userid, COUNT(1) AS totalmimages
-            FROM {quizaccess_quizproctoring_ma}
-            WHERE quizid = :quizid AND deleted = 0
-              AND userimg IS NOT NULL AND userimg <> ''
-              AND userid $insql
-            GROUP BY userid
-        ", $countparams);
+    $data = [];
+    foreach ($records as $r) {
+        $fullname = $r->firstname . ' ' . $r->lastname;
+        $namelink = html_writer::link(new moodle_url('/user/view.php', ['id' => $r->id]), $fullname);
+        $lastattempt = $r->lastattempt ? userdate($r->lastattempt, get_string('strftimerecent', 'langconfig')) : '-';
 
-        foreach ($records as $userid => $record) {
-            $record->totalimages = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->totalimages : 0;
-            $record->totalscreens = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->totalscreens : 0;
-            $record->warnings = isset($imgcounts[$userid]) ? (int) $imgcounts[$userid]->warnings : 0;
-            $record->totalmimages = isset($mimgcounts[$userid]) ? (int) $mimgcounts[$userid]->totalmimages : 0;
+        $reviewurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/reviewattempts.php', [
+            'userid' => $r->id,
+            'cmid' => $cmid,
+            'quizid' => $quizid,
+        ]);
+        $reviewicon = html_writer::link($reviewurl, html_writer::empty_tag('img', [
+            'src' => $OUTPUT->image_url('review-icon', 'quizaccess_quizproctoring'),
+            'class' => 'imageicon',
+            'alt' => 'review',
+        ]));
+
+        $deleteicon = html_writer::tag('a', '<i class="icon fa fa-trash"></i>', [
+            'href' => '#',
+            'class' => 'delete-icon',
+            'title' => get_string('delete'),
+            'data-cmid' => $cmid,
+            'data-quizid' => $quizid,
+            'data-userid' => $r->id,
+            'data-username' => $fullname,
+        ]);
+
+        $rowdata = [
+            'fullname' => $namelink,
+            'username' => s($r->username),
+            'email' => $r->email,
+            'lastattempt' => $lastattempt,
+            'totalimages' => (int) $r->totalimages + (int) $r->totalmimages,
+            'totalscreens' => (int) ($r->totalscreens ?? 0),
+            'warnings' => (int) $r->warnings,
+        ];
+
+        if ($proctoringimageshow == 1) {
+            $rowdata['review'] = $reviewicon;
         }
-    }
-}
+        $rowdata['actions'] = $deleteicon;
 
-$hasaudio = [];
-if ($enableaudio && !empty($records)) {
-    $userids = array_keys($records);
-    [$insql, $inparams] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'auid');
-    $hasaudio = $DB->get_records_sql("
-        SELECT DISTINCT userid
-        FROM {quizaccess_quizproctoring_au}
-        WHERE quizid = :quizid AND deleted = 0 AND userid $insql
-    ", array_merge(['quizid' => $quizid], $inparams));
-}
-
-$data = [];
-foreach ($records as $r) {
-    $fullname = $r->firstname . ' ' . $r->lastname;
-    $namelink = html_writer::link(new moodle_url('/user/view.php', ['id' => $r->id]), $fullname);
-    $lastattempt = $r->lastattempt ? userdate($r->lastattempt, get_string('strftimerecent', 'langconfig')) : '-';
-
-    $reviewurl = new moodle_url('/mod/quiz/accessrule/quizproctoring/reviewattempts.php', [
-        'userid' => $r->id,
-        'cmid' => $cmid,
-        'quizid' => $quizid,
-    ]);
-    $reviewicon = html_writer::link($reviewurl, html_writer::empty_tag('img', [
-        'src' => $OUTPUT->image_url('review-icon', 'quizaccess_quizproctoring'),
-        'class' => 'imageicon',
-        'alt' => 'review',
-    ]));
-
-    $deleteicon = html_writer::tag('a', '<i class="icon fa fa-trash"></i>', [
-        'href' => '#',
-        'class' => 'delete-icon',
-        'title' => get_string('delete'),
-        'data-cmid' => $cmid,
-        'data-quizid' => $quizid,
-        'data-userid' => $r->id,
-        'data-username' => $fullname,
-    ]);
-
-    $rowdata = [
-        'fullname' => $namelink,
-        'username' => s($r->username),
-        'email' => $r->email,
-        'lastattempt' => $lastattempt,
-        'totalimages' => (int) $r->totalimages + (int) $r->totalmimages,
-        'totalscreens' => (int) ($r->totalscreens ?? 0),
-        'warnings' => (int) $r->warnings,
-    ];
-
-    if ($proctoringimageshow == 1) {
-        $rowdata['review'] = $reviewicon;
-    }
-    $rowdata['actions'] = $deleteicon;
-
-    if ($enableaudio) {
-        if (!empty($hasaudio[$r->id])) {
-            $deleteaicon = html_writer::tag('a', '<i class="icon fa fa-trash"></i>', [
-                'href' => '#',
-                'class' => 'delete-aicon',
-                'title' => get_string('delete'),
-                'data-cmid' => $cmid,
-                'data-quizid' => $quizid,
-                'data-userid' => $r->id,
-                'data-username' => $fullname,
-            ]);
-        } else {
-            $deleteaicon = get_string("noaudio", "quizaccess_quizproctoring");
+        if ($enableaudio) {
+            if (!empty($hasaudio[$r->id])) {
+                $deleteaicon = html_writer::tag('a', '<i class="icon fa fa-trash"></i>', [
+                    'href' => '#',
+                    'class' => 'delete-aicon',
+                    'title' => get_string('delete'),
+                    'data-cmid' => $cmid,
+                    'data-quizid' => $quizid,
+                    'data-userid' => $r->id,
+                    'data-username' => $fullname,
+                ]);
+            } else {
+                $deleteaicon = get_string("noaudio", "quizaccess_quizproctoring");
+            }
+            $rowdata['actionas'] = $deleteaicon;
         }
-        $rowdata['actionas'] = $deleteaicon;
-    }
 
-    $data[] = $rowdata;
-}
+        $data[] = $rowdata;
+    }
 
     return [
         'draw' => $draw,

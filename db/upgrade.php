@@ -1173,8 +1173,8 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
     }
 
     if ($oldversion < 2026101206) {
-        // aws_response only ever stored the literal 'take2'. The analysis lives
-        // in response. Drop the column named for a vendor the plugin no longer uses.
+        // The aws_response column only ever stored the literal 'take2'. The analysis
+        // ...lives in response. Drop the column named for a vendor the plugin no longer uses.
         foreach (['quizaccess_quizproctoring_da', 'quizaccess_quizproctoring_ma'] as $tablename) {
             $table = new xmldb_table($tablename);
             $field = new xmldb_field('aws_response');

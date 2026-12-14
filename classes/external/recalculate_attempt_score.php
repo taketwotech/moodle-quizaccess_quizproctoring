@@ -30,7 +30,6 @@ use moodle_exception;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class recalculate_attempt_score extends external_api {
-
     /**
      * Parameters for recalculating one attempt.
      *

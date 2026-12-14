@@ -28,6 +28,8 @@ require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
 /**
+ * Return the identity document URL for an attempt.
+ *
  * @param int $userid Student user id
  * @param int $attemptid Attempt id
  * @param int $quizid Quiz id

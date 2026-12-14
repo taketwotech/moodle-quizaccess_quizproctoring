@@ -23,7 +23,6 @@
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
-
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/lib.php');
@@ -920,18 +919,20 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // depends on Enable proctoring. disabledIf leaves enableproctoring as
         // No, so these hideIf rules keep the rest of the form collapsed.
         if ($lockproctoring) {
-            foreach ([
-                'proctoringmode',
-                'enableteacherproctor',
-                'enablescreenshare',
-                'screenshareonly',
-                'enableprofilematch',
-                'enablerecordaudio',
-                'time_interval',
-                'warning_threshold',
-                'warn_on_tabswitch',
-                'warn_on_facetrack',
-            ] as $name) {
+            foreach (
+                [
+                    'proctoringmode',
+                    'enableteacherproctor',
+                    'enablescreenshare',
+                    'screenshareonly',
+                    'enableprofilematch',
+                    'enablerecordaudio',
+                    'time_interval',
+                    'warning_threshold',
+                    'warn_on_tabswitch',
+                    'warn_on_facetrack',
+                ] as $name
+            ) {
                 if ($mform->elementExists($name)) {
                     $mform->hideIf($name, 'proctoringcreditlock', 'eq', 1);
                 }

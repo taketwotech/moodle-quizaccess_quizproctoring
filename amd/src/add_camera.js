@@ -1194,13 +1194,112 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     };
 
     /**
+     * Ask the phone OS to keep the screen (and camera) awake during the attempt.
+     *
+     * @return {void}
+     */
+    function requestAttemptWakeLock() {
+        if (typeof ismobiledevice !== 'function' || !ismobiledevice()) {
+            return;
+        }
+        if (!navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') {
+            return;
+        }
+        if (attemptWakeLock || quizTerminationInProgress || document.visibilityState !== 'visible') {
+            return;
+        }
+        navigator.wakeLock.request('screen').then(function(lock) {
+            attemptWakeLock = lock;
+            if (lock && typeof lock.addEventListener === 'function') {
+                lock.addEventListener('release', function() {
+                    attemptWakeLock = null;
+                });
+            }
+        }).catch(function() {
+            attemptWakeLock = null;
+        });
+    }
+
+    /**
+     * @return {void}
+     */
+    function releaseAttemptWakeLock() {
+        if (!attemptWakeLock) {
+            return;
+        }
+        try {
+            attemptWakeLock.release();
+        } catch (e) {
+            // Ignore.
+        }
+        attemptWakeLock = null;
+    }
+
+    /**
+     * Phone tracks often stay "live" but muted in the background. Capture can
+     * still read the last decoded frame when the video element has dimensions.
+     *
+     * @param {MediaStream|null} stream
+     * @return {boolean}
+     */
+    function mediaStreamHasCaptureableVideo(stream) {
+        return !!(stream && typeof stream.getVideoTracks === 'function' &&
+            stream.getVideoTracks().some(function(track) {
+                return track && track.readyState === 'live' && track.enabled !== false;
+            }));
+    }
+
+    /**
+     * Nudge muted/frozen phone camera tracks so interval snaps can continue.
+     *
+     * @return {void}
+     */
+    function revivePhoneMediaForCapture() {
+        if (typeof ismobiledevice !== 'function' || !ismobiledevice() || !localMediaStream) {
+            return;
+        }
+        try {
+            unstickIosMediaStream(localMediaStream);
+        } catch (e) {
+            // Ignore.
+        }
+        try {
+            if (localMediaStream.getTracks) {
+                localMediaStream.getTracks().forEach(function(track) {
+                    if (!track || track.readyState !== 'live') {
+                        return;
+                    }
+                    try {
+                        track.enabled = true;
+                    } catch (err) {
+                        // Ignore.
+                    }
+                });
+            }
+        } catch (e2) {
+            // Ignore.
+        }
+        ensureAttemptVideoPlaying();
+    }
+
+    /**
+     * Only for live (teacher-room) phones where the parent page has no local
+     * camera. Must not block Monitor / Verify later local interval snaps —
+     * those set liveProctoringParentActive too, which previously skipped every
+     * Android tick when the track was briefly muted.
+     *
      * @param {Camera} camera
      * @return {boolean}
      */
     function skipPhoneLiveProctorImage(camera) {
-        if (!(liveProctoringParentActive && typeof ismobiledevice === 'function' &&
-                ismobiledevice() && document.body.classList.contains('quizproctoring-phone') &&
-                !mediaStreamHasLiveVideo(localMediaStream))) {
+        var liveMode = attemptMediaResume && attemptMediaResume.mode === 'live';
+        if (!(liveMode && liveProctoringParentActive && typeof ismobiledevice === 'function' &&
+                ismobiledevice() && document.body.classList.contains('quizproctoring-phone'))) {
+            return false;
+        }
+        revivePhoneMediaForCapture();
+        if (mediaStreamHasLiveVideo(localMediaStream) ||
+                mediaStreamHasCaptureableVideo(localMediaStream)) {
             return false;
         }
         if (mediaAcquireInProgress || mobileAudioAcquireInFlight ||
@@ -1213,6 +1312,47 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             });
         }
         return true;
+    }
+
+    /**
+     * Draw a video element or ImageBitmap onto the proctor canvas.
+     *
+     * @param {HTMLCanvasElement} canvas
+     * @param {CanvasImageSource} source
+     * @param {number} srcW
+     * @param {number} srcH
+     * @return {string}
+     */
+    function drawProctorFrameToDataUrl(canvas, source, srcW, srcH) {
+        if (!canvas || !source || !srcW || !srcH) {
+            return '';
+        }
+        const outputWidth = 280;
+        const outputHeight = 240;
+        const targetRatio = outputWidth / outputHeight;
+        const videoRatio = srcW / srcH;
+        let sx = 0;
+        let sy = 0;
+        let sw = srcW;
+        let sh = srcH;
+        if (videoRatio > targetRatio) {
+            sh = srcH;
+            sw = srcH * targetRatio;
+            sx = (srcW - sw) / 2;
+        } else {
+            sw = srcW;
+            sh = srcW / targetRatio;
+            sy = (srcH - sh) / 2;
+        }
+        canvas.width = outputWidth;
+        canvas.height = outputHeight;
+        try {
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight);
+            return canvas.toDataURL('image/png');
+        } catch (e) {
+            return '';
+        }
     }
 
     /**
@@ -1229,36 +1369,69 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (!video || !canvas) {
             return '';
         }
-        const outputWidth = 280;
-        const outputHeight = 240;
-        const targetRatio = outputWidth / outputHeight;
         const vw = video.videoWidth || video.clientWidth;
         const vh = video.videoHeight || video.clientHeight;
         if (!vw || !vh) {
             return '';
         }
-        const videoRatio = vw / vh;
-        let sx = 0;
-        let sy = 0;
-        let sw = vw;
-        let sh = vh;
-        if (videoRatio > targetRatio) {
-            sh = vh;
-            sw = vh * targetRatio;
-            sx = (vw - sw) / 2;
-        } else {
-            sw = vw;
-            sh = vw / targetRatio;
-            sy = (vh - sh) / 2;
+        return drawProctorFrameToDataUrl(canvas, video, vw, vh);
+    }
+
+    /**
+     * Android Chrome often leaves videoWidth at 0 while the track is still live.
+     * ImageCapture.grabFrame reads the track directly and does not need a painted
+     * <video> element.
+     *
+     * @param {Camera} camera
+     * @param {function(string):void} done
+     * @return {void}
+     */
+    function captureProctorFrameDataUrl(camera, done) {
+        var dataUrl = cropVideoFrameToDataUrl(camera);
+        if (dataUrl) {
+            done(dataUrl);
+            return;
         }
-        canvas.width = outputWidth;
-        canvas.height = outputHeight;
+        if (!localMediaStream || typeof ImageCapture === 'undefined') {
+            done('');
+            return;
+        }
+        var track = null;
         try {
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight);
-            return canvas.toDataURL('image/png');
+            track = localMediaStream.getVideoTracks().find(function(t) {
+                return t && t.readyState === 'live' && t.enabled !== false;
+            }) || null;
         } catch (e) {
-            return '';
+            track = null;
+        }
+        if (!track) {
+            done('');
+            return;
+        }
+        var canvas = document.getElementById(camera.canvasid) || camera.canvas;
+        if (!canvas) {
+            done('');
+            return;
+        }
+        try {
+            var imageCapture = new ImageCapture(track);
+            imageCapture.grabFrame().then(function(bitmap) {
+                var url = drawProctorFrameToDataUrl(
+                    canvas, bitmap, bitmap.width, bitmap.height
+                );
+                try {
+                    if (bitmap && typeof bitmap.close === 'function') {
+                        bitmap.close();
+                    }
+                } catch (closeErr) {
+                    // Ignore.
+                }
+                done(url || '');
+            }).catch(function() {
+                done('');
+            });
+        } catch (err) {
+            done('');
         }
     }
 
@@ -1840,37 +2013,59 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         if (quizTerminationInProgress || shouldSuppressMediaAlerts() || mediaAcquireInProgress) {
             return;
         }
+        var onPhone = typeof ismobiledevice === 'function' && ismobiledevice();
+        if (onPhone) {
+            revivePhoneMediaForCapture();
+        }
         if (skipPhoneLiveProctorImage(this)) {
             return;
         }
-        if (!mediaStreamHasLiveVideo(localMediaStream) ||
-                (ASK_AUDIO && !mediaStreamHasLiveAudio(localMediaStream))) {
+        // Phones often mute tracks while backgrounded; keep interval capture going
+        // when the track is still live/enabled. Do not block phone webcam snaps on
+        // a muted mic — audio alerts run separately.
+        var hasLiveVideo = mediaStreamHasLiveVideo(localMediaStream);
+        var hasCaptureableVideo = hasLiveVideo ||
+            (onPhone && mediaStreamHasCaptureableVideo(localMediaStream));
+        if (!hasCaptureableVideo) {
             handleAttemptMediaLost(this.cmid, this.attemptid, this.mainimage);
+            return;
+        }
+        if (ASK_AUDIO && !onPhone && !mediaStreamHasLiveAudio(localMediaStream)) {
+            handleAttemptMediaLost(this.cmid, this.attemptid, this.mainimage);
+            return;
+        }
+        if (proctorCaptureInFlight || proctorCapturePending || shouldSkipProctorIntervalCapture()) {
             return;
         }
         ensureAttemptVideoPlaying();
         this.video = document.getElementById(this.videoid) || getAttemptVideoElement() || this.video;
         this.canvas = document.getElementById(this.canvasid) || this.canvas;
+        var camera = this;
         var requestData = {
             cmid: this.cmid,
             attemptid: this.attemptid,
             mainimage: this.mainimage
         };
-        if (this.canvas) {
-            requestData.imgBase64 = cropVideoFrameToDataUrl(this);
-        }
-        if (!requestData.imgBase64 || proctorCaptureInFlight || shouldSkipProctorIntervalCapture()) {
-            return;
-        }
-        markProctorImageCaptured();
-        if (directFrameUpload) {
-            var frameseq = queueFrameForUpload(requestData.imgBase64);
-            if (frameseq) {
-                requestData.frameseq = frameseq;
+        proctorCapturePending = true;
+        captureProctorFrameDataUrl(camera, function(imgBase64) {
+            proctorCapturePending = false;
+            if (!imgBase64 || quizTerminationInProgress || shouldSuppressMediaAlerts()) {
+                return;
             }
-            reportUploadedFrames(false);
-        }
-        postProctoringImageRequest(requestData);
+            if (proctorCaptureInFlight || shouldSkipProctorIntervalCapture()) {
+                return;
+            }
+            requestData.imgBase64 = imgBase64;
+            markProctorImageCaptured();
+            if (directFrameUpload) {
+                var frameseq = queueFrameForUpload(requestData.imgBase64);
+                if (frameseq) {
+                    requestData.frameseq = frameseq;
+                }
+                reportUploadedFrames(false);
+            }
+            postProctoringImageRequest(requestData);
+        });
     };
 
     Camera.prototype.resetcamera = function() {
@@ -2630,6 +2825,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var lastProctorImageAt = 0;
     var proctorVisibleCatchUpId = null;
     var proctorCaptureInFlight = false;
+    /** True while ImageCapture.grabFrame (or crop) is resolving for a snap. */
+    var proctorCapturePending = false;
     var lastMediaDisabledAlertAt = 0;
     var missingMediaWarningTimer = null;
     var proctorTimeIntervalMs = 300000;
@@ -2637,6 +2834,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
     var pendingLiveStartFromPreflight = null;
     var quizAttemptSeenInIframe = false;
     var hardMediaRevivePending = false;
+    /** @type {WakeLockSentinel|null} */
+    var attemptWakeLock = null;
     var leavingAttemptShell = false;
     var quizIframeLoadingHideTimer = null;
     var quizIframeLoadingShowTimer = null;
@@ -3972,6 +4171,13 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         hideStudentIframeFromStudent();
         revealAttemptVideoAfterReturn();
         if (isAndroidPhone()) {
+            // Live teacher-room: iframe owns the lens — do not open a second
+            // getUserMedia here. Monitor / Verify later (mode local) must reopen
+            // the camera after summary or interval snaps never store again.
+            if (attemptMediaResume && attemptMediaResume.mode === 'local') {
+                restartAttemptMediaFromResume(null);
+                return;
+            }
             restartProctorIntervalCapture(true);
             return;
         }
@@ -3984,8 +4190,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             reviveLiveStudentPublisher(true);
         }
         // Live publisher and the local preview both lose their tracks on summary.
-        // Restart whenever the stream is gone. Android already returned above so
-        // this page does not open a second camera there.
+        // Restart whenever the stream is gone.
         if (attemptMediaResume) {
             restartAttemptMediaFromResume(
                 deferPublisherForParentCamera ? restorePausedStudentPublisherIframe : null
@@ -8874,14 +9079,27 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         if (shouldSuppressMediaAlerts() || mediaAcquireInProgress || proctorCaptureInFlight ||
+                proctorCapturePending ||
                 (localProctorAllowCapture && !localProctorAllowCapture())) {
             armLocalProctorCapture(1000);
             return;
         }
+        if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+            revivePhoneMediaForCapture();
+        }
         var before = lastProctorImageAt;
         camera.proctoringimage();
+        // Async ImageCapture leaves lastProctorImageAt unchanged until grabFrame
+        // resolves; treat pending as an in-flight snap and poll briefly.
+        if (proctorCapturePending) {
+            armLocalProctorCapture(400);
+            return;
+        }
         if (lastProctorImageAt === before) {
-            armLocalProctorCapture(1000);
+            // Keep retrying on phones so a muted/frozen tick does not skip the interval.
+            armLocalProctorCapture(
+                (typeof ismobiledevice === 'function' && ismobiledevice()) ? 500 : 1000
+            );
             return;
         }
         armLocalProctorCapture(intervalms);
@@ -8951,6 +9169,10 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     shouldSuppressMediaAlerts() ||
                     quizTerminationInProgress) {
                 return;
+            }
+            if (typeof ismobiledevice === 'function' && ismobiledevice()) {
+                revivePhoneMediaForCapture();
+                requestAttemptWakeLock();
             }
             restartProctorIntervalCapture(true);
         }, 400);
@@ -9469,6 +9691,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
             return;
         }
         quizTerminationInProgress = true;
+        releaseAttemptWakeLock();
         window.onbeforeunload = null;
         if (state.attemptid) {
             syncProctorlinkAttemptAudioOwner(state.attemptid);
@@ -9546,9 +9769,8 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         lastLiveIframeImageAt = Date.now();
         publisherReconnectGraceUntil = 0;
         clearMediaDisabledAlertState();
-        if (ismobiledevice() && document.visibilityState === 'hidden') {
-            return;
-        }
+        // Keep phone interval captures while the tab is backgrounded (same as
+        // Monitor / Verify later). Skipping here left empty slots on mobile.
         uploadLiveIframeProctoringImage(state.camera, imageData);
     }
 
@@ -10552,6 +10774,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                     }
 
                     scheduleLocalProctorImageCapture(camera, setinterval, null);
+                    requestAttemptWakeLock();
 
                     return stream;
                 })
@@ -10561,6 +10784,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
                         bindTabSwitchListener(cmid, attemptid, mainimage);
                         var camera = new Camera(cmid, mainimage, attemptid, quizid);
                         scheduleLocalProctorImageCapture(camera, setinterval, null);
+                        requestAttemptWakeLock();
                         bindMobileAudioGestureRetry(
                             attemptid, enablerecordaudio, cmid, mainimage
                         );
@@ -11131,6 +11355,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         }
         window.__proctorlinkAutoSubmitRedirect = true;
         quizTerminationInProgress = true;
+        releaseAttemptWakeLock();
         window.onbeforeunload = null;
         window.__proctorlinkAllowUnload = true;
         if (attemptid) {
@@ -11188,6 +11413,7 @@ function($, str, ModalFactory, EyeTracking, SetupChecks, Service) {
         } catch (e) {
             // Ignore.
         }
+        releaseAttemptWakeLock();
         stopLocalProctorImageCapture();
         stopLiveIframeProctorImageCapture();
         if (localMediaStream) {
@@ -12226,8 +12452,12 @@ function ensureAttemptVideoPlaying() {
     if (!videoEl) {
         videoEl = document.getElementById('video');
     }
-    if (!videoEl || !localMediaStream ||
-            (typeof mediaStreamHasLiveVideo === 'function' && !mediaStreamHasLiveVideo(localMediaStream))) {
+    var hasLive = typeof mediaStreamHasLiveVideo === 'function' &&
+        mediaStreamHasLiveVideo(localMediaStream);
+    var hasCaptureable = typeof ismobiledevice === 'function' && ismobiledevice() &&
+        typeof mediaStreamHasCaptureableVideo === 'function' &&
+        mediaStreamHasCaptureableVideo(localMediaStream);
+    if (!videoEl || !localMediaStream || (!hasLive && !hasCaptureable)) {
         return;
     }
     if (!document.getElementById('canvas')) {

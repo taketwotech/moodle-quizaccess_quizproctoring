@@ -65,6 +65,8 @@ class attempt_report extends \table_sql {
     protected $groupaccess = [];
 
     /**
+     * Build the attempt overview table for a quiz.
+     *
      * @param int $cmid Course module id
      * @param int $quizid Quiz id
      * @param int $courseid Course id
@@ -363,6 +365,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Render a coloured status pill.
+     *
      * @param string $text Visible label
      * @param string $tone blue, green, amber, red or muted
      * @return string
@@ -407,6 +411,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Student name linked to their course profile.
+     *
      * @param \stdClass $row Attempt row
      * @return string
      */
@@ -432,6 +438,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Proctoring score and risk band for the attempt.
+     *
      * @param \stdClass $row Attempt row
      * @return string
      */
@@ -499,6 +507,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Capture count that opens the attempt image gallery.
+     *
      * @param \stdClass $row Attempt row
      * @return string
      */
@@ -597,6 +607,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Whether the attempt was auto-submitted for a warning threshold.
+     *
      * @param \stdClass $row Attempt row
      * @return string
      */
@@ -608,6 +620,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Download link for the student PDF report.
+     *
      * @param \stdClass $row Attempt row
      * @return string
      */
@@ -629,6 +643,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Delete-images action for this attempt.
+     *
      * @param \stdClass $row Attempt row
      * @return string
      */
@@ -664,6 +680,8 @@ class attempt_report extends \table_sql {
     }
 
     /**
+     * Trash icon that posts a delete action for the attempt.
+     *
      * @param \stdClass $row Attempt row
      * @param string $param Delete parameter name
      * @param string $labelkey Icon label string

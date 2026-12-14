@@ -31,7 +31,6 @@ namespace quizaccess_quizproctoring;
  * Records when a student leaves the quiz tab and what they answer after returning.
  */
 class tabsessions {
-
     /**
      * Start a tab-away session when the student leaves the quiz tab.
      *
