@@ -34,7 +34,8 @@ $audiorecord = $DB->get_record('quizaccess_quizproctoring_au', [
     'audioname' => $filename,
     'deleted' => 0,
 ], '*', MUST_EXIST);
-quizaccess_quizproctoring_require_report_access((int) $audiorecord->quizid);
+[$cm, , $context] = quizaccess_quizproctoring_require_report_access((int) $audiorecord->quizid);
+quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $audiorecord->userid);
 
 $content = quizaccess_quizproctoring_get_audio_content($audiorecord);
 if ($content !== null) {

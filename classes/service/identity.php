@@ -37,8 +37,9 @@ require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
  */
 function quizaccess_quizproctoring_service_identity($userid, $attemptid, $quizid) {
     global $DB;
-    [, , $context] = quizaccess_quizproctoring_require_report_access($quizid);
+    [$cm, , $context] = quizaccess_quizproctoring_require_report_access($quizid);
     \external_api::validate_context($context);
+    quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $userid);
     $url = '';
     if (
         $proctoringimage = $DB->get_record('quizaccess_quizproctoring_ma', [

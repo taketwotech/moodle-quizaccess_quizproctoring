@@ -2352,6 +2352,16 @@ function quizaccess_quizproctoring_pluginfile(
     if (!$proctoringimage || (int) $proctoringimage->quizid !== (int) $cm->instance) {
         return false;
     }
+    // Capability alone is not enough under separate groups — match the report
+    // pages and refuse identity files for students the viewer cannot see.
+    if (!quizaccess_quizproctoring_can_view_student_report(
+        $cm,
+        $course,
+        $context,
+        (int) $proctoringimage->userid
+    )) {
+        return false;
+    }
 
     $fs = get_file_storage();
     $file = $fs->get_file($context->id, 'quizaccess_quizproctoring', $filearea, $itemid, $filepath, $filename);
@@ -2487,7 +2497,7 @@ function quizaccess_quizproctoring_count_alerts($settings, $userid, $quizid, $at
     ];
     $sql = "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da}
              WHERE userid = :userid AND quizid = :quizid AND attemptid = :attemptid
-               AND image_status = :image_status AND status $insql";
+               AND deleted = 0 AND image_status = :image_status AND status $insql";
     return (int) $DB->count_records_sql($sql, $params);
 }
 
@@ -3013,8 +3023,10 @@ function quizproctoring_compress_image($imagedata, $targetsize = 17500, $maxwidt
     if ($newwidth !== $width || $newheight !== $height) {
         $resizedimage = imagecreatetruecolor($newwidth, $newheight);
         // Convert palette images to truecolor for better quality.
+        // imagepalettetotruecolor converts in place and returns bool — do not
+        // assign the result over the image handle.
         if (!imageistruecolor($sourceimage) && function_exists('imagepalettetotruecolor')) {
-            $sourceimage = imagepalettetotruecolor($sourceimage);
+            imagepalettetotruecolor($sourceimage);
         }
         imagecopyresampled($resizedimage, $sourceimage, 0, 0, 0, 0, $newwidth, $newheight, $width, $height);
         imagedestroy($sourceimage);
@@ -4607,8 +4619,10 @@ function quizaccess_quizproctoring_store_attempt_credit_balance(int $next, array
     $hascreditroom = $next > 0 || ($limit > 0 && $used < $limit);
     if ($hascreditroom) {
         set_config('getplaninfo', 1, 'quizaccess_quizproctoring');
-    } else if (quizaccess_quizproctoring_is_credit_plan($display)
-        || (int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits')) {
+    } else if (
+        quizaccess_quizproctoring_is_credit_plan($display) ||
+        (int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits')
+    ) {
         set_config('getplaninfo', 0, 'quizaccess_quizproctoring');
     }
 }
@@ -4677,7 +4691,7 @@ function quizaccess_quizproctoring_subscription_session_charge($quizid, $existin
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid])
     );
     $mode = quizaccess_quizproctoring_session_mode($settings);
-    // /create-session "credits" is the amount charged for this session (1/3/5),
+    // Create-session "credits" is the amount charged for this session (1/3/5),
     // ...not the remaining balance. Fall back to the quiz mode price when absent.
     $modecost = quizaccess_quizproctoring_mode_credit_cost(
         quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null) ?? $mode
@@ -5607,11 +5621,15 @@ function quizaccess_quizproctoring_build_findings($attempt) {
 /**
  * How much of the attempt we actually observed, as a percentage.
  *
- * Expected captures come from the quiz's interval and the attempt's length;
- * what arrived comes from the stored rows. Reported beside the score and never
- * folded into it: a clean score on a third of an attempt is not a clean
- * attempt, and a number that mixes the two cannot be explained to the student
- * it is used against.
+ * Expected captures come from the webcam interval and the attempt's length;
+ * what arrived comes from stored webcam rows only. Shared-screen stills are
+ * not in that cadence, so counting them would inflate coverage. Pending,
+ * not-proctored and reprocess-failed rows are also excluded: they are stored,
+ * but they are not observed evidence yet. Screen-only attempts have no webcam
+ * interval to measure, so they report full coverage. Reported beside the score
+ * and never folded into it: a clean score on a third of an attempt is not a
+ * clean attempt, and a number that mixes the two cannot be explained to the
+ * student it is used against.
  *
  * @param stdClass $attempt Row from quiz_attempts
  * @param stdClass|false $settings Quiz proctoring settings
@@ -5622,11 +5640,17 @@ function quizaccess_quizproctoring_attempt_coverage($attempt, $settings) {
 
     $finish = (int) ($attempt->timefinish ?: time());
     $elapsed = max(0, $finish - (int) $attempt->timestart);
-    $interval = (int) ($settings->time_interval ?? 0);
+    $interval = 0;
+    if (is_object($settings) && isset($settings->time_interval)) {
+        $interval = (int) $settings->time_interval;
+    }
     if ($interval <= 0 || $elapsed <= 0) {
         // Nothing to measure against. Unknown coverage is reported as full
         // ...rather than as a failure: the alternative marks every attempt on a
         // ...site with no interval set as not assessable.
+        return 100;
+    }
+    if (!empty($attempt->quiz) && quizaccess_quizproctoring_screenshare_only_enabled((int) $attempt->quiz)) {
         return 100;
     }
 
@@ -5635,10 +5659,22 @@ function quizaccess_quizproctoring_attempt_coverage($attempt, $settings) {
         return 100;
     }
 
+    $screen = quizaccess_quizproctoring_screen_evidence_sql('cov');
+    // Pending / skipped / failed rows are stored, but they are not observed
+    // ...webcam evidence yet. Counting them makes verify-later look fully covered
+    // ...before any frame has been analysed.
     $received = $DB->count_records_select(
         'quizaccess_quizproctoring_da',
-        'attemptid = :attemptid AND deleted = 0 AND userimg IS NOT NULL AND userimg <> :empty',
-        ['attemptid' => $attempt->id, 'empty' => '']
+        "attemptid = :attemptid AND deleted = 0 AND userimg IS NOT NULL AND userimg <> :empty
+          AND {$screen['sql_not']}
+          AND (status IS NULL OR status NOT IN (:covpending, :covnotproctored, :covfailed))",
+        [
+            'attemptid' => $attempt->id,
+            'empty' => '',
+            'covpending' => QUIZACCESS_QUIZPROCTORING_PENDINGPROCESSING,
+            'covnotproctored' => QUIZACCESS_QUIZPROCTORING_NOTPROCTORED,
+            'covfailed' => QUIZACCESS_QUIZPROCTORING_REPROCESSFAILED,
+        ] + $screen['params']
     );
 
     return (int) max(0, min(100, round($received / $expected * 100)));
@@ -5669,13 +5705,15 @@ function quizaccess_quizproctoring_score_from_findings(array $findings) {
             continue;
         }
         $counted[$kind] = ($counted[$kind] ?? 0) + 1;
+        $weight = empty($finding->corroborated) ? $weights[$kind][0] : $weights[$kind][1];
+        // Recorded on the finding itself, so a score can still be explained a
+        // ...year later when the weights in the dashboard have moved on. A
+        // finding past the per-kind cap keeps this weight so reviewers can see
+        // why it cost nothing, rather than looking like a genuinely free kind.
+        $finding->severity = $weight;
         if ($counted[$kind] > QUIZACCESS_QUIZPROCTORING_SCORE_KIND_CAP) {
             continue;
         }
-        $weight = empty($finding->corroborated) ? $weights[$kind][0] : $weights[$kind][1];
-        // Recorded on the finding itself, so a score can still be explained a
-        // ...year later when the weights in the dashboard have moved on.
-        $finding->severity = $weight;
         if ($weight <= 0) {
             continue;
         }
@@ -5971,6 +6009,11 @@ function quizaccess_quizproctoring_score_attempt($attempt) {
         return null;
     }
 
+    // Close tab sessions left open when the attempt finished without a submit
+    // path (e.g. abandon that missed the observer). Not done from the journey
+    // read API, which must not delete or rewrite rows.
+    \quizaccess_quizproctoring\tabsessions::close_open_for_attempt((int) $attempt->id);
+
     $findings = quizaccess_quizproctoring_build_findings($attempt);
     // Tab-switch findings are stamped at leave. Stretch them to the recorded
     // ...return so a changed answer in the minute after coming back still matches.
@@ -6189,10 +6232,12 @@ function quizaccess_quizproctoring_answer_events($attempt) {
           ORDER BY qas.timecreated ASC, qas.id ASC";
 
     $events = [];
-    foreach ($DB->get_records_sql($sql, [
-        'usageid' => $attempt->uniqueid,
-        'completestate' => 'complete',
-    ]) as $step) {
+    foreach (
+        $DB->get_records_sql($sql, [
+            'usageid' => $attempt->uniqueid,
+            'completestate' => 'complete',
+        ]) as $step
+    ) {
         $events[] = (object) [
             'time' => (int) $step->timecreated,
             'slot' => (int) $step->slot,
@@ -6865,4 +6910,3 @@ function quizaccess_quizproctoring_store_remote_images($attempt, array $payload)
 
     return $saved;
 }
-

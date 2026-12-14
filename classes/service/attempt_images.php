@@ -51,7 +51,8 @@ function quizaccess_quizproctoring_service_attempt_images(
     $evidencetype = 'all'
 ) {
     global $DB, $CFG;
-    quizaccess_quizproctoring_require_report_access($quizid);
+    [$cm, , $context] = quizaccess_quizproctoring_require_report_access($quizid);
+    quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $userid);
 
     $evidencetype = in_array($evidencetype, ['webcam', 'screen', 'all'], true) ? $evidencetype : 'all';
     $settings = quizaccess_quizproctoring_effective_settings(
@@ -62,7 +63,8 @@ function quizaccess_quizproctoring_service_attempt_images(
     if (!$screenshareenabled && ($evidencetype === 'screen' || $evidencetype === 'all')) {
         $evidencetype = 'webcam';
     }
-    $offset = ($page - 1) * $perpage;
+    $page = max(1, (int) $page);
+    $perpage = max(1, (int) $perpage);
 
     $where = "userid = :userid
         AND quizid = :quizid
@@ -106,7 +108,6 @@ function quizaccess_quizproctoring_service_attempt_images(
     $sql = "SELECT * FROM {quizaccess_quizproctoring_da}
             WHERE $filterwhere
             ORDER BY id ASC";
-    $getimages = $DB->get_records_sql($sql, $params, $offset, $perpage);
     $totalimages = $DB->count_records_sql(
         "SELECT COUNT(1) FROM {quizaccess_quizproctoring_da} WHERE $filterwhere",
         $params
@@ -143,7 +144,6 @@ function quizaccess_quizproctoring_service_attempt_images(
         );
     }
 
-    $imgarray = [];
     $sqlm = $DB->get_record('quizaccess_quizproctoring_ma', [
         'userid' => $userid,
         'quizid' => $quizid,
@@ -152,11 +152,27 @@ function quizaccess_quizproctoring_service_attempt_images(
         'deleted' => 0,
     ]);
     $identityexists = $sqlm && !empty($sqlm->userimg);
+    // Identity is gallery item 1 on page 1 only. It is counted in the total, so
+    // page 1 fetches one fewer capture row and later pages skip that reserved slot.
     $hasmain = $evidencetype !== 'screen' && $identityexists;
     $totalrecord = $totalimages + ($hasmain ? 1 : 0);
     $totalpages = $totalrecord > 0 ? (int) ceil($totalrecord / $perpage) : 1;
-
     if ($hasmain) {
+        if ($page === 1) {
+            $daoffset = 0;
+            $dalimit = max(0, $perpage - 1);
+        } else {
+            $daoffset = ($perpage - 1) + (($page - 2) * $perpage);
+            $dalimit = $perpage;
+        }
+    } else {
+        $daoffset = ($page - 1) * $perpage;
+        $dalimit = $perpage;
+    }
+    $getimages = $DB->get_records_sql($sql, $params, $daoffset, $dalimit);
+
+    $imgarray = [];
+    if ($hasmain && $page === 1) {
         $targetm = quizaccess_quizproctoring_get_image_data_url($sqlm, 'quizaccess_quizproctoring_ma');
         array_push($imgarray, [
             'title' => get_string('mainimage', 'quizaccess_quizproctoring'),

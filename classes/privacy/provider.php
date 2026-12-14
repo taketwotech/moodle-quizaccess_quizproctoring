@@ -60,6 +60,7 @@ class provider implements
             'quizaccess_quizproctoring_al',
             'quizaccess_quizproctoring_fi',
             'quizaccess_quizproctoring_sc',
+            'quizaccess_quizproctoring_tb',
         ];
     }
 
@@ -131,6 +132,19 @@ class provider implements
             'summary' => 'privacy:metadata:quizaccess_quizproctoring_sc:summary',
             'timecalculated' => 'privacy:metadata:quizaccess_quizproctoring_sc:timecalculated',
         ], 'privacy:metadata:quizaccess_quizproctoring_sc');
+
+        $collection->add_database_table('quizaccess_quizproctoring_tb', [
+            'userid' => 'privacy:metadata:quizaccess_quizproctoring_tb:userid',
+            'quizid' => 'privacy:metadata:quizaccess_quizproctoring_tb:quizid',
+            'attemptid' => 'privacy:metadata:quizaccess_quizproctoring_tb:attemptid',
+            'leftat' => 'privacy:metadata:quizaccess_quizproctoring_tb:leftat',
+            'returnedat' => 'privacy:metadata:quizaccess_quizproctoring_tb:returnedat',
+            'duration' => 'privacy:metadata:quizaccess_quizproctoring_tb:duration',
+            'leftquestion' => 'privacy:metadata:quizaccess_quizproctoring_tb:leftquestion',
+            'returnedquestion' => 'privacy:metadata:quizaccess_quizproctoring_tb:returnedquestion',
+            'activityafter' => 'privacy:metadata:quizaccess_quizproctoring_tb:activityafter',
+            'timecreated' => 'privacy:metadata:quizaccess_quizproctoring_tb:timecreated',
+        ], 'privacy:metadata:quizaccess_quizproctoring_tb');
 
         $collection->add_subsystem_link('core_files', [], 'privacy:metadata:core_files');
         $collection->add_user_preference(
@@ -235,6 +249,7 @@ class provider implements
             self::export_alerts($context, $quizid, (int) $user->id);
             self::export_findings($context, $quizid, (int) $user->id);
             self::export_scores($context, $quizid, (int) $user->id);
+            self::export_tab_sessions($context, $quizid, (int) $user->id);
         }
     }
 
@@ -505,6 +520,42 @@ class provider implements
                 'findings' => (int) $record->findings,
                 'summary' => $record->summary,
                 'timecalculated' => transform::datetime((int) $record->timecalculated),
+            ]);
+        }
+    }
+
+    /**
+     * Export tab leave/return sessions for one user in one quiz.
+     *
+     * @param \context $context Quiz module context
+     * @param int $quizid Quiz id
+     * @param int $userid User id
+     * @return void
+     */
+    private static function export_tab_sessions(\context $context, int $quizid, int $userid) {
+        global $DB;
+        if (!$DB->get_manager()->table_exists('quizaccess_quizproctoring_tb')) {
+            return;
+        }
+        $records = $DB->get_records('quizaccess_quizproctoring_tb', [
+            'quizid' => $quizid,
+            'userid' => $userid,
+        ], 'id ASC');
+        $exportwriter = writer::with_context($context);
+        foreach ($records as $record) {
+            $path = array_merge(
+                self::attempt_path((int) $record->attemptid, 'privacy:export:tabsessions'),
+                [(string) $record->id]
+            );
+            $exportwriter->export_data($path, (object) [
+                'attemptid' => (int) $record->attemptid,
+                'leftat' => transform::datetime((int) $record->leftat),
+                'returnedat' => empty($record->returnedat) ? '' : transform::datetime((int) $record->returnedat),
+                'duration' => (int) $record->duration,
+                'leftquestion' => $record->leftquestion ?? '',
+                'returnedquestion' => $record->returnedquestion ?? '',
+                'activityafter' => $record->activityafter ?? '',
+                'timecreated' => transform::datetime((int) $record->timecreated),
             ]);
         }
     }

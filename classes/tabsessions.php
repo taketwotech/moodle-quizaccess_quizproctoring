@@ -197,6 +197,9 @@ class tabsessions {
     /**
      * Sessions for one attempt, with answers saved after each return.
      *
+     * Read only. Open sessions are closed from the attempt-finish observer
+     * and when scoring a finished attempt, not from this view path.
+     *
      * @param int $attemptid Attempt id
      * @return array[]
      */
@@ -208,9 +211,6 @@ class tabsessions {
         }
 
         $timefinish = (int) $DB->get_field('quiz_attempts', 'timefinish', ['id' => $attemptid]);
-        if ($timefinish > 0) {
-            self::close_open_for_attempt($attemptid);
-        }
 
         $sessions = $DB->get_records(
             'quizaccess_quizproctoring_tb',
@@ -232,36 +232,25 @@ class tabsessions {
                 $duration = max(0, $returnedat - $leftat);
             }
 
+            // Last return: next leave, attempt finish, or "now" while still in
+            // progress. Never freeze a mid-attempt window into activityafter.
             $until = 0;
+            $windowopen = false;
             if ($returnedat > 0) {
                 if (isset($list[$index + 1])) {
                     $until = (int) $list[$index + 1]->leftat;
                 } else if ($timefinish > $returnedat) {
                     $until = $timefinish;
-                } else {
-                    $until = $returnedat + 900;
+                } else if ($timefinish <= 0) {
+                    $until = time();
+                    $windowopen = true;
                 }
             }
 
             $activity = [];
             if ($returnedat > 0 && $until > $returnedat) {
                 $activity = self::question_activity_between($attemptid, $returnedat, $until);
-                $session->activityafter = json_encode($activity);
-                $session->leftquestion = self::resolve_question_label(
-                    $attemptid,
-                    (int) $session->leftslot,
-                    (string) $session->leftquestion,
-                    (int) $session->leftpage
-                );
-                $session->returnedquestion = self::resolve_question_label(
-                    $attemptid,
-                    (int) $session->returnedslot,
-                    (string) $session->returnedquestion,
-                    (int) $session->returnedpage
-                );
-                $session->timemodified = time();
-                $DB->update_record('quizaccess_quizproctoring_tb', $session);
-            } else if (!empty($session->activityafter)) {
+            } else if (!$windowopen && !empty($session->activityafter)) {
                 $decoded = json_decode($session->activityafter, true);
                 if (is_array($decoded)) {
                     $activity = $decoded;

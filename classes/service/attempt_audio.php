@@ -37,9 +37,9 @@ require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 function quizaccess_quizproctoring_service_attempt_audio($attemptid, $page, $perpage) {
     global $DB;
     $attempt = $DB->get_record('quiz_attempts', ['id' => $attemptid], '*', MUST_EXIST);
-    [, , $context] = quizaccess_quizproctoring_require_quiz_context((int) $attempt->quiz);
+    [$cm, , $context] = quizaccess_quizproctoring_require_report_access((int) $attempt->quiz);
     \external_api::validate_context($context);
-    quizaccess_quizproctoring_require_report_access((int) $attempt->quiz);
+    quizaccess_quizproctoring_require_student_report_access($cm, $context, (int) $attempt->userid);
     $settings = quizaccess_quizproctoring_effective_settings(
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $attempt->quiz])
     );
