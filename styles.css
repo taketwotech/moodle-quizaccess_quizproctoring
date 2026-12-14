@@ -1617,17 +1617,51 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
 
 .planstatus .plan-warning-box {
     display: inline-block;
-    padding: 8px 14px;
+    padding: 6px 12px;
     margin: 0;
     background-color: #fff3cd;
     border-left: 4px solid #856404;
     border-radius: 4px;
     color: #856404;
-    font-size: 14px;
+    font-size: 11px;
+    line-height: 1.4;
     white-space: nowrap;
     max-width: 100%;
     overflow-x: auto;
     box-sizing: border-box;
+}
+
+.planstatus .plan-warning-box strong,
+.planstatus .plan-warning-box a {
+    font-size: inherit;
+}
+
+.quizproctoring-credits-exhausted-notice {
+    font-size: 11px;
+    line-height: 1.4;
+    padding: 6px 12px;
+    margin: 0;
+}
+
+/* Keep the credits notice and plan status stacked tightly in quiz settings. */
+#fitem_id_enableproctoringcreditsexhaustednotice,
+#fitem_id_planstatus {
+    margin-top: 0;
+    margin-bottom: 0.25rem;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+#fitem_id_enableproctoringcreditsexhaustednotice .col-form-label,
+#fitem_id_planstatus .col-form-label {
+    display: none;
+}
+
+#fitem_id_enableproctoringcreditsexhaustednotice .felement,
+#fitem_id_planstatus .felement {
+    margin: 0;
+    padding-top: 0;
+    padding-bottom: 0;
 }
 
 .planstatus .plan-separator {
@@ -1637,9 +1671,20 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     white-space: nowrap;
 }
 
+.planstatus .plan-overdraft-credits {
+    color: #e67700;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.planstatus .plan-overdraft-credits .plan-overdraft-label {
+    color: #e67700;
+    font-weight: 600;
+}
+
 .planstatus .plan-info-note {
     display: block;
-    margin-top: 8px;
+    margin-top: 4px;
     padding: 6px 12px;
     background-color: #f8f9fa;
     border-left: 3px solid #6c757d;
@@ -1652,13 +1697,15 @@ body.proctorlink-attempt-shell .moodle-dialogue-base {
     box-sizing: border-box;
 }
 
-.planstatus .plan-info-note .plan-refresh-link {
+.planstatus .plan-info-note .plan-refresh-link,
+.planstatus .plan-info-note .plan-dashboard-link {
     font-style: normal;
     white-space: nowrap;
     font-size: inherit;
 }
 
-.planstatus .plan-info-note .plan-refresh-link a {
+.planstatus .plan-info-note .plan-refresh-link a,
+.planstatus .plan-info-note .plan-dashboard-link a {
     font-size: inherit;
 }
 

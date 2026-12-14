@@ -710,9 +710,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $mform->addHelpButton('enableproctoring', 'enableproctoring', 'quizaccess_quizproctoring');
         $mform->setDefault('enableproctoring', 0);
 
-        // No credits left: new quizzes (and quizzes that are not already
-        // proctored) cannot turn Enable proctoring on. Use disabledIf rather
-        // than hardFreeze so hideIf on the other proctoring fields still works.
+        // Freeze Enable proctoring only when credits and overdraft are both
+        // exhausted. An open overdraft limit keeps the control available.
+        // Use disabledIf rather than hardFreeze so hideIf still works.
         $quizid = (int) $quizform->get_instance();
         $alreadyenabled = $quizid
             ? (int) $DB->get_field('quizaccess_quizproctoring', 'enableproctoring', ['quizid' => $quizid])
@@ -729,7 +729,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
                 '',
                 html_writer::div(
                     get_string('enableproctoringcreditsexhausted', 'quizaccess_quizproctoring'),
-                    'alert alert-warning mb-2'
+                    'alert alert-warning mb-0 quizproctoring-credits-exhausted-notice'
                 )
             );
         }

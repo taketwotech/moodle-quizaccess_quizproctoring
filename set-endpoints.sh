@@ -21,6 +21,9 @@
 #
 # The API host is one string. Rewriting it moves /getuserinfo, /create,
 # /uninstall, /plan-details, /create-session and /end-session together.
+# The dashboard host is separate: in prod the UI is app.proctorlink.com while
+# the API is api.proctorlink.com. set-endpoints rewrites the dashboard constant
+# before the API host swap so a shared app-dev host does not clobber it.
 # The plan-details signing key is separate: it is not a host, so presets
 # swap it on their own. Dev and local use the dev key; prod uses the prod key.
 #
@@ -32,6 +35,7 @@ cd "$(dirname "$0")"
 
 STREAM=""
 API=""
+DASHBOARD=""
 VALIDATE=""
 KEY=""
 DRYRUN=0
@@ -47,15 +51,18 @@ Usage: ./set-endpoints.sh [options]
 
   --stream HOST     LiveKit stream app  (student pip, teacher room)
   --api HOST        Dashboard API       (create, uninstall, getuserinfo, plan-details, create-session, end-session)
+  --dashboard HOST  ProctorLink dashboard link next to Refresh now
   --validate HOST   Image validation    (/validate)
 
   --preset dev      dev-stream.proctorlink.com / app-dev.proctorlink.com /
+                    dashboard app-dev.proctorlink.com /
                     proctor-automation-dev.taketwotechnologies.com
                     and the dev signing key
   --preset prod     stream.proctorlink.com / api.proctorlink.com /
+                    dashboard app.proctorlink.com /
                     proctoring.taketwotechnologies.com
                     and the prod signing key
-  --preset local    localhost:3000 for the stream, dev API, validate and signing key
+  --preset local    localhost:3000 for the stream, dev API, dashboard, validate and signing key
 
   --dry-run         Show the changes without writing
   -h, --help        This message
@@ -70,18 +77,21 @@ apply_preset() {
         dev)
             STREAM="dev-stream.proctorlink.com"
             API="app-dev.proctorlink.com"
+            DASHBOARD="app-dev.proctorlink.com"
             VALIDATE="proctor-automation-dev.taketwotechnologies.com"
             KEY="$DEV_SIGNING_KEY"
             ;;
         prod)
             STREAM="stream.proctorlink.com"
             API="api.proctorlink.com"
+            DASHBOARD="app.proctorlink.com"
             VALIDATE="proctoring.taketwotechnologies.com"
             KEY="$PROD_SIGNING_KEY"
             ;;
         local)
             STREAM="localhost:3000"
             API="app-dev.proctorlink.com"
+            DASHBOARD="app-dev.proctorlink.com"
             VALIDATE="proctor-automation-dev.taketwotechnologies.com"
             KEY="$DEV_SIGNING_KEY"
             ;;
@@ -94,32 +104,40 @@ apply_preset() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --stream)   STREAM="$2"; shift 2 ;;
-        --api)      API="$2"; shift 2 ;;
-        --validate) VALIDATE="$2"; shift 2 ;;
-        --preset)   apply_preset "$2"; shift 2 ;;
-        --dry-run)  DRYRUN=1; shift ;;
-        -h|--help)  usage; exit 0 ;;
+        --stream)    STREAM="$2"; shift 2 ;;
+        --api)       API="$2"; shift 2 ;;
+        --dashboard) DASHBOARD="$2"; shift 2 ;;
+        --validate)  VALIDATE="$2"; shift 2 ;;
+        --preset)    apply_preset "$2"; shift 2 ;;
+        --dry-run)   DRYRUN=1; shift ;;
+        -h|--help)   usage; exit 0 ;;
         *) echo "Unknown option '$1'" >&2; usage; exit 1 ;;
     esac
 done
 
-# A bare --api for a known environment picks up that environment's signing key.
-# An explicit preset already set KEY.
+# A bare --api for a known environment picks up that environment's signing key
+# and matching dashboard host when --dashboard was not given.
+# An explicit preset already set KEY / DASHBOARD.
 if [ -z "$KEY" ]; then
     case "$API" in
         app-dev.proctorlink.com) KEY="$DEV_SIGNING_KEY" ;;
         api.proctorlink.com)     KEY="$PROD_SIGNING_KEY" ;;
     esac
 fi
+if [ -z "$DASHBOARD" ]; then
+    case "$API" in
+        app-dev.proctorlink.com) DASHBOARD="app-dev.proctorlink.com" ;;
+        api.proctorlink.com)     DASHBOARD="app.proctorlink.com" ;;
+    esac
+fi
 
-if [ -z "$STREAM" ] && [ -z "$API" ] && [ -z "$VALIDATE" ] && [ -z "$KEY" ]; then
+if [ -z "$STREAM" ] && [ -z "$API" ] && [ -z "$DASHBOARD" ] && [ -z "$VALIDATE" ] && [ -z "$KEY" ]; then
     usage
     exit 1
 fi
 
 # A trailing slash or a scheme would be silently baked into the URLs.
-for host in "$STREAM" "$API" "$VALIDATE"; do
+for host in "$STREAM" "$API" "$DASHBOARD" "$VALIDATE"; do
     case "$host" in
         "") ;;
         http://*|https://*) echo "Give a bare host, without the scheme: $host" >&2; exit 1 ;;
@@ -137,6 +155,8 @@ current_stream=$(grep -oE "var externalserver = 'https://[^']+'" "$SRC" \
 # getuserinfo. Any of those lines is enough to find what is there now.
 current_api=$(grep -rhoE "https://[^'\"]+/(getuserinfo|plan-details|create-session|end-session)" classes/ \
               | head -1 | sed -E 's@https://([^/]+)/.*@\1@')
+current_dashboard=$(grep -oE "QUIZACCESS_QUIZPROCTORING_DASHBOARD_URL', 'https://[^']+'" lib.php \
+                    | head -1 | sed -E "s@.*https://([^/]+)/?'@\1@")
 current_validate=$(grep -rhoE "https://[^'\"]+/validate" classes/ \
                    | head -1 | sed -E 's@https://([^/]+)/validate@\1@')
 current_key=$(awk '
@@ -144,8 +164,8 @@ current_key=$(awk '
     found && match($0, /[0-9a-fA-F]{64}/) { print substr($0, RSTART, RLENGTH); exit }
 ' lib.php)
 
-echo "Current:  stream=${current_stream:-?}  api=${current_api:-?}  validate=${current_validate:-?}  key=${current_key:-?}"
-echo "Target :  stream=${STREAM:-(unchanged)}  api=${API:-(unchanged)}  validate=${VALIDATE:-(unchanged)}  key=${KEY:-(unchanged)}"
+echo "Current:  stream=${current_stream:-?}  api=${current_api:-?}  dashboard=${current_dashboard:-?}  validate=${current_validate:-?}  key=${current_key:-?}"
+echo "Target :  stream=${STREAM:-(unchanged)}  api=${API:-(unchanged)}  dashboard=${DASHBOARD:-(unchanged)}  validate=${VALIDATE:-(unchanged)}  key=${KEY:-(unchanged)}"
 echo
 
 # PHP, the AMD source, and the built AMD plus its map. The built file is what
@@ -195,6 +215,24 @@ swap_key() {
     return 0
 }
 
+# Dashboard URL lives only in QUIZACCESS_QUIZPROCTORING_DASHBOARD_URL. Rewrite
+# that constant first so a later API host swap (app-dev -> api) cannot move it.
+swap_dashboard() {
+    local from="$1" to="$2"
+    [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ] || return 0
+    if ! grep -qF "QUIZACCESS_QUIZPROCTORING_DASHBOARD_URL', 'https://$from" lib.php; then
+        return 0
+    fi
+    changed=$((changed + 1))
+    if [ "$DRYRUN" -eq 0 ]; then
+        perl -pi -e "s{(QUIZACCESS_QUIZPROCTORING_DASHBOARD_URL',\s*')https://\Q$from\E/}{\${1}https://$to/}g" lib.php
+    fi
+    echo "  dashboard  lib.php"
+    return 0
+}
+
+# Dashboard first: keeps app.proctorlink.com distinct from api.proctorlink.com.
+swap_dashboard "$current_dashboard" "$DASHBOARD"
 swap "$current_stream"   "$STREAM"   "stream  "
 swap "$current_api"      "$API"      "api     "
 swap "$current_validate" "$VALIDATE" "validate"
@@ -216,6 +254,8 @@ echo
 echo "Verify:"
 grep -rhoE "https://[a-z0-9.:-]+/(student|teacher|validate|create|uninstall|getuserinfo|plan-details|create-session|end-session)" \
     --include='*.php' --include='*.js' . 2>/dev/null | sort -u | sed 's/^/  /'
+grep -oE "QUIZACCESS_QUIZPROCTORING_DASHBOARD_URL', 'https://[^']+'" lib.php \
+    | sed -E "s@.*'(https://[^']+)'@  dashboard \1@"
 awk '
     /function quizaccess_quizproctoring_get_signing_key/ { found = 1 }
     found && match($0, /[0-9a-fA-F]{64}/) { print "  signing key " substr($0, RSTART, RLENGTH); exit }

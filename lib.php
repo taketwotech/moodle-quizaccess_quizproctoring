@@ -4010,6 +4010,12 @@ function quizaccess_quizproctoring_reprocess_pending_images($quizid, $limit = nu
 define('QUIZACCESS_QUIZPROCTORING_PRICING_URL', 'https://proctorlink.com/#pricing');
 
 /**
+ * ProctorLink dashboard URL shown next to Refresh now.
+ * set-endpoints.sh rewrites this host per environment.
+ */
+define('QUIZACCESS_QUIZPROCTORING_DASHBOARD_URL', 'https://app-dev.proctorlink.com/');
+
+/**
  * Get stored plan display data from plugin config.
  *
  * @return array
@@ -4071,8 +4077,21 @@ function quizaccess_quizproctoring_plan_status_note($refreshlink, array $display
     } else {
         $notestring = 'updatenote';
     }
-    return '<div class="plan-info-note">' . get_string($notestring, 'quizaccess_quizproctoring') .
-        ' <span class="plan-separator">|</span> <span class="plan-refresh-link">' . $refreshlink . '</span></div>';
+    $html = '<div class="plan-info-note">' . get_string($notestring, 'quizaccess_quizproctoring') .
+        ' <span class="plan-separator">|</span> <span class="plan-refresh-link">' . $refreshlink . '</span>';
+    if (is_siteadmin()) {
+        $dashboardlink = html_writer::link(
+            QUIZACCESS_QUIZPROCTORING_DASHBOARD_URL,
+            get_string('dashboard', 'quizaccess_quizproctoring'),
+            [
+                'target' => '_blank',
+                'rel' => 'noopener noreferrer',
+            ]
+        );
+        $html .= ' <span class="plan-separator">|</span> <span class="plan-dashboard-link">' .
+            $dashboardlink . '</span>';
+    }
+    return $html . '</div>';
 }
 
 /**
@@ -4118,18 +4137,25 @@ function quizaccess_quizproctoring_localize_active_plan_name($activeplan) {
  * @return bool
  */
 function quizaccess_quizproctoring_is_credit_plan(array $display) {
-    if (($display['planType'] ?? '') === 'credit') {
+    $plantype = strtolower((string) ($display['planType'] ?? ''));
+    if ($plantype === 'credit' || $plantype === 'creditbased') {
         return true;
     }
-    $planname = strtolower((string)get_config('quizaccess_quizproctoring', 'getplanname'));
-    return $planname === 'credit' || $planname === 'credit base plan' || $planname === 'credit-based';
+    $planname = strtolower(trim((string) get_config('quizaccess_quizproctoring', 'getplanname')));
+    $normalized = preg_replace('/[\s\-_]+/', '', $planname);
+    return $normalized === 'credit'
+        || $normalized === 'creditbaseplan'
+        || $normalized === 'creditbased'
+        || $normalized === 'creditplan'
+        || strpos($normalized, 'credit') === 0;
 }
 
 /**
- * Whether remaining credits cannot cover even Monitor (1 credit).
+ * Whether remaining credits (including unused overdraft) cannot cover Monitor.
  *
  * Applies to credit plans and subscription plans that meter credits. Session-only
- * plans without credit metering are not treated as exhausted here.
+ * plans without credit metering are not treated as exhausted here. An open
+ * overdraft limit keeps Enable proctoring available until that limit is used up.
  *
  * @return bool
  */
@@ -4143,8 +4169,9 @@ function quizaccess_quizproctoring_credits_exhausted() {
     if (!$usescredits) {
         return false;
     }
-    [$remaining] = quizaccess_quizproctoring_get_plan_credits($display);
-    return $remaining < quizaccess_quizproctoring_mode_credit_cost('monitor');
+    $cost = quizaccess_quizproctoring_mode_credit_cost('monitor');
+    // Spendable includes leftover overdraft when the main credit balance is 0.
+    return quizaccess_quizproctoring_plan_spendable_credits($display) < $cost;
 }
 
 /**
@@ -4495,12 +4522,79 @@ function quizaccess_quizproctoring_mode_credit_cost($mode) {
 }
 
 /**
- * Price a subscription session locally and take the cost off the stored balance.
+ * Remaining credits reported by /create-session, when present.
  *
- * The dashboard leaves a subscription unmetered. This site still records the
- * mode and reduces the balance the quiz shows, once per attempt. A preview is
- * not charged. Running out pauses analysis for that attempt and does not
- * block it.
+ * @param array $decision Decoded create-session body
+ * @return int|null
+ */
+function quizaccess_quizproctoring_decision_remaining_credits(array $decision): ?int {
+    foreach (['remainingCredits', 'creditsRemaining', 'creditBalance'] as $key) {
+        if (array_key_exists($key, $decision) && $decision[$key] !== null && $decision[$key] !== '') {
+            return (int) $decision[$key];
+        }
+    }
+    if (!empty($decision['display']) && is_array($decision['display'])) {
+        foreach (['remainingCredits', 'creditsRemaining', 'creditBalance'] as $key) {
+            if (
+                array_key_exists($key, $decision['display']) &&
+                $decision['display'][$key] !== null &&
+                $decision['display'][$key] !== ''
+            ) {
+                return (int) $decision['display'][$key];
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Persist Credits Remaining (and overdraft) used by quiz settings and freeze.
+ *
+ * @param int $next Remaining credits after this attempt (may be negative in overdraft)
+ * @param array $display Stored display data to update
+ * @return void
+ */
+function quizaccess_quizproctoring_store_attempt_credit_balance(int $next, array $display): void {
+    set_config('getplancredits', $next, 'quizaccess_quizproctoring');
+    $display['remainingCredits'] = $next;
+    $display['creditsRemaining'] = $next;
+    $display['creditBalance'] = $next;
+
+    [$limit, $used] = quizaccess_quizproctoring_get_plan_overdraft($display);
+    if ($next < 0) {
+        $used = abs($next);
+        $display['overdraft'] = $used;
+        set_config('getplanoverdraftused', $used, 'quizaccess_quizproctoring');
+    } else if ($next > 0) {
+        $used = 0;
+        $display['overdraft'] = null;
+        set_config('getplanoverdraftused', 0, 'quizaccess_quizproctoring');
+    }
+    if ($limit > 0) {
+        $display['overdraftLimit'] = $limit;
+        set_config('getplanoverdraftlimit', $limit, 'quizaccess_quizproctoring');
+    }
+
+    set_config('getplandisplay', json_encode($display), 'quizaccess_quizproctoring');
+
+    // Keep Enable-proctoring freeze in sync without waiting for cron.
+    $hascreditroom = $next > 0 || ($limit > 0 && $used < $limit);
+    if ($hascreditroom) {
+        set_config('getplaninfo', 1, 'quizaccess_quizproctoring');
+    } else if (quizaccess_quizproctoring_is_credit_plan($display)
+        || (int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits')) {
+        set_config('getplaninfo', 0, 'quizaccess_quizproctoring');
+    }
+}
+
+/**
+ * Take session credits off the stored balance so Credits Remaining updates now.
+ *
+ * Credit plans and metered subscriptions both write the new remaining value
+ * into plugin config on each attempt. Prefer a remaining balance from
+ * /create-session when the dashboard sends one; otherwise deduct locally.
+ * A preview is not charged. Metered subscriptions that cannot pay pause
+ * analysis for that attempt and do not block it.
  *
  * @param int $quizid quiz.id
  * @param stdClass|false $existing Main proctor row, when one already exists
@@ -4510,14 +4604,36 @@ function quizaccess_quizproctoring_mode_credit_cost($mode) {
 function quizaccess_quizproctoring_subscription_session_charge($quizid, $existing, array $decision) {
     global $DB;
 
-    if (strtolower((string) ($decision['planCategory'] ?? '')) !== 'subscription') {
-        return null;
-    }
     if (!empty($decision['preview'])) {
         return null;
     }
-    if (!(int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits')) {
+
+    $category = strtolower((string) ($decision['planCategory'] ?? ''));
+    $display = quizaccess_quizproctoring_get_plan_display();
+    if (!is_array($display)) {
+        $display = [];
+    }
+
+    $meteredsubscription = $category === 'subscription'
+        && (int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits');
+    $creditplan = in_array($category, ['credit', 'creditbased'], true)
+        || ($category === '' && quizaccess_quizproctoring_is_credit_plan($display))
+        || ($category !== 'subscription' && quizaccess_quizproctoring_is_credit_plan($display));
+
+    // Pure unmetered subscriptions leave Credits Remaining alone.
+    if (!$meteredsubscription && !$creditplan) {
         return null;
+    }
+    // Credit-plan path only when this site already knows a credit balance.
+    if ($creditplan && !$meteredsubscription) {
+        $useslocalcredits = (int) get_config('quizaccess_quizproctoring', 'getplantotalcredits') > 0
+            || array_key_exists('remainingCredits', $display)
+            || array_key_exists('creditsRemaining', $display)
+            || array_key_exists('creditBalance', $display)
+            || get_config('quizaccess_quizproctoring', 'getplancredits') !== false;
+        if (!$useslocalcredits && quizaccess_quizproctoring_decision_remaining_credits($decision) === null) {
+            return null;
+        }
     }
 
     // A second call for this attempt must not take the cost again.
@@ -4535,9 +4651,21 @@ function quizaccess_quizproctoring_subscription_session_charge($quizid, $existin
         $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid])
     );
     $mode = quizaccess_quizproctoring_session_mode($settings);
-    $cost = quizaccess_quizproctoring_mode_credit_cost($mode);
-    $remaining = (int) get_config('quizaccess_quizproctoring', 'getplancredits');
-    if ($remaining < $cost) {
+    // /create-session "credits" is the amount charged for this session (1/3/5),
+    // not the remaining balance. Fall back to the quiz mode price when absent.
+    $modecost = quizaccess_quizproctoring_mode_credit_cost(
+        quizaccess_quizproctoring_clean_session_mode($decision['mode'] ?? null) ?? $mode
+    );
+    if (array_key_exists('credits', $decision) && $decision['credits'] !== null && $decision['credits'] !== '') {
+        $reported = (int) $decision['credits'];
+        // Guard: a large "credits" value is remaining balance, not a session cost.
+        $cost = ($reported >= 0 && $reported <= 5) ? $reported : $modecost;
+    } else {
+        $cost = $modecost;
+    }
+
+    // Metered subscription: pause when the local balance cannot cover the cost.
+    if ($meteredsubscription && quizaccess_quizproctoring_plan_spendable_credits($display) < $cost) {
         return [
             'sessionmode' => $mode,
             'sessioncredits' => 0,
@@ -4547,13 +4675,35 @@ function quizaccess_quizproctoring_subscription_session_charge($quizid, $existin
         ];
     }
 
-    $next = $remaining - $cost;
-    set_config('getplancredits', $next, 'quizaccess_quizproctoring');
-    $display = quizaccess_quizproctoring_get_plan_display();
-    if ($display) {
-        $display['remainingCredits'] = $next;
-        set_config('getplandisplay', json_encode($display), 'quizaccess_quizproctoring');
+    if ($cost <= 0) {
+        // Nothing charged (e.g. paused before debit). Leave the stored balance.
+        return [
+            'sessionmode' => $mode,
+            'sessioncredits' => 0,
+        ];
     }
+
+    // Effective ledger: positive remaining, or -overdraftUsed when main credits are 0.
+    // Using plain remaining (often stored as 0 in overdraft) would reset used and
+    // make Overdraft Credits / Credits Remaining jump upward.
+    [$remaining] = quizaccess_quizproctoring_get_plan_credits($display);
+    [, $used] = quizaccess_quizproctoring_get_plan_overdraft($display);
+    if ($remaining > 0) {
+        $effective = $remaining;
+    } else if ($remaining < 0) {
+        $effective = $remaining;
+    } else {
+        $effective = -((int) $used);
+    }
+    $next = $effective - $cost;
+
+    // Optional API remaining may only lower the balance further, never raise it.
+    $fromapi = quizaccess_quizproctoring_decision_remaining_credits($decision);
+    if ($fromapi !== null && $fromapi < $next) {
+        $next = $fromapi;
+    }
+
+    quizaccess_quizproctoring_store_attempt_credit_balance($next, $display);
 
     return [
         'sessionmode' => $mode,
@@ -4566,12 +4716,16 @@ function quizaccess_quizproctoring_subscription_session_charge($quizid, $existin
  *
  * @param int $remaining Remaining credits or sessions. Negative means overdraft used.
  * @param int $total Plan total
+ * @param string $overdraftstring Lang string for overdraft: sessionoverdraft or creditoverdraft
  * @return string
  */
-function quizaccess_quizproctoring_format_balance($remaining, $total) {
+function quizaccess_quizproctoring_format_balance($remaining, $total, $overdraftstring = 'sessionoverdraft') {
     $remaining = (int) $remaining;
     if ($remaining < 0) {
-        return get_string('sessionoverdraft', 'quizaccess_quizproctoring', abs($remaining));
+        if (!get_string_manager()->string_exists($overdraftstring, 'quizaccess_quizproctoring')) {
+            $overdraftstring = 'sessionoverdraft';
+        }
+        return get_string($overdraftstring, 'quizaccess_quizproctoring', abs($remaining));
     }
     return $remaining . '/' . (int) $total;
 }
@@ -4579,17 +4733,163 @@ function quizaccess_quizproctoring_format_balance($remaining, $total) {
 /**
  * Resolve remaining and total credits from display data with config fallback.
  *
+ * Newer plan-details payloads use creditsRemaining / creditBalance; older ones
+ * used remainingCredits.
+ *
  * @param array $display Stored display data.
  * @return array{0:int,1:int} [remaining, total]
  */
 function quizaccess_quizproctoring_get_plan_credits(array $display) {
-    $remaining = (int)get_config('quizaccess_quizproctoring', 'getplancredits');
-    $total = (int)get_config('quizaccess_quizproctoring', 'getplantotalcredits');
-    if (isset($display['remainingCredits']) || isset($display['totalCredits'])) {
-        $remaining = (int)($display['remainingCredits'] ?? $remaining);
-        $total = (int)($display['totalCredits'] ?? $total);
+    $remaining = (int) get_config('quizaccess_quizproctoring', 'getplancredits');
+    $total = (int) get_config('quizaccess_quizproctoring', 'getplantotalcredits');
+    if (
+        isset($display['remainingCredits']) ||
+        isset($display['creditsRemaining']) ||
+        isset($display['creditBalance']) ||
+        isset($display['totalCredits'])
+    ) {
+        $remaining = (int) (
+            $display['remainingCredits']
+            ?? $display['creditsRemaining']
+            ?? $display['creditBalance']
+            ?? $remaining
+        );
+        $total = (int) ($display['totalCredits'] ?? $total);
     }
     return [$remaining, $total];
+}
+
+/**
+ * Parse overdraft used/limit from a scalar or plan-details object.
+ *
+ * Newer plan-details payloads send overdraft as
+ * {active, used, limit, exhausted}; older ones send a plain used count.
+ *
+ * @param mixed $overdraft Scalar used count or associative array.
+ * @param int $defaultlimit Fallback limit when the payload has none.
+ * @return array{0:int,1:int} [limit, used]
+ */
+function quizaccess_quizproctoring_parse_overdraft_fields($overdraft, int $defaultlimit = 0): array {
+    $limit = max(0, $defaultlimit);
+    $used = 0;
+    if (is_array($overdraft)) {
+        if (isset($overdraft['limit'])) {
+            $limit = max(0, (int) $overdraft['limit']);
+        }
+        $used = abs((int) ($overdraft['used'] ?? 0));
+    } else if ($overdraft !== null && $overdraft !== '') {
+        $used = abs((int) $overdraft);
+    }
+    return [$limit, $used];
+}
+
+/**
+ * Overdraft limit and amount already used from plan-details / stored config.
+ *
+ * @param array $display Stored display data.
+ * @return array{0:int,1:int} [limit, used]
+ */
+function quizaccess_quizproctoring_get_plan_overdraft(array $display): array {
+    $limit = (int) (
+        $display['overdraftLimit']
+        ?? get_config('quizaccess_quizproctoring', 'getplanoverdraftlimit')
+        ?? 0
+    );
+    $used = 0;
+    if (array_key_exists('overdraft', $display) && $display['overdraft'] !== null && $display['overdraft'] !== '') {
+        [$limit, $used] = quizaccess_quizproctoring_parse_overdraft_fields($display['overdraft'], $limit);
+    } else {
+        $storedused = get_config('quizaccess_quizproctoring', 'getplanoverdraftused');
+        if ($storedused !== false && $storedused !== null && $storedused !== '') {
+            $used = abs((int) $storedused);
+        } else {
+            [$remaining] = quizaccess_quizproctoring_get_plan_credits($display);
+            if ($remaining < 0) {
+                $used = abs($remaining);
+            }
+        }
+    }
+    return [max(0, $limit), max(0, $used)];
+}
+
+/**
+ * Credits still spendable, including unused overdraft headroom.
+ *
+ * @param array $display Stored display data.
+ * @return int
+ */
+function quizaccess_quizproctoring_plan_spendable_credits(array $display): int {
+    [$remaining] = quizaccess_quizproctoring_get_plan_credits($display);
+    [$limit, $used] = quizaccess_quizproctoring_get_plan_overdraft($display);
+    if ($remaining > 0) {
+        // Positive credits, plus any unused overdraft, are still spendable.
+        return $remaining + max(0, $limit - $used);
+    }
+    if ($limit <= 0) {
+        return 0;
+    }
+    // Credits are 0 or negative: only unused overdraft headroom remains.
+    return max(0, $limit - $used);
+}
+
+/**
+ * Credit balance for the quiz settings plan box as remaining/total.
+ *
+ * Finished credits stay at 0/total. Overdraft use is shown on a separate
+ * "Overdraft Credits" line, not as a negative remaining value.
+ *
+ * @param array $display Stored display data.
+ * @return string
+ */
+function quizaccess_quizproctoring_format_credit_balance(array $display): string {
+    [$remaining, $total] = quizaccess_quizproctoring_get_plan_credits($display);
+    if ($remaining < 0) {
+        $remaining = 0;
+    }
+    return ((int) $remaining) . '/' . (int) $total;
+}
+
+/**
+ * Whether the plan is currently drawing on overdraft.
+ *
+ * @param array $display Stored display data.
+ * @return bool
+ */
+function quizaccess_quizproctoring_plan_overdraft_in_use(array $display): bool {
+    [$remaining] = quizaccess_quizproctoring_get_plan_credits($display);
+    [, $used] = quizaccess_quizproctoring_get_plan_overdraft($display);
+    return $remaining < 0 || $used > 0;
+}
+
+/**
+ * Overdraft credits as left/total (remaining headroom over limit).
+ *
+ * @param array $display Stored display data.
+ * @return string e.g. 5/100 when 5 overdraft credits remain of a 100 limit
+ */
+function quizaccess_quizproctoring_format_overdraft_credits(array $display): string {
+    [$limit, $used] = quizaccess_quizproctoring_get_plan_overdraft($display);
+    $left = max(0, (int) $limit - (int) $used);
+    return $left . '/' . (int) $limit;
+}
+
+/**
+ * Credits Remaining, or orange Overdraft Credits left/total when overdraft is in use.
+ *
+ * @param array $display Stored display data.
+ * @return string
+ */
+function quizaccess_quizproctoring_plan_credits_status_html(array $display): string {
+    if (quizaccess_quizproctoring_plan_overdraft_in_use($display)) {
+        return html_writer::span(
+            '<strong class="plan-overdraft-label">' .
+                get_string('overdraftcredits', 'quizaccess_quizproctoring') . '</strong> ' .
+                quizaccess_quizproctoring_format_overdraft_credits($display),
+            'plan-overdraft-credits'
+        );
+    }
+    return '<strong>' . get_string('creditsremaining', 'quizaccess_quizproctoring') . '</strong> ' .
+        quizaccess_quizproctoring_format_credit_balance($display);
 }
 
 /**
@@ -4632,10 +4932,14 @@ function quizaccess_quizproctoring_get_plan_expiry_timestamp(array $display) {
  */
 function quizaccess_quizproctoring_format_plan_expiry_date(array $display) {
     $timestamp = quizaccess_quizproctoring_get_plan_expiry_timestamp($display);
-    if ($timestamp <= 0) {
-        return '';
+    if ($timestamp > 0) {
+        return ltrim(userdate($timestamp, '%d %B %Y'), '0');
     }
-    return ltrim(userdate($timestamp, '%d %B %Y'), '0');
+    // plan-details may already send a ready-made date string.
+    if (!empty($display['expiryDate']) && is_string($display['expiryDate'])) {
+        return $display['expiryDate'];
+    }
+    return '';
 }
 
 /**
@@ -4662,22 +4966,25 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
 
     if ($planinfo === 1) {
         if (quizaccess_quizproctoring_is_credit_plan($display)) {
-            [$plancredits, $plantotalcredits] = quizaccess_quizproctoring_get_plan_credits($display);
             $activeplan = quizaccess_quizproctoring_localize_active_plan_name(
                 $display['activePlan'] ?? 'Credit-Based'
             );
             $parts = [
                 '<strong>' . get_string('activeplan', 'quizaccess_quizproctoring') . '</strong> ' . s($activeplan),
-                '<strong>' . get_string('creditsremaining', 'quizaccess_quizproctoring') . '</strong> ' .
-                quizaccess_quizproctoring_format_balance($plancredits, $plantotalcredits),
+                quizaccess_quizproctoring_plan_credits_status_html($display),
             ];
+            $expirydate = quizaccess_quizproctoring_format_plan_expiry_date($display);
+            if ($expirydate !== '') {
+                $parts[] = '<strong>' . get_string('expirydate', 'quizaccess_quizproctoring') . '</strong> ' .
+                    s($expirydate);
+            }
             $line = implode(' <span class="plan-separator">|</span> ', $parts);
             $actionlink = quizaccess_quizproctoring_plan_action_link($display['action'] ?? 'buycredits');
             if ($actionlink !== '') {
                 $line .= ' <span class="plan-separator">|</span> ' . $actionlink;
             }
-            return '<div class="plan-info-box">' . $line . '</div>' .
-                quizaccess_quizproctoring_plan_status_note($refreshlink, $display);
+            $html = '<div class="plan-info-box">' . $line . '</div>';
+            return $html . quizaccess_quizproctoring_plan_status_note($refreshlink, $display);
         }
 
         $parts = [];
@@ -4690,9 +4997,7 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
         }
 
         if ((int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits')) {
-            [$plancredits, $plantotalcredits] = quizaccess_quizproctoring_get_plan_credits($display);
-            $parts[] = '<strong>' . get_string('creditsremaining', 'quizaccess_quizproctoring') . '</strong> ' .
-                quizaccess_quizproctoring_format_balance($plancredits, $plantotalcredits);
+            $parts[] = quizaccess_quizproctoring_plan_credits_status_html($display);
         }
 
         if (!empty($display['showSessionData'])) {
@@ -4714,18 +5019,32 @@ function quizaccess_quizproctoring_build_plan_status_html($refreshlink) {
             $line .= ' <span class="plan-separator">|</span> ' . $actionlink;
         }
 
-        return '<div class="plan-info-box">' . $line . '</div>' .
-            quizaccess_quizproctoring_plan_status_note($refreshlink, $display);
+        $html = '<div class="plan-info-box">' . $line . '</div>';
+        return $html . quizaccess_quizproctoring_plan_status_note($refreshlink, $display);
     }
 
-    $box = '<div class="plan-warning-box"><strong>' .
-        get_string('noactiveplan', 'quizaccess_quizproctoring') . '</strong>';
-    $action = $display['action'] ?? 'renew';
-    if (($display['planType'] ?? '') === 'free') {
-        $action = 'upgrade';
-    } else if (quizaccess_quizproctoring_is_credit_plan($display)) {
+    // getplaninfo=0 covers real expiry and credit/overdraft exhaustion. Do not
+    // call an exhausted credit plan "expired" when the date is still valid.
+    $expiryts = quizaccess_quizproctoring_get_plan_expiry_timestamp($display);
+    $expired = $expiryts > 0 && $expiryts < time();
+    $usescredits = quizaccess_quizproctoring_is_credit_plan($display)
+        || (int) get_config('quizaccess_quizproctoring', 'getplansubscriptioncredits');
+    $creditsexhausted = !$expired && $usescredits && quizaccess_quizproctoring_credits_exhausted();
+
+    if ($creditsexhausted) {
+        $warning = get_string('plancreditsexhausted', 'quizaccess_quizproctoring');
         $action = $display['action'] ?? 'buycredits';
+    } else {
+        $warning = get_string('noactiveplan', 'quizaccess_quizproctoring');
+        $action = $display['action'] ?? 'renew';
+        if (($display['planType'] ?? '') === 'free') {
+            $action = 'upgrade';
+        } else if (quizaccess_quizproctoring_is_credit_plan($display)) {
+            $action = $display['action'] ?? 'buycredits';
+        }
     }
+
+    $box = '<div class="plan-warning-box"><strong>' . $warning . '</strong>';
     $link = quizaccess_quizproctoring_plan_action_link($action);
     if ($link !== '') {
         $box .= '<span class="plan-separator">|</span> ' . $link;
@@ -4821,38 +5140,78 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
             && isset($data['plan']['details']['credits'])
             && is_numeric($data['plan']['details']['credits']);
         if ($plantype === 'credit' || $subscriptioncredits) {
-            $credits = isset($data['plan']['details']['credits']) ? (int)$data['plan']['details']['credits'] : 0;
+            $details = is_array($data['plan']['details'] ?? null) ? $data['plan']['details'] : [];
+            $displaydata = is_array($data['display'] ?? null) ? $data['display'] : [];
+            $credits = isset($details['credits']) ? (int) $details['credits'] : 0;
+            if (isset($details['creditBalance'])) {
+                $credits = (int) $details['creditBalance'];
+            } else if (isset($details['creditsRemaining'])) {
+                $credits = (int) $details['creditsRemaining'];
+            }
             $totalcreditsbought = 0;
-            if (isset($data['plan']['details']['creditHistory']) && is_array($data['plan']['details']['creditHistory'])) {
-                foreach ($data['plan']['details']['creditHistory'] as $history) {
+            if (isset($details['totalCredits'])) {
+                $totalcreditsbought = (int) $details['totalCredits'];
+            } else if (isset($details['creditHistory']) && is_array($details['creditHistory'])) {
+                foreach ($details['creditHistory'] as $history) {
                     if (isset($history['creditsBought'])) {
-                        $totalcreditsbought += (int)$history['creditsBought'];
+                        $totalcreditsbought += (int) $history['creditsBought'];
                     }
                 }
             }
-            if (isset($data['display']['remainingCredits']) || isset($data['display']['totalCredits'])) {
-                $credits = (int)($data['display']['remainingCredits'] ?? $credits);
-                $totalcreditsbought = (int)($data['display']['totalCredits'] ?? $totalcreditsbought);
+            // Prefer the dashboard display block (remainingCredits / creditsRemaining / creditBalance).
+            if (
+                isset($displaydata['remainingCredits']) ||
+                isset($displaydata['creditsRemaining']) ||
+                isset($displaydata['creditBalance']) ||
+                isset($displaydata['totalCredits'])
+            ) {
+                $credits = (int) (
+                    $displaydata['remainingCredits']
+                    ?? $displaydata['creditsRemaining']
+                    ?? $displaydata['creditBalance']
+                    ?? $credits
+                );
+                $totalcreditsbought = (int) ($displaydata['totalCredits'] ?? $totalcreditsbought);
+            }
+
+            $overdraftlimit = (int) (
+                $displaydata['overdraftLimit']
+                ?? $details['overdraftLimit']
+                ?? 0
+            );
+            $overdraftused = 0;
+            if (array_key_exists('overdraft', $displaydata) && $displaydata['overdraft'] !== null && $displaydata['overdraft'] !== '') {
+                [$overdraftlimit, $overdraftused] = quizaccess_quizproctoring_parse_overdraft_fields(
+                    $displaydata['overdraft'],
+                    $overdraftlimit
+                );
+            } else if (array_key_exists('overdraft', $details) && $details['overdraft'] !== null && $details['overdraft'] !== '') {
+                [$overdraftlimit, $overdraftused] = quizaccess_quizproctoring_parse_overdraft_fields(
+                    $details['overdraft'],
+                    $overdraftlimit
+                );
+            } else if ($credits < 0) {
+                $overdraftused = abs($credits);
             }
 
             $expiretimestamp = null;
-            if (isset($data['plan']['details']['current_end'])) {
-                $expiretimestamp = (int)$data['plan']['details']['current_end'];
-            } else if (isset($data['plan']['details']['expireDate'])) {
-                $expiretimestamp = (int)$data['plan']['details']['expireDate'];
-            } else if (isset($data['plan']['details']['expiryDate'])) {
-                $expiretimestamp = (int)$data['plan']['details']['expiryDate'];
-            } else if (isset($data['display']['expiryTimestamp'])) {
-                $expiretimestamp = (int)$data['display']['expiryTimestamp'];
+            if (isset($details['current_end'])) {
+                $expiretimestamp = (int) $details['current_end'];
+            } else if (isset($details['expireDate'])) {
+                $expiretimestamp = (int) $details['expireDate'];
+            } else if (isset($details['expiryDate']) && is_numeric($details['expiryDate'])) {
+                $expiretimestamp = (int) $details['expiryDate'];
+            } else if (isset($details['expiryTimestamp'])) {
+                $expiretimestamp = (int) $details['expiryTimestamp'];
+            } else if (isset($displaydata['expiryTimestamp'])) {
+                $expiretimestamp = (int) $displaydata['expiryTimestamp'];
             }
-            if ($expiretimestamp !== null && $expiretimestamp > 9999999999) {
-                $expiretimestamp = (int)($expiretimestamp / 1000);
-            }
+            $expiretimestamp = quizaccess_quizproctoring_normalize_plan_timestamp($expiretimestamp);
 
             if ($subscriptioncredits) {
                 // A plan refresh must not put back credits this site already spent
                 // while the service still reports the same balance.
-                $rawcredits = (int) $data['plan']['details']['credits'];
+                $rawcredits = (int) $details['credits'];
                 $seen = get_config('quizaccess_quizproctoring', 'getplancreditsfromapi');
                 $local = get_config('quizaccess_quizproctoring', 'getplancredits');
                 if ($seen !== false && (int) $seen === $rawcredits && (int) $local < $rawcredits) {
@@ -4867,11 +5226,30 @@ function quizaccess_quizproctoring_sync_plan_from_api() {
 
             set_config('getplancredits', $credits, 'quizaccess_quizproctoring');
             set_config('getplantotalcredits', $totalcreditsbought, 'quizaccess_quizproctoring');
-            set_config('getplanexpiry', $expiretimestamp ?? 0, 'quizaccess_quizproctoring');
+            set_config('getplanexpiry', $expiretimestamp, 'quizaccess_quizproctoring');
+            set_config('getplanoverdraftlimit', $overdraftlimit, 'quizaccess_quizproctoring');
+            set_config('getplanoverdraftused', $overdraftused, 'quizaccess_quizproctoring');
 
-            $expired = $expiretimestamp !== null && $expiretimestamp < time();
-            $planname = $data['display']['activePlan'] ?? $data['plan']['planName'] ?? 'credit';
-            if ($credits >= 0 && $planactive && !$expired) {
+            // Keep display keys the rest of the plugin already understands.
+            if (!empty($data['display']) && is_array($data['display'])) {
+                $data['display']['remainingCredits'] = $credits;
+                $data['display']['creditsRemaining'] = $credits;
+                $data['display']['creditBalance'] = $credits;
+                $data['display']['totalCredits'] = $totalcreditsbought;
+                $data['display']['overdraftLimit'] = $overdraftlimit;
+                $data['display']['overdraft'] = $overdraftused > 0 ? $overdraftused : null;
+                if ($expiretimestamp > 0) {
+                    $data['display']['expiryTimestamp'] = $expiretimestamp;
+                }
+                quizaccess_quizproctoring_store_plan_display($data);
+            }
+
+            $expired = $expiretimestamp > 0 && $expiretimestamp < time();
+            $planname = $displaydata['activePlan'] ?? $data['plan']['planName'] ?? 'credit';
+            // Credits at 0 with unused overdraft, or a negative balance still
+            // inside the overdraft limit, keep the plan active.
+            $hascreditroom = $credits > 0 || ($overdraftlimit > 0 && $overdraftused < $overdraftlimit);
+            if ($hascreditroom && $planactive && !$expired) {
                 set_config('getplaninfo', 1, 'quizaccess_quizproctoring');
                 set_config('getplanname', $planname, 'quizaccess_quizproctoring');
             } else {

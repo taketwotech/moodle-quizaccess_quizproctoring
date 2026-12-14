@@ -127,6 +127,108 @@ final class session_test extends \advanced_testcase {
             get_string('sessionoverdraft', 'quizaccess_quizproctoring', 5),
             quizaccess_quizproctoring_format_balance(-5, 100)
         );
+        $this->assertSame(
+            get_string('creditoverdraft', 'quizaccess_quizproctoring', 5),
+            quizaccess_quizproctoring_format_balance(-5, 100, 'creditoverdraft')
+        );
+    }
+
+    /**
+     * Credit plans read creditsRemaining and show overdraft when credits are spent.
+     *
+     * @covers ::quizaccess_quizproctoring_get_plan_credits
+     * @covers ::quizaccess_quizproctoring_get_plan_overdraft
+     * @covers ::quizaccess_quizproctoring_format_credit_balance
+     * @covers ::quizaccess_quizproctoring_format_overdraft_credits
+     * @covers ::quizaccess_quizproctoring_plan_credits_status_html
+     * @covers ::quizaccess_quizproctoring_plan_spendable_credits
+     */
+    public function test_credit_overdraft_balance(): void {
+        $this->resetAfterTest();
+        set_config('getplancredits', 0, 'quizaccess_quizproctoring');
+        set_config('getplantotalcredits', 1000, 'quizaccess_quizproctoring');
+
+        $positive = [
+            'creditsRemaining' => 137,
+            'totalCredits' => 1000,
+            'overdraftLimit' => 100,
+            'overdraft' => null,
+        ];
+        $this->assertSame([137, 1000], quizaccess_quizproctoring_get_plan_credits($positive));
+        $this->assertSame('137/1000', quizaccess_quizproctoring_format_credit_balance($positive));
+        $this->assertSame(137, quizaccess_quizproctoring_plan_spendable_credits($positive));
+        $this->assertStringContainsString(
+            get_string('creditsremaining', 'quizaccess_quizproctoring'),
+            quizaccess_quizproctoring_plan_credits_status_html($positive)
+        );
+
+        $zero = [
+            'planType' => 'credit',
+            'creditBalance' => 0,
+            'totalCredits' => 1000,
+            'overdraftLimit' => 100,
+            'overdraft' => null,
+        ];
+        $this->assertSame([100, 0], quizaccess_quizproctoring_get_plan_overdraft($zero));
+        $this->assertSame('0/1000', quizaccess_quizproctoring_format_credit_balance($zero));
+        $this->assertSame(100, quizaccess_quizproctoring_plan_spendable_credits($zero));
+        $this->assertFalse(quizaccess_quizproctoring_plan_overdraft_in_use($zero));
+        set_config('getplandisplay', json_encode($zero), 'quizaccess_quizproctoring');
+        $this->assertFalse(quizaccess_quizproctoring_credits_exhausted());
+
+        $used = [
+            'planType' => 'credit',
+            'remainingCredits' => 0,
+            'totalCredits' => 1000,
+            'overdraftLimit' => 100,
+            'overdraft' => 40,
+        ];
+        $this->assertSame('0/1000', quizaccess_quizproctoring_format_credit_balance($used));
+        $this->assertSame([100, 40], quizaccess_quizproctoring_get_plan_overdraft($used));
+        $this->assertTrue(quizaccess_quizproctoring_plan_overdraft_in_use($used));
+        $this->assertSame(60, quizaccess_quizproctoring_plan_spendable_credits($used));
+        $this->assertSame('60/100', quizaccess_quizproctoring_format_overdraft_credits($used));
+        $status = quizaccess_quizproctoring_plan_credits_status_html($used);
+        $this->assertStringContainsString(get_string('overdraftcredits', 'quizaccess_quizproctoring'), $status);
+        $this->assertStringContainsString('60/100', $status);
+        $this->assertStringContainsString('plan-overdraft-credits', $status);
+        $this->assertStringNotContainsString(
+            get_string('creditsremaining', 'quizaccess_quizproctoring'),
+            $status
+        );
+        set_config('getplandisplay', json_encode($used), 'quizaccess_quizproctoring');
+        $this->assertFalse(quizaccess_quizproctoring_credits_exhausted());
+
+        $usedobject = [
+            'planType' => 'credit',
+            'creditsRemaining' => 0,
+            'creditBalance' => -5,
+            'totalCredits' => 5000,
+            'overdraftLimit' => 100,
+            'overdraft' => [
+                'active' => true,
+                'used' => 5,
+                'limit' => 100,
+                'exhausted' => false,
+            ],
+        ];
+        $this->assertSame('0/5000', quizaccess_quizproctoring_format_credit_balance($usedobject));
+        $this->assertSame([100, 5], quizaccess_quizproctoring_get_plan_overdraft($usedobject));
+        $this->assertTrue(quizaccess_quizproctoring_plan_overdraft_in_use($usedobject));
+        $this->assertSame(95, quizaccess_quizproctoring_plan_spendable_credits($usedobject));
+        $this->assertSame('95/100', quizaccess_quizproctoring_format_overdraft_credits($usedobject));
+
+        $exhausted = [
+            'planType' => 'credit',
+            'remainingCredits' => 0,
+            'totalCredits' => 1000,
+            'overdraftLimit' => 100,
+            'overdraft' => 100,
+        ];
+        $this->assertSame(0, quizaccess_quizproctoring_plan_spendable_credits($exhausted));
+        $this->assertSame('0/100', quizaccess_quizproctoring_format_overdraft_credits($exhausted));
+        set_config('getplandisplay', json_encode($exhausted), 'quizaccess_quizproctoring');
+        $this->assertTrue(quizaccess_quizproctoring_credits_exhausted());
     }
 
     /**
@@ -227,21 +329,33 @@ final class session_test extends \advanced_testcase {
      * A subscription session is charged once. Running out pauses that attempt and leaves the balance.
      *
      * @covers ::quizaccess_quizproctoring_subscription_session_charge
+     * @covers ::quizaccess_quizproctoring_store_attempt_credit_balance
      */
     public function test_subscription_ledger(): void {
         $this->resetAfterTest();
         $settings = $this->quiz_row('verify_live');
         set_config('getplansubscriptioncredits', 1, 'quizaccess_quizproctoring');
         set_config('getplancredits', 10, 'quizaccess_quizproctoring');
+        set_config('getplantotalcredits', 100, 'quizaccess_quizproctoring');
         set_config('getplandisplay', json_encode(['remainingCredits' => 10]), 'quizaccess_quizproctoring');
 
-        $this->assertNull(quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
-            'planCategory' => 'credit',
-        ]));
         $this->assertNull(quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
             'planCategory' => 'subscription',
             'preview' => true,
         ]));
+        // Unmetered / unknown plans without a credit balance stay untouched.
+        unset_config('getplansubscriptioncredits', 'quizaccess_quizproctoring');
+        unset_config('getplancredits', 'quizaccess_quizproctoring');
+        unset_config('getplantotalcredits', 'quizaccess_quizproctoring');
+        unset_config('getplandisplay', 'quizaccess_quizproctoring');
+        $this->assertNull(quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
+            'planCategory' => 'subscription',
+        ]));
+
+        set_config('getplansubscriptioncredits', 1, 'quizaccess_quizproctoring');
+        set_config('getplancredits', 10, 'quizaccess_quizproctoring');
+        set_config('getplantotalcredits', 100, 'quizaccess_quizproctoring');
+        set_config('getplandisplay', json_encode(['remainingCredits' => 10]), 'quizaccess_quizproctoring');
 
         $charged = quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
             'planCategory' => 'subscription',
@@ -266,6 +380,7 @@ final class session_test extends \advanced_testcase {
         $this->assertSame(5, (int) get_config('quizaccess_quizproctoring', 'getplancredits'));
 
         set_config('getplancredits', 2, 'quizaccess_quizproctoring');
+        set_config('getplandisplay', json_encode(['remainingCredits' => 2]), 'quizaccess_quizproctoring');
         $paused = quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
             'planCategory' => 'subscription',
         ]);
@@ -274,6 +389,100 @@ final class session_test extends \advanced_testcase {
         $this->assertSame(0, $paused['sessioncredits']);
         $this->assertSame('credits_exhausted', $paused['proctoringreason']);
         $this->assertSame(2, (int) get_config('quizaccess_quizproctoring', 'getplancredits'));
+    }
+
+    /**
+     * Credit-plan attempts update Credits Remaining immediately for quiz settings.
+     *
+     * @covers ::quizaccess_quizproctoring_subscription_session_charge
+     * @covers ::quizaccess_quizproctoring_decision_remaining_credits
+     * @covers ::quizaccess_quizproctoring_store_attempt_credit_balance
+     */
+    public function test_credit_plan_ledger_updates_remaining(): void {
+        $this->resetAfterTest();
+        $settings = $this->quiz_row('verify_later');
+        set_config('getplancredits', 20, 'quizaccess_quizproctoring');
+        set_config('getplantotalcredits', 100, 'quizaccess_quizproctoring');
+        set_config('getplanoverdraftlimit', 50, 'quizaccess_quizproctoring');
+        set_config('getplandisplay', json_encode([
+            'planType' => 'credit',
+            'remainingCredits' => 20,
+            'totalCredits' => 100,
+            'overdraftLimit' => 50,
+        ]), 'quizaccess_quizproctoring');
+
+        $charged = quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
+            'planCategory' => 'credit',
+            'credits' => 3,
+            'mode' => 'verify_later',
+        ]);
+        $this->assertSame('verify_later', $charged['sessionmode']);
+        $this->assertSame(3, $charged['sessioncredits']);
+        $this->assertSame(17, (int) get_config('quizaccess_quizproctoring', 'getplancredits'));
+        $display = quizaccess_quizproctoring_get_plan_display();
+        $this->assertSame(17, (int) $display['remainingCredits']);
+        $this->assertSame(17, (int) $display['creditsRemaining']);
+
+        // API remaining may lower further, but must never raise the local balance.
+        $fromapi = quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
+            'planCategory' => 'credit',
+            'credits' => 3,
+            'remainingCredits' => 10,
+        ]);
+        $this->assertSame(3, $fromapi['sessioncredits']);
+        $this->assertSame(10, (int) get_config('quizaccess_quizproctoring', 'getplancredits'));
+
+        set_config('getplancredits', 10, 'quizaccess_quizproctoring');
+        set_config('getplandisplay', json_encode([
+            'planType' => 'credit',
+            'remainingCredits' => 10,
+            'totalCredits' => 100,
+            'overdraftLimit' => 50,
+        ]), 'quizaccess_quizproctoring');
+        quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
+            'planCategory' => 'credit',
+            'credits' => 3,
+            'remainingCredits' => 99,
+        ]);
+        $this->assertSame(7, (int) get_config('quizaccess_quizproctoring', 'getplancredits'));
+        $this->assertFalse(quizaccess_quizproctoring_credits_exhausted());
+    }
+
+    /**
+     * Overdraft attempts keep adding to used credits instead of resetting them.
+     *
+     * @covers ::quizaccess_quizproctoring_subscription_session_charge
+     * @covers ::quizaccess_quizproctoring_format_overdraft_credits
+     */
+    public function test_overdraft_ledger_decreases_left(): void {
+        $this->resetAfterTest();
+        $settings = $this->quiz_row('monitor');
+        set_config('getplancredits', 0, 'quizaccess_quizproctoring');
+        set_config('getplantotalcredits', 100, 'quizaccess_quizproctoring');
+        set_config('getplanoverdraftlimit', 100, 'quizaccess_quizproctoring');
+        set_config('getplanoverdraftused', 40, 'quizaccess_quizproctoring');
+        set_config('getplandisplay', json_encode([
+            'planType' => 'credit',
+            'remainingCredits' => 0,
+            'totalCredits' => 100,
+            'overdraftLimit' => 100,
+            'overdraft' => 40,
+        ]), 'quizaccess_quizproctoring');
+
+        $this->assertSame('60/100', quizaccess_quizproctoring_format_overdraft_credits(
+            quizaccess_quizproctoring_get_plan_display()
+        ));
+
+        $charged = quizaccess_quizproctoring_subscription_session_charge($settings->quizid, false, [
+            'planCategory' => 'credit',
+            'credits' => 3,
+        ]);
+        $this->assertSame(3, $charged['sessioncredits']);
+        $this->assertSame(-43, (int) get_config('quizaccess_quizproctoring', 'getplancredits'));
+        $this->assertSame(43, (int) get_config('quizaccess_quizproctoring', 'getplanoverdraftused'));
+        $this->assertSame('57/100', quizaccess_quizproctoring_format_overdraft_credits(
+            quizaccess_quizproctoring_get_plan_display()
+        ));
     }
 
     /**
