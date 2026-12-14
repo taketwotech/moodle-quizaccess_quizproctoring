@@ -190,7 +190,9 @@ function quizaccess_quizproctoring_service_store_image(
             $DB->set_field('quizaccess_quizproctoring_ma', 'uploadedframes', $uploadedframes, ['id' => $mainentry->id]);
         }
         if ($mainentry && !empty($mainentry->isautosubmit)) {
-            throw new \quizaccess_quizproctoring\ajax_result(quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid));
+            throw new \quizaccess_quizproctoring\ajax_result(
+                quizproctoring_autosubmit_attempt($USER->id, $cm->instance, $attemptid)
+            );
         }
         // A count, or a heartbeat, with no image. The seal at submit reads the number
         // ...the browser uploaded. The picture itself arrives on its own store_image call.

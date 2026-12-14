@@ -16,6 +16,22 @@
     * groups - Array of {id, name, selected} for the admin group dropdown
     * groupswitchurl - Base room.php URL used when switching groups
     * filterbygroup - Label for the group dropdown
+
+    Example context (json):
+    {
+        "url": "https://example.com/room",
+        "quizname": "Midterm Exam",
+        "coursename": "Biology 101",
+        "room": "42",
+        "roomid": "quiz-42",
+        "quizurl": "https://example.com/mod/quiz/view.php?id=12",
+        "reporturl": "https://example.com/report",
+        "isadmin": true,
+        "hasgroups": true,
+        "groups": [{"id": "0", "name": "All participants", "selected": true}],
+        "groupswitchurl": "https://example.com/room.php",
+        "filterbygroup": "Filter by group"
+    }
 }}
 <div class="proctorlink-teacher-room-wrapper">
     <div class="proctorlink-teacher-header d-flex flex-wrap align-items-center justify-content-between bg-white rounded shadow-sm border" style="padding: 12px 20px; min-height: 60px; margin-bottom: 12px;">

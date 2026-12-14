@@ -12,11 +12,23 @@
     * backurl - Optional link back to the user report
     * backlabel - Label for that link
     * headers - Column headings, each with html
+
+    Example context (json):
+    {
+        "storeallimages": "1",
+        "enableteacherproctor": "0",
+        "enablescreenshare": "1",
+        "enablerecordaudio": "0",
+        "title": "Attempts for Student One",
+        "backurl": "https://example.com/report",
+        "backlabel": "Back to report",
+        "headers": [{"html": "Attempt"}, {"html": "Started"}, {"html": "Status"}]
+    }
 }}
-<input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}" />
-<input type="hidden" id="enableteacherproctor" name="enableteacherproctor" value="{{enableteacherproctor}}" />
-<input type="hidden" id="enablescreenshare" name="enablescreenshare" value="{{enablescreenshare}}" />
-<input type="hidden" id="enablerecordaudio" name="enablerecordaudio" value="{{enablerecordaudio}}" />
+<input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}">
+<input type="hidden" id="enableteacherproctor" name="enableteacherproctor" value="{{enableteacherproctor}}">
+<input type="hidden" id="enablescreenshare" name="enablescreenshare" value="{{enablescreenshare}}">
+<input type="hidden" id="enablerecordaudio" name="enablerecordaudio" value="{{enablerecordaudio}}">
 <div class="headtitle">
     <p>{{title}}</p>
     <div>
@@ -25,7 +37,7 @@
         {{/backurl}}
     </div>
 </div>
-<br/>
+<br>
 <table id="attemptsreporttable" class="display" style="width:100%">
     <thead>
         <tr>

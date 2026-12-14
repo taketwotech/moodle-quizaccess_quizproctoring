@@ -2822,7 +2822,7 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     padding: 0;
 }
 
-.attempt-journey-list li {
+.attempt-journey-list .attempt-journey-item {
     display: grid;
     /* Fixed media column so "Mark as approved" does not shift thumbnails. */
     grid-template-columns: minmax(6.5rem, 11rem) minmax(0, 1fr) 10rem;
@@ -2836,26 +2836,26 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     background: #fff;
 }
 
-.attempt-journey-list li.attempt-journey-start {
+.attempt-journey-list .attempt-journey-item.attempt-journey-start {
     border-left-color: #16a34a;
     background: #f7fbf7;
 }
 
-.attempt-journey-list li.attempt-journey-submitted {
+.attempt-journey-list .attempt-journey-item.attempt-journey-submitted {
     border-left-color: #0f766e;
     background: #f4fbfa;
 }
 
-.attempt-journey-list li.attempt-journey-proctorfailed {
+.attempt-journey-list .attempt-journey-item.attempt-journey-proctorfailed {
     border-left-color: #b91c1c;
     background: #fef2f2;
 }
 
-.attempt-journey-list li.attempt-journey-warning {
+.attempt-journey-list .attempt-journey-item.attempt-journey-warning {
     border-left-color: #f97316;
 }
 
-.attempt-journey-list li.attempt-journey-approved {
+.attempt-journey-list .attempt-journey-item.attempt-journey-approved {
     border-left-color: #16a34a;
     background: #f7fbf7;
 }
@@ -2929,7 +2929,7 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
     border-color: #d97706 !important;
 }
 
-.attempt-journey-list li.attempt-journey-tab {
+.attempt-journey-list .attempt-journey-item.attempt-journey-tab {
     border-left-color: #2563eb;
     background: #f8fbff;
 }
@@ -3046,7 +3046,7 @@ button.attempt-overview-journey:focus .attempt-overview-unscored {
 }
 
 @media (max-width: 767px) {
-    .attempt-journey-list li {
+    .attempt-journey-list .attempt-journey-item {
         grid-template-columns: minmax(0, 1fr) 10rem;
     }
 

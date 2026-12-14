@@ -12,6 +12,18 @@
     * deleteimages - Delete-images button label
     * deleteaudio - Delete-audio button label
     * headers - Column headings, each with html
+
+    Example context (json):
+    {
+        "notice": "Images for Course One",
+        "candelete": true,
+        "cmid": "12",
+        "courseid": "3",
+        "coursename": "Course One",
+        "deleteimages": "Delete images",
+        "deleteaudio": "Delete audio",
+        "headers": [{"html": "Student"}, {"html": "Quiz"}, {"html": "Images"}]
+    }
 }}
 {{#notice}}
 <div class="headtitle d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -25,7 +37,7 @@
     </div>
     {{/candelete}}
 </div>
-<br/>
+<br>
 {{/notice}}
 <table id="imagesreporttable" class="display generaltable" style="width:100%">
     <thead>

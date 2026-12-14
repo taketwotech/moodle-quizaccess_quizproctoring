@@ -15,6 +15,30 @@
     * hasapproved - Whether any image is already approved
     * showapprovehelp - Whether the Approve help is shown (face-mismatch / impersonation present)
     * events - Journey rows, including approved rows flagged with isapproved
+
+    Example context (json):
+    {
+        "cmid": "12",
+        "attemptid": "55",
+        "showrecalculate": true,
+        "recalculated": "0",
+        "hasapproved": false,
+        "showapprovehelp": true,
+        "events": [
+            {
+                "isstart": true,
+                "time": "10:00:00",
+                "label": "Attempt started",
+                "imageid": "",
+                "hasthumb": false,
+                "istab": false,
+                "isapproved": false,
+                "issubmitted": false,
+                "isproctorfailed": false,
+                "canapprove": false
+            }
+        ]
+    }
 }}
 <div class="attempt-journey" data-cmid="{{cmid}}" data-attemptid="{{attemptid}}" data-recalculated="{{recalculated}}">
     {{#showapprovehelp}}
@@ -26,21 +50,21 @@
             {{#str}} recalculateproctorscore, quizaccess_quizproctoring {{/str}}
         </button>
     </div>
-    <ol class="attempt-journey-list">
+    <div class="attempt-journey-list" role="list">
         {{#events}}
         {{^isapproved}}
         {{> quizaccess_quizproctoring/attempt_journey_row }}
         {{/isapproved}}
         {{/events}}
-    </ol>
+    </div>
     <div class="attempt-journey-approved-wrap{{^hasapproved}} hidden{{/hasapproved}}">
         <h3 class="attempt-journey-approved-title">{{#str}} journeyapproved, quizaccess_quizproctoring {{/str}}</h3>
-        <ol class="attempt-journey-list attempt-journey-approved-list">
+        <div class="attempt-journey-list attempt-journey-approved-list" role="list">
             {{#events}}
             {{#isapproved}}
             {{> quizaccess_quizproctoring/attempt_journey_row }}
             {{/isapproved}}
             {{/events}}
-        </ol>
+        </div>
     </div>
 </div>

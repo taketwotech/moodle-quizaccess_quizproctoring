@@ -1,9 +1,26 @@
 {{!
     @template quizaccess_quizproctoring/attempt_journey_row
 
-    One row in the attempt journey.
+    One row in the attempt journey. Rendered inside
+    quizaccess_quizproctoring/attempt_journey_modal list markup.
+
+    Example context (json):
+    {
+        "isstart": true,
+        "issubmitted": false,
+        "isproctorfailed": false,
+        "istab": false,
+        "isapproved": false,
+        "hasthumb": false,
+        "imageid": "",
+        "time": "10:00:00",
+        "label": "Attempt started",
+        "hasquestion": false,
+        "detail": "",
+        "canapprove": false
+    }
 }}
-<li class="{{#isstart}}attempt-journey-start{{/isstart}}{{#issubmitted}} attempt-journey-submitted{{/issubmitted}}{{#isproctorfailed}} attempt-journey-proctorfailed{{/isproctorfailed}}{{#istab}} attempt-journey-tab{{/istab}}{{#isapproved}} attempt-journey-approved{{/isapproved}}{{#hasthumb}}{{^isapproved}} attempt-journey-warning{{/isapproved}}{{/hasthumb}}" data-imageid="{{imageid}}">
+<div class="attempt-journey-item{{#isstart}} attempt-journey-start{{/isstart}}{{#issubmitted}} attempt-journey-submitted{{/issubmitted}}{{#isproctorfailed}} attempt-journey-proctorfailed{{/isproctorfailed}}{{#istab}} attempt-journey-tab{{/istab}}{{#isapproved}} attempt-journey-approved{{/isapproved}}{{#hasthumb}}{{^isapproved}} attempt-journey-warning{{/isapproved}}{{/hasthumb}}" data-imageid="{{imageid}}" role="listitem">
     <span class="attempt-journey-time">{{time}}</span>
     <div class="attempt-journey-body">
         {{#istab}}
@@ -52,7 +69,7 @@
     {{#hasthumb}}
     <div class="attempt-journey-media">
         <a href="{{thumburl}}" class="image-link attempt-journey-thumb-link" data-lightbox="attempt-journey" data-title="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}">
-            <img class="attempt-journey-thumb{{#istab}} attempt-journey-thumb-icon{{/istab}}{{#thumbicon}} attempt-journey-thumb-icon{{/thumbicon}}" src="{{thumburl}}" alt="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}" />
+            <img class="attempt-journey-thumb{{#istab}} attempt-journey-thumb-icon{{/istab}}{{#thumbicon}} attempt-journey-thumb-icon{{/thumbicon}}" src="{{thumburl}}" alt="{{#thumbtitle}}{{thumbtitle}}{{/thumbtitle}}{{^thumbtitle}}{{label}}{{/thumbtitle}}">
         </a>
         {{#canapprove}}
         <button type="button" class="btn btn-sm attempt-journey-approve" data-imageid="{{imageid}}"
@@ -62,4 +79,4 @@
         {{/canapprove}}
     </div>
     {{/hasthumb}}
-</li>
+</div>

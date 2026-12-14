@@ -26,6 +26,35 @@
     * reprocess - Reprocess button label, including the pending count
     * reprocesslabel - Reprocess button label without the count
     * reprocessnote - Note shown while images are still pending
+
+    Example context (json):
+    {
+        "notice": "Attempt overview for Quiz 1",
+        "overallurl": "https://example.com/images",
+        "overalllabel": "View overall report (Course One)",
+        "exportpdf": "Export PDF",
+        "exportpdfurl": "https://example.com/pdf",
+        "exportpdfbusy": "Generating PDF…",
+        "exportcsv": "Export CSV",
+        "exportcsvurl": "https://example.com/csv",
+        "exportcsvbusy": "Generating CSV…",
+        "cmid": "12",
+        "quizid": "4",
+        "grouplabel": "Group",
+        "hasgroups": true,
+        "groups": [{"id": "0", "name": "All participants", "selected": true}],
+        "scorelabel": "Score",
+        "showfilters": true,
+        "showscore": true,
+        "formaction": "https://example.com/report",
+        "scoreoptions": [{"value": "", "label": "All", "tone": "all", "selected": true}],
+        "storeallimages": "1",
+        "enablescreenshare": "1",
+        "enablerecordaudio": "0",
+        "reprocess": "Reprocess (2)",
+        "reprocesslabel": "Reprocess",
+        "reprocessnote": "2 images still pending analysis."
+    }
 }}
 <div class="attempt-overview">
     <div class="attempt-report-heading">
@@ -72,6 +101,6 @@
     <p class="pending-images-note report-pending-images-note">{{reprocessnote}}</p>
     {{/reprocessnote}}
 </div>
-<input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}" />
-<input type="hidden" id="enablescreenshare" name="enablescreenshare" value="{{enablescreenshare}}" />
-<input type="hidden" id="enablerecordaudio" name="enablerecordaudio" value="{{enablerecordaudio}}" />
+<input type="hidden" id="storeallimages" name="storeallimages" value="{{storeallimages}}">
+<input type="hidden" id="enablescreenshare" name="enablescreenshare" value="{{enablescreenshare}}">
+<input type="hidden" id="enablerecordaudio" name="enablerecordaudio" value="{{enablerecordaudio}}">

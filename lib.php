@@ -24,6 +24,9 @@
  */
 
 defined('MOODLE_INTERNAL') || die();
+
+// Needed when this file is required from a namespaced test (PHPUnit).
+global $CFG;
 require_once($CFG->dirroot . '/mod/quiz/locallib.php');
 require_once($CFG->libdir . '/filelib.php');
 use quizaccess_quizproctoring\quiz_attempt;
@@ -1119,11 +1122,11 @@ function quizaccess_quizproctoring_s3_purge() {
  * Used by the admin settings "Upload picture" control so site admins can
  * verify the bucket without waiting for a live exam capture.
  *
- * @param array{bucket:string,region:string,key:string,secret:string} $config Credentials
+ * @param array $config Credentials with bucket, region, key and secret
  * @param string $content Image bytes
  * @param string $filename Original file name
  * @param string $mimetype Image mime type
- * @return array{success:bool,message:string}
+ * @return array success bool and message string
  */
 function quizaccess_quizproctoring_s3_test_upload(array $config, $content, $filename, $mimetype) {
     $bucket = trim((string) ($config['bucket'] ?? ''));
@@ -2354,12 +2357,13 @@ function quizaccess_quizproctoring_pluginfile(
     }
     // Capability alone is not enough under separate groups — match the report
     // pages and refuse identity files for students the viewer cannot see.
-    if (!quizaccess_quizproctoring_can_view_student_report(
+    $canview = quizaccess_quizproctoring_can_view_student_report(
         $cm,
         $course,
         $context,
         (int) $proctoringimage->userid
-    )) {
+    );
+    if (!$canview) {
         return false;
     }
 

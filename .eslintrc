@@ -1,0 +1,12 @@
+{
+    "rules": {
+        "capitalized-comments": "off",
+        "complexity": "off",
+        "max-len": "off",
+        "no-console": "off",
+        "promise/always-return": "off",
+        "promise/catch-or-return": "off",
+        "promise/no-callback-in-promise": "off",
+        "promise/no-nesting": "off"
+    }
+}

@@ -374,6 +374,7 @@ class api {
      *
      * @param int $attemptid quiz_attempts.id
      * @param string $reason submitted, abandoned, deleted, terminated or explicit
+     * @param int|null $frames Uploaded frame count to seal, or null to leave unset
      * @return void
      */
     public static function end_session($attemptid, $reason, $frames = null) {

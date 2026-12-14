@@ -14,6 +14,20 @@
     * grouplabel - Group filter label
     * groups - Optional list of id, name, selected
     * headers - Column headings, each with html
+
+    Example context (json):
+    {
+        "notice": "Proctoring report for Quiz 1",
+        "imagesreporturl": "https://example.com/images",
+        "imagesreportlabel": "Course images",
+        "exportpdf": "Export PDF",
+        "exportcsv": "Export CSV",
+        "reprocess": "Reprocess pending",
+        "reprocessnote": "2 images still pending analysis.",
+        "grouplabel": "Group",
+        "groups": [{"id": "0", "name": "All participants", "selected": true, "first": true, "last": true}],
+        "headers": [{"html": "Student"}, {"html": "Status"}, {"html": "Score"}]
+    }
 }}
 <div class="headtitle">
     <p>{{notice}}</p>
@@ -23,7 +37,7 @@
         {{/imagesreporturl}}
     </div>
 </div>
-<br/>
+<br>
 <div class="report-export-toolbar">
     <div class="report-export-buttons">
         <button id="exportpdf" class="btn btn-secondary" type="button">{{exportpdf}}</button>
