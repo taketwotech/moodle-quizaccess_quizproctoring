@@ -5,7 +5,6 @@
     "rules": {
         "declaration-no-important": null,
         "function-url-scheme-disallowed-list": null,
-        "csstree/validator": null,
         "color-hex-length": null
     }
 }
