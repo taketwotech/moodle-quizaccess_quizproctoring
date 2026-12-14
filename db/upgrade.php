@@ -819,24 +819,39 @@ function xmldb_quizaccess_quizproctoring_upgrade($oldversion) {
     if ($oldversion < 2026090302) {
         require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
 
-        $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
+        // CLI/Behat upgrades may have no session user ($USER->id = 0).
+        $user = null;
+        if (!empty($USER->id)) {
+            $user = $DB->get_record('user', ['id' => (int) $USER->id]);
+        }
+        if (!$user) {
+            $user = get_admin();
+        }
         $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
-        $release = $plugin->release;
+        $release = $plugin->release ?? '';
         $timestamp = time();
 
-        $record = new stdClass();
-        $record->firstname = $user->firstname;
-        $record->lastname  = $user->lastname;
-        $record->email     = $user->email;
-        $record->domain    = $CFG->wwwroot;
-        $record->moodle_v  = get_config('moodle', 'release');
-        $record->previously_installed_v = '(Build: ' . $oldversion . ')';
-        $record->proctorlink_version = $release;
-        $SESSION->proctorlink_version = $release;
+        if (!empty($SESSION)) {
+            $SESSION->proctorlink_version = $release;
+        }
         set_config('proctorlink_version', $release, 'quizaccess_quizproctoring');
 
-        $postdata = json_encode($record);
-        $key = quizaccess_quizproctoring_get_signing_key();
+        $postdata = false;
+        $key = '';
+        if ($user && !empty($user->id) && !empty($user->email)) {
+            $record = new stdClass();
+            $record->firstname = $user->firstname;
+            $record->lastname  = $user->lastname;
+            $record->email     = $user->email;
+            $record->domain    = $CFG->wwwroot;
+            $record->moodle_v  = get_config('moodle', 'release');
+            $record->previously_installed_v = '(Build: ' . $oldversion . ')';
+            $record->proctorlink_version = $release;
+            $postdata = json_encode($record);
+            $key = quizaccess_quizproctoring_get_signing_key();
+        } else {
+            mtrace('ProctorLink create skipped during upgrade: no admin user available yet.');
+        }
 
         try {
             if ($postdata === false) {

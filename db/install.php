@@ -30,13 +30,31 @@ function xmldb_quizaccess_quizproctoring_install() {
     global $DB, $USER, $CFG, $SESSION;
 
     require_once($CFG->dirroot . '/mod/quiz/accessrule/quizproctoring/lib.php');
-    $user = $DB->get_record('user', ['id' => $USER->id], '*', MUST_EXIST);
+
     $timestamp = time();
     $randombytes = random_bytes(8);
     $hexstringwithtimestamp = bin2hex($randombytes) . '_' . $timestamp;
     set_config('quizproctoringhexstring', $hexstringwithtimestamp, 'quizaccess_quizproctoring');
     $plugin = core_plugin_manager::instance()->get_plugin_info('quizaccess_quizproctoring');
-    $release = $plugin->release;
+    $release = $plugin->release ?? '';
+    if (!empty($SESSION)) {
+        $SESSION->proctorlink_version = $release;
+    }
+    set_config('proctorlink_version', $release, 'quizaccess_quizproctoring');
+
+    // Behat/CLI site install often has no session user yet ($USER->id = 0).
+    // NEVER use MUST_EXIST on that id — it aborts moodle-plugin-ci install.
+    $user = null;
+    if (!empty($USER->id)) {
+        $user = $DB->get_record('user', ['id' => (int) $USER->id]);
+    }
+    if (!$user) {
+        $user = get_admin();
+    }
+    if (!$user || empty($user->id) || empty($user->email)) {
+        mtrace('ProctorLink create skipped during install: no admin user available yet.');
+        return;
+    }
 
     $record = new stdClass();
     $record->firstname = $user->firstname;
@@ -46,8 +64,6 @@ function xmldb_quizaccess_quizproctoring_install() {
     $record->moodle_v  = get_config('moodle', 'release');
     $record->previously_installed_v = '';
     $record->proctorlink_version = $release;
-    $SESSION->proctorlink_version = $release;
-    set_config('proctorlink_version', $release, 'quizaccess_quizproctoring');
 
     $postdata = json_encode($record);
 
