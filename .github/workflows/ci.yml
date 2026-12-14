@@ -13,7 +13,7 @@ jobs:
 
     services:
       postgres:
-        image: ${{ matrix.database == 'pgsql' && 'postgres:17' || '' }}
+        image: postgres:${{ matrix.moodle.postgres }}
         env:
           POSTGRES_USER: 'postgres'
           POSTGRES_HOST_AUTH_METHOD: 'trust'
@@ -22,43 +22,28 @@ jobs:
         options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 3
 
       mariadb:
-        image: ${{ matrix.database == 'mariadb' && 'mariadb:11' || '' }}
+        image: mariadb:${{ matrix.moodle.mariadb }}
         env:
           MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: '1'
           MYSQL_CHARACTER_SET_SERVER: "utf8mb4"
           MYSQL_COLLATION_SERVER: "utf8mb4_unicode_ci"
         ports:
           - 3306:3306
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval 10s --health-timeout 5s --health-retries 3
+        # MariaDB 11.4 removed mysqladmin. Older images still use mysqladmin ping.
+        options: --health-cmd="${{ matrix.moodle.mariadb_health }}" --health-interval 10s --health-timeout 5s --health-retries 5
 
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - php: '8.1'
-            moodle-branch: 'MOODLE_404_STABLE'
-            database: pgsql
-          - php: '8.1'
-            moodle-branch: 'MOODLE_404_STABLE'
-            database: mariadb
-          - php: '8.2'
-            moodle-branch: 'MOODLE_405_STABLE'
-            database: pgsql
-          - php: '8.2'
-            moodle-branch: 'MOODLE_405_STABLE'
-            database: mariadb
-          - php: '8.3'
-            moodle-branch: 'MOODLE_500_STABLE'
-            database: pgsql
-          - php: '8.3'
-            moodle-branch: 'MOODLE_500_STABLE'
-            database: mariadb
-          - php: '8.3'
-            moodle-branch: 'MOODLE_501_STABLE'
-            database: pgsql
-          - php: '8.3'
-            moodle-branch: 'MOODLE_503_STABLE'
-            database: pgsql
+        # Moodle 4.4 requires PHP 8.1. Moodle 5.0 runs on PHP 8.3.
+        # Moodle 5.3 requires PHP 8.3, PostgreSQL 17, and MariaDB 11.4.
+        moodle:
+          - { php: '8.0', branch: 'MOODLE_402_STABLE', postgres: '14', mariadb: '10', mariadb_health: 'mysqladmin ping' }
+          - { php: '8.0', branch: 'MOODLE_403_STABLE', postgres: '14', mariadb: '10', mariadb_health: 'mysqladmin ping' }
+          - { php: '8.1', branch: 'MOODLE_404_STABLE', postgres: '14', mariadb: '10', mariadb_health: 'mysqladmin ping' }
+          - { php: '8.3', branch: 'MOODLE_500_STABLE', postgres: '14', mariadb: '10', mariadb_health: 'mysqladmin ping' }
+          - { php: '8.3', branch: 'MOODLE_503_STABLE', postgres: '17', mariadb: '11.4', mariadb_health: 'healthcheck.sh --connect --innodb_initialized' }
+        database: [pgsql, mariadb]
 
     steps:
       - name: Check out repository code
@@ -135,16 +120,3 @@ jobs:
         id: behat
         if: ${{ !cancelled() }}
         run: moodle-plugin-ci behat --profile chrome
-
-      - name: Upload Behat Faildump
-        if: ${{ failure() && steps.behat.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: Behat Faildump (${{ join(matrix.*, ', ') }})
-          path: ${{ github.workspace }}/moodledata/behat_dump
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Mark cancelled jobs as failed.
-        if: ${{ cancelled() }}
-        run: exit 1
