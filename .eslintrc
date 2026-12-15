@@ -2,6 +2,7 @@
     "globals": {
         "lightbox": "writable"
     },
+    "reportUnusedDisableDirectives": false,
     "rules": {
         "@babel/object-curly-spacing": "off",
         "capitalized-comments": "off",

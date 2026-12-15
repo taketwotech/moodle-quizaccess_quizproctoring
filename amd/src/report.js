@@ -346,7 +346,6 @@ function($, ModalFactory, Templates, str, notification, Service) {
                 var ready = window.quizaccessQuizproctoringLightbox || Promise.resolve();
                 ready.then(function() {
                     if (typeof lightbox !== 'undefined' && lightbox.init) {
-                        // eslint-disable-next-line no-undef
                         lightbox.init();
                     }
                     return null;
@@ -1033,7 +1032,6 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                         return ready.then(function() {
                                         modal.getBody().find('.image-content').html(renderedHtml);
                                         if (typeof lightbox !== 'undefined' && lightbox.init) {
-                                            // eslint-disable-next-line no-undef
                                             lightbox.init();
                                         }
                                         var imagesInThisModal = modal.getBody().find('.image-link');
@@ -1053,7 +1051,6 @@ function($, ModalFactory, Templates, str, notification, Service) {
                                             $('.lb-num').text('Image ' + (index + 1) + ' of ' + totalImages);
 
                                             if (typeof lightbox !== 'undefined' && lightbox.start) {
-                                                // eslint-disable-next-line no-undef
                                                 lightbox.start($(this));
                                             }
                                             $('.lb-next, .lb-prev').off('click').on('click', function(event) {
@@ -1241,7 +1238,6 @@ function($, ModalFactory, Templates, str, notification, Service) {
 
                             if ($('.lb-container').css('display') === 'block' &&
                                     typeof lightbox !== 'undefined' && lightbox.end) {
-                                // eslint-disable-next-line no-undef
                                 lightbox.end();
                             }
                             if (typeof modal !== 'undefined' && modal.isVisible()) {

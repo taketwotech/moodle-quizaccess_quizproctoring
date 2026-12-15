@@ -404,7 +404,6 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
 
             processHeadTiltDeviation(offset - baselineOffset, now, ctx);
         } catch (error) {
-            // eslint-disable-next-line no-console
             console.error('[QuizProctoring][EyeTracking] Frame processing failed:', error);
         } finally {
             inFlight = false;
@@ -604,14 +603,12 @@ define(['jquery', 'quizaccess_quizproctoring/service'], function($, Service) {
             .then(function(instance) {
                 landmarker = instance;
                 landmarkerMaxFaces = 3;
-                // eslint-disable-next-line no-console
                 console.info('[QuizProctoring][EyeTracking] Face Landmarker ready');
                 return instance;
             })
             .catch(function(error) {
                 modelPromise = null;
                 landmarkerMaxFaces = 0;
-                // eslint-disable-next-line no-console
                 console.error('[QuizProctoring][EyeTracking] Model preload failed:', error);
                 return null;
             });

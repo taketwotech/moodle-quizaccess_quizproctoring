@@ -5881,7 +5881,17 @@ function quizaccess_quizproctoring_score_summary(array $findings, array $perkind
  */
 function quizaccess_quizproctoring_get_quiz_settings($quizid) {
     global $DB;
-    return $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid]);
+    $quizid = (int) $quizid;
+    // Unique key is (quizid, enableproctoring), so a quiz can have both an
+    // enabled and a disabled row. Prefer the enabled settings when both exist.
+    $settings = $DB->get_record('quizaccess_quizproctoring', [
+        'quizid' => $quizid,
+        'enableproctoring' => 1,
+    ]);
+    if ($settings) {
+        return $settings;
+    }
+    return $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid], '*', IGNORE_MULTIPLE);
 }
 
 /**

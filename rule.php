@@ -421,7 +421,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             '',
             get_string($noticename, 'quizaccess_quizproctoring')
         );
-        $element->setAttributes(['class' => 'proctoringmsg']);
+        // updateAttributes keeps name=; setAttributes would wipe it and break
+        // quizaccess_seb insertElementBefore under PHP 8 (undefined key "").
+        $element->updateAttributes(['class' => 'proctoringmsg']);
 
         if (!$screenshareonly && $proctoringdata->enableprofilematch == 1) {
             $datauri = null;
@@ -713,9 +715,22 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         // exhausted. An open overdraft limit keeps the control available.
         // Use disabledIf rather than hardFreeze so hideIf still works.
         $quizid = (int) $quizform->get_instance();
-        $alreadyenabled = $quizid
-            ? (int) $DB->get_field('quizaccess_quizproctoring', 'enableproctoring', ['quizid' => $quizid])
-            : 0;
+        // Unique key is (quizid, enableproctoring); prefer an enabled row when both exist.
+        $alreadyenabled = 0;
+        if ($quizid) {
+            $alreadyenabled = (int) $DB->get_field('quizaccess_quizproctoring', 'enableproctoring', [
+                'quizid' => $quizid,
+                'enableproctoring' => 1,
+            ]);
+            if (!$alreadyenabled) {
+                $alreadyenabled = (int) $DB->get_field(
+                    'quizaccess_quizproctoring',
+                    'enableproctoring',
+                    ['quizid' => $quizid],
+                    IGNORE_MULTIPLE
+                );
+            }
+        }
         $lockproctoring = quizaccess_quizproctoring_credits_exhausted() && !$alreadyenabled;
         $mform->addElement('hidden', 'proctoringcreditlock', $lockproctoring ? 1 : 0);
         $mform->setType('proctoringcreditlock', PARAM_INT);
@@ -736,7 +751,9 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $refreshlink = self::refresh_plan_link($quizform);
         $planstatus = quizaccess_quizproctoring_build_plan_status_html($refreshlink);
         $element = $mform->addElement('static', 'planstatus', '', $planstatus);
-        $element->setAttributes(['class' => 'planstatus']);
+        // updateAttributes keeps name=; setAttributes would wipe it and break
+        // quizaccess_seb insertElementBefore under PHP 8 (undefined key "").
+        $element->updateAttributes(['class' => 'planstatus']);
 
         $mform->addElement(
             'select',

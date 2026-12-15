@@ -50,7 +50,7 @@
             {{#str}} recalculateproctorscore, quizaccess_quizproctoring {{/str}}
         </button>
     </div>
-    <div class="attempt-journey-list" role="list">
+    <div class="attempt-journey-list">
         {{#events}}
         {{^isapproved}}
         {{> quizaccess_quizproctoring/attempt_journey_row }}
@@ -59,7 +59,7 @@
     </div>
     <div class="attempt-journey-approved-wrap{{^hasapproved}} hidden{{/hasapproved}}">
         <h3 class="attempt-journey-approved-title">{{#str}} journeyapproved, quizaccess_quizproctoring {{/str}}</h3>
-        <div class="attempt-journey-list attempt-journey-approved-list" role="list">
+        <div class="attempt-journey-list attempt-journey-approved-list">
             {{#events}}
             {{#isapproved}}
             {{> quizaccess_quizproctoring/attempt_journey_row }}
