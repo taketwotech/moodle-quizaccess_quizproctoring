@@ -192,8 +192,9 @@ final class session_test extends \advanced_testcase {
         $this->assertStringContainsString(get_string('overdraftcredits', 'quizaccess_quizproctoring'), $status);
         $this->assertStringContainsString('60/100', $status);
         $this->assertStringContainsString('plan-overdraft-credits', $status);
+        // Overdraft label contains "Credits Remaining:"; check the normal label markup is absent.
         $this->assertStringNotContainsString(
-            get_string('creditsremaining', 'quizaccess_quizproctoring'),
+            '<strong>' . get_string('creditsremaining', 'quizaccess_quizproctoring') . '</strong>',
             $status
         );
         set_config('getplandisplay', json_encode($used), 'quizaccess_quizproctoring');
@@ -495,7 +496,7 @@ final class session_test extends \advanced_testcase {
         global $DB;
         $course = $this->getDataGenerator()->create_course();
         $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course->id]);
-        // create_module already saves a disabled row; replace it with the
+        // Creating the quiz already saves a disabled row; replace it with the
         // enabled settings this test needs (unique key is quizid+enableproctoring).
         $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
         $id = $DB->insert_record('quizaccess_quizproctoring', (object) [
