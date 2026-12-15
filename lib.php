@@ -2585,9 +2585,8 @@ function quizaccess_quizproctoring_form_requires_seb($quiz) {
  * @return bool
  */
 function quizaccess_quizproctoring_screenshare_only_enabled($quizid) {
-    global $DB;
     $settings = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid])
+        quizaccess_quizproctoring_get_quiz_settings((int) $quizid)
     );
     return !empty($settings->screenshareonly);
 }
@@ -2741,10 +2740,10 @@ function quizaccess_quizproctoring_count_screenshareonly_session($userid, $quizi
  * @return array Screen-ok interval, ingest base, session id, token, direct-frame flag
  */
 function quizaccess_quizproctoring_frame_upload_params(int $quizid, int $attemptid): array {
-    global $DB, $USER;
+    global $USER;
 
     $settings = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+        quizaccess_quizproctoring_get_quiz_settings($quizid)
     );
     $directframes = quizaccess_quizproctoring_session_mode($settings) === 'verify_later' ? 1 : 0;
     $uploadbase = '';
@@ -2788,7 +2787,7 @@ function quizproctoring_camera_task($cmid, $attemptid, $quizid) {
     // ...to happen. Effective settings so a stored screenshare-only flag is ignored
     // ...when Safe Exam Browser is required.
     $quizaproctoring = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+        quizaccess_quizproctoring_get_quiz_settings($quizid)
     );
     $screenshareonly = (int) ($quizaproctoring->screenshareonly ?? 0);
     if ($screenshareonly && !empty($attemptid)) {
@@ -3308,7 +3307,7 @@ function quizproctoring_storeimage(
 ) {
     global $CFG, $USER, $DB, $COURSE;
     $quizaccessquizproctoring = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+        quizaccess_quizproctoring_get_quiz_settings($quizid)
     );
 
     // Webcam interval shots and "quiz still on screen" stills follow their
@@ -3503,7 +3502,7 @@ function quizproctoring_storeimage_realtime_response(
         // Remaining count after this alert was stored, so the browser popup and
         // ...localStorage agree on how many warnings are left.
         $settings = quizaccess_quizproctoring_effective_settings(
-            $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+            quizaccess_quizproctoring_get_quiz_settings($quizid)
         );
         $threshold = (int) ($settings->warning_threshold ?? 0);
         if ($threshold > 0) {
@@ -3829,7 +3828,7 @@ function quizaccess_quizproctoring_reprocess_image($record, $tablename = 'quizac
 
     $data1 = base64_encode($imagedata);
     $proctoringdata = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $record->quizid])
+        quizaccess_quizproctoring_get_quiz_settings($record->quizid)
     );
     $target = '';
     $mainentry = $DB->get_record('quizaccess_quizproctoring_ma', [
@@ -4304,7 +4303,7 @@ function quizaccess_quizproctoring_open_attempt_session(
 
     $preview = (bool) $DB->get_field('quiz_attempts', 'preview', ['id' => $attemptid]);
     $settings = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => $quizid])
+        quizaccess_quizproctoring_get_quiz_settings($quizid)
     );
     $sessionmode = quizaccess_quizproctoring_session_mode($settings);
     try {
@@ -4692,7 +4691,7 @@ function quizaccess_quizproctoring_subscription_session_charge($quizid, $existin
     }
 
     $settings = quizaccess_quizproctoring_effective_settings(
-        $DB->get_record('quizaccess_quizproctoring', ['quizid' => (int) $quizid])
+        quizaccess_quizproctoring_get_quiz_settings((int) $quizid)
     );
     $mode = quizaccess_quizproctoring_session_mode($settings);
     // Create-session "credits" is the amount charged for this session (1/3/5),

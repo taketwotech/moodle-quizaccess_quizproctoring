@@ -155,7 +155,8 @@ final class session_test extends \advanced_testcase {
         ];
         $this->assertSame([137, 1000], quizaccess_quizproctoring_get_plan_credits($positive));
         $this->assertSame('137/1000', quizaccess_quizproctoring_format_credit_balance($positive));
-        $this->assertSame(137, quizaccess_quizproctoring_plan_spendable_credits($positive));
+        // Remaining credits plus unused overdraft headroom.
+        $this->assertSame(237, quizaccess_quizproctoring_plan_spendable_credits($positive));
         $this->assertStringContainsString(
             get_string('creditsremaining', 'quizaccess_quizproctoring'),
             quizaccess_quizproctoring_plan_credits_status_html($positive)
@@ -494,6 +495,9 @@ final class session_test extends \advanced_testcase {
         global $DB;
         $course = $this->getDataGenerator()->create_course();
         $quiz = $this->getDataGenerator()->create_module('quiz', ['course' => $course->id]);
+        // create_module already saves a disabled row; replace it with the
+        // enabled settings this test needs (unique key is quizid+enableproctoring).
+        $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
         $id = $DB->insert_record('quizaccess_quizproctoring', (object) [
             'quizid' => $quiz->id,
             'enableproctoring' => 1,

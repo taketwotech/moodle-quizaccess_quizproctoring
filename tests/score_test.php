@@ -461,6 +461,7 @@ final class score_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$attempt, $quiz] = $this->start_attempt();
         set_config('score_basis', 'evidence', 'quizaccess_quizproctoring');
+        $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
         $DB->insert_record('quizaccess_quizproctoring', (object) [
             'quizid' => $quiz->id,
             'enableproctoring' => 1,
@@ -489,10 +490,10 @@ final class score_test extends \advanced_testcase {
         $this->assertSame('clean', $row->band);
         $this->assertSame('evidence', $row->basis);
         $stored = $DB->get_record('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id], '*', MUST_EXIST);
-        $this->assertSame($stored->id, $row->id);
+        $this->assertSame((int) $stored->id, (int) $row->id);
 
         $again = quizaccess_quizproctoring_score_attempt($attempt);
-        $this->assertSame($stored->id, $again->id);
+        $this->assertSame((int) $stored->id, (int) $again->id);
         $this->assertSame(1, $DB->count_records('quizaccess_quizproctoring_sc', ['attemptid' => $attempt->id]));
     }
 
@@ -506,6 +507,7 @@ final class score_test extends \advanced_testcase {
         global $DB;
         $this->resetAfterTest();
         [$attempt, $quiz] = $this->start_attempt();
+        $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
         $DB->insert_record('quizaccess_quizproctoring', (object) [
             'quizid' => $quiz->id,
             'enableproctoring' => 1,
@@ -547,6 +549,7 @@ final class score_test extends \advanced_testcase {
         $this->resetAfterTest();
         [$attempt, $quiz] = $this->start_attempt();
         set_config('score_basis', 'evidence', 'quizaccess_quizproctoring');
+        $DB->delete_records('quizaccess_quizproctoring', ['quizid' => $quiz->id]);
         $DB->insert_record('quizaccess_quizproctoring', (object) [
             'quizid' => $quiz->id,
             'enableproctoring' => 1,

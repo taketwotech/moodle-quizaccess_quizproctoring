@@ -421,7 +421,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
             '',
             get_string($noticename, 'quizaccess_quizproctoring')
         );
-        // updateAttributes keeps name=; setAttributes would wipe it and break
+        // UpdateAttributes keeps name=; setAttributes would wipe it and break
         // quizaccess_seb insertElementBefore under PHP 8 (undefined key "").
         $element->updateAttributes(['class' => 'proctoringmsg']);
 
@@ -751,7 +751,7 @@ class quizaccess_quizproctoring extends quizaccess_quizproctoring_rule_base {
         $refreshlink = self::refresh_plan_link($quizform);
         $planstatus = quizaccess_quizproctoring_build_plan_status_html($refreshlink);
         $element = $mform->addElement('static', 'planstatus', '', $planstatus);
-        // updateAttributes keeps name=; setAttributes would wipe it and break
+        // UpdateAttributes keeps name=; setAttributes would wipe it and break
         // quizaccess_seb insertElementBefore under PHP 8 (undefined key "").
         $element->updateAttributes(['class' => 'planstatus']);
 

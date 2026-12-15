@@ -12,6 +12,7 @@
         "jsdoc/empty-tags": "off",
         "jsdoc/require-jsdoc": "off",
         "jsdoc/require-param": "off",
+        "linebreak-style": "off",
         "max-len": "off",
         "max-nested-callbacks": "off",
         "no-alert": "off",
