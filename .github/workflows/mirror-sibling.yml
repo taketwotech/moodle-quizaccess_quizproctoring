@@ -1,0 +1,95 @@
+# Bidirectional branch mirror between:
+#   taketwotech/proctorlink-lms
+#   taketwotech/moodle-quizaccess_quizproctoring
+#
+# Requires repo secret REPO_SYNC_TOKEN (classic PAT or fine-grained token
+# with Contents: Read and write on BOTH repositories).
+# Add the same secret on both repos so either side can push to the other.
+
+name: Mirror sibling repo
+
+on:
+  push:
+  create:
+  delete:
+  workflow_dispatch:
+
+concurrency:
+  group: mirror-sibling-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    # Skip loops when this workflow itself is the pusher.
+    if: github.actor != 'github-actions[bot]' && github.event.sender.login != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Resolve sibling repository
+        id: sibling
+        run: |
+          case "${{ github.repository }}" in
+            taketwotech/proctorlink-lms)
+              echo "repo=taketwotech/moodle-quizaccess_quizproctoring" >> "$GITHUB_OUTPUT"
+              ;;
+            taketwotech/moodle-quizaccess_quizproctoring)
+              echo "repo=taketwotech/proctorlink-lms" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported repository: ${{ github.repository }}"
+              exit 1
+              ;;
+          esac
+
+      - name: Check sync token
+        env:
+          TOKEN: ${{ secrets.REPO_SYNC_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Add repository secret REPO_SYNC_TOKEN (write access to the sibling repo)."
+            exit 1
+          fi
+
+      - name: Mirror ref to sibling
+        env:
+          TOKEN: ${{ secrets.REPO_SYNC_TOKEN }}
+          SIBLING: ${{ steps.sibling.outputs.repo }}
+          REF: ${{ github.event.ref }}
+          REF_TYPE: ${{ github.event.ref_type || 'branch' }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          DELETED: ${{ github.event.deleted }}
+        run: |
+          set -euo pipefail
+          DEST="https://x-access-token:${TOKEN}@github.com/${SIBLING}.git"
+
+          # Normalize ref name (push/create/delete send refs/heads/... or short names).
+          short_ref="${REF#refs/heads/}"
+          short_ref="${short_ref#refs/tags/}"
+
+          if [ "$EVENT" = "delete" ] || [ "${DELETED:-false}" = "true" ]; then
+            if [[ "$REF" == refs/tags/* ]] || [ "$REF_TYPE" = "tag" ]; then
+              git push "$DEST" ":refs/tags/${short_ref}" || true
+            else
+              git push "$DEST" ":refs/heads/${short_ref}" || true
+            fi
+            echo "Deleted ${short_ref} on ${SIBLING}"
+            exit 0
+          fi
+
+          if [ "$EVENT" = "create" ] && [ "$REF_TYPE" = "tag" ]; then
+            git init --quiet
+            git fetch --depth=1 "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" "refs/tags/${short_ref}"
+            git push "$DEST" "FETCH_HEAD:refs/tags/${short_ref}"
+            echo "Created tag ${short_ref} on ${SIBLING}"
+            exit 0
+          fi
+
+          # Branch push / branch create / workflow_dispatch on a branch.
+          branch="${GITHUB_REF_NAME}"
+          git init --quiet
+          git remote add src "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch --depth=1 src "$branch"
+          git push "$DEST" "FETCH_HEAD:refs/heads/${branch}"
+          echo "Mirrored ${branch} (${SHA}) -> ${SIBLING}"
